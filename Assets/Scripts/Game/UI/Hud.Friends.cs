@@ -69,6 +69,14 @@ namespace Crosswind.Game
         void FriendsSheet()
         {
             var s = _sim;
+            if (Device.Android && !AppleAccount.SignedIn)
+            {
+                // The friends service knows players by their Sign in with Apple account, which Android doesn't have.
+                Header("FRIENDS");
+                Ico("user", TintSocial).Entry("Friends are on iPhone and iPad for now", null, "Friend codes, the weekly co-op goal and daily gifts need a Crosswind account, and those are made with Sign in with Apple. Everything else in the game is here.", null, null, null);
+                Ico("pen").Entry("Manager's name", s.DisplayName.ToUpper(), "The name on your airport's photos and records.", "RENAME", null, AskName, Ui.Blue);
+                return;
+            }
             if (!AppleAccount.SignedIn)
             {
                 Header("YOUR ACCOUNT");

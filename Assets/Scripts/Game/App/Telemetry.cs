@@ -164,7 +164,7 @@ namespace Crosswind.Game
             var p = new List<(string, string)>
             {
                 ("App.version", Application.version),
-                ("Device.platform", Application.platform == RuntimePlatform.IPhonePlayer ? (SystemInfo.deviceModel.StartsWith("iPad") ? "iPadOS" : "iOS") : Application.platform.ToString()),
+                ("Device.platform", Application.platform == RuntimePlatform.IPhonePlayer ? (SystemInfo.deviceModel.StartsWith("iPad") ? "iPadOS" : "iOS") : Application.platform == RuntimePlatform.Android ? "Android" : Application.platform.ToString()),
                 ("Device.model", SystemInfo.deviceModel),
                 ("Device.os", SystemInfo.operatingSystem),
                 ("Device.locale", CultureInfo.CurrentCulture.Name),

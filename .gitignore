@@ -49,3 +49,6 @@ __pycache__/
 /ProjectSettings/Packages/com.unity.pipeline/
 Tools/CoreTests/bin/
 Tools/CoreTests/obj/
+
+# Google Play bundle and its build log (Tools/android-build.sh)
+/android/

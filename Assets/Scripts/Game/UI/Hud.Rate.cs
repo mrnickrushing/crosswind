@@ -12,7 +12,11 @@ namespace Crosswind.Game
     {
         const string RateAskedPref = "cw_rate_asked";
         const int RateFromStars = 3;
+#if UNITY_ANDROID
+        public const string ReviewUrl = "https://play.google.com/store/apps/details?id=com.rushingtech.crosswind";      // opens in the Play Store app
+#else
         public const string ReviewUrl = "https://apps.apple.com/app/id6833564340?action=write-review";
+#endif
 
         float _rateIn = -1;
         RectTransform _rateCard;
@@ -47,7 +51,7 @@ namespace Crosswind.Game
             var box = Ui.Img("Box", _rateCard, Ui.Panel, true).rectTransform;
             box.Place(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(920, 520));
             Ui.Label("T", box, "ENJOYING CROSSWIND?", 58, Color.white).rectTransform.Place(new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -40), new Vector2(840, 80));
-            Ui.Label("B", box, "If you like running your airport, a quick rating on the App Store helps other players find it.", 36, Ui.Dim, TextAnchor.UpperCenter, false)
+            Ui.Label("B", box, "If you like running your airport, a quick rating on " + Device.StoreName + " helps other players find it.", 36, Ui.Dim, TextAnchor.UpperCenter, false)
                 .rectTransform.Place(new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -150), new Vector2(820, 180));
             var yes = Ui.Button("Yes", box, "RATE IT", Ui.Gold, () => { CloseRateCard(); RequestRating(); }, 46);
             ((RectTransform)yes.transform).Place(new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(210, 50), new Vector2(400, 120));

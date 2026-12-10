@@ -497,7 +497,7 @@ namespace Crosswind.Game
                 Ico(prod.Once ? "crown" : prod.WarpHours > 0 ? "clock" : "cart", TintGold).Entry(prod.Name, kind, blurb, owned ? null : "SEE\n<size=34>" + Store.Price(prod) + "</size>", null,
                     () => OpenOffer(p), Ui.Gold);
             }
-            Ico("cart").Entry("Restore purchases", null, "Brings back the Founder's Pack and Golden Runway on a new iPhone or iPad. Gems you bought travel with your iCloud save.", "RESTORE", null,
+            Ico("cart").Entry("Restore purchases", null, Device.Android ? "Brings back the Founder's Pack and Golden Runway on a new phone or tablet, bought with the same Google account." : "Brings back the Founder's Pack and Golden Runway on a new iPhone or iPad. Gems you bought travel with your iCloud save.", "RESTORE", null,
                 () => Store.Restore(msg => { Toast(msg); _dirty = true; }), Ui.Card);
             JournalSection();
             HallOfFameSection();
@@ -507,10 +507,11 @@ namespace Crosswind.Game
             Ico("bolt", TintSocial).Entry("Battery saver", FrameBudget.BatterySaver ? "ON" : "OFF", "30 frames a second instead of 60: a cooler phone and a longer charge.", FrameBudget.BatterySaver ? "TURN OFF" : "TURN ON", null, () => { FrameBudget.BatterySaver = !FrameBudget.BatterySaver; }, Ui.Blue);
             Ico("chartbar").Entry("Share anonymous play statistics", Telemetry.Sharing ? "ON" : "OFF", "Tells us where players get stuck and what they use: the tutorial, goals and stars reached, features tried, frame rate. Nothing about you, never your purchases, no tracking.", Telemetry.Sharing ? "TURN OFF" : "TURN ON", null, () => { Telemetry.Sharing = !Telemetry.Sharing; }, Ui.Card);
             Ico("bell").Entry("Reminders", Reminders.On ? "ON" : "OFF", "A notification when the builders or research finish, a free crate is ready, or the airport has earned all it can.", Reminders.On ? "TURN OFF" : "TURN ON", null, () => { Reminders.On = !Reminders.On; }, Ui.Card);
-            Ico("cloud", TintAir).Entry("iCloud save", CloudSave.Available ? "ON" : "OFF", CloudSave.Available ? "Your airport is kept in your own iCloud and follows you to a new phone." + (CloudSave.LastPushed > 0 ? " Last saved " + Format.Time(System.Math.Max(0, SaveSystem.Now - CloudSave.LastPushed)) + " ago." : "")
+            if (Device.Android) Ico("cloud", TintAir).Entry("Your save", "ON THIS DEVICE", "Your airport is kept on this phone or tablet and saved every few seconds.", null, null, null);
+            else Ico("cloud", TintAir).Entry("iCloud save", CloudSave.Available ? "ON" : "OFF", CloudSave.Available ? "Your airport is kept in your own iCloud and follows you to a new phone." + (CloudSave.LastPushed > 0 ? " Last saved " + Format.Time(System.Math.Max(0, SaveSystem.Now - CloudSave.LastPushed)) + " ago." : "")
                 : "Sign in to iCloud in the iPhone's Settings to keep your airport safe and move it to a new phone.", null, null, null);
-            Ico("star", TintGold).Entry("Rate Crosswind", null, "Enjoying the game? A rating on the App Store helps other players find it.", "RATE", null, OpenStoreReview, Ui.Gold);
-            Ico("trash", TintRed).Entry("Erase everything", null, "Deletes your airports, team and progress from this device and from your iCloud, and gives the statistics a new anonymous id. This can't be undone.", "ERASE", null, ConfirmErase, Ui.Red);
+            Ico("star", TintGold).Entry("Rate Crosswind", null, "Enjoying the game? A rating on " + Device.StoreName + " helps other players find it.", "RATE", null, OpenStoreReview, Ui.Gold);
+            Ico("trash", TintRed).Entry("Erase everything", null, "Deletes your airports, team and progress from this device" + (Device.Android ? "" : " and from your iCloud") + ", and gives the statistics a new anonymous id. This can't be undone.", "ERASE", null, ConfirmErase, Ui.Red);
             Header("CREDITS");
             Ico("users", TintSocial).Entry("People, vehicles and buildings", "CC0", "Characters and cars by Quaternius. Ground and floor textures and the sky from Poly Haven and ambientCG. Interface sounds and small icons by Kenney. Aircraft, airport vehicles and buildings are our own.", null, null, null);
             Ico("pen").Entry("Icons and lettering", null, "Flat glyphs from Font Awesome Free (CC BY 4.0, fontawesome.com). Lettering in Barlow by Jeremy Tribby (SIL Open Font License).", null, null, null);
@@ -599,7 +600,7 @@ namespace Crosswind.Game
             var box = Ui.Img("Box", _confirm, Ui.Panel, true).rectTransform;
             box.Place(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(920, 620));
             Ui.Label("T", box, "ERASE EVERYTHING?", 58, Color.white).rectTransform.Place(new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -40), new Vector2(840, 80));
-            Ui.Label("B", box, "Every airport, your team, gems, Wings and research are deleted from this device and from your iCloud.\n\nYou start again with a grass strip. This can't be undone.", 36, Ui.Dim, TextAnchor.UpperCenter, false)
+            Ui.Label("B", box, "Every airport, your team, gems, Wings and research are deleted from this device" + (Device.Android ? "" : " and from your iCloud") + ".\n\nYou start again with a grass strip. This can't be undone.", 36, Ui.Dim, TextAnchor.UpperCenter, false)
                 .rectTransform.Place(new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -140), new Vector2(820, 280));
             var yes = Ui.Button("Yes", box, "ERASE", Ui.Red, () =>
             {

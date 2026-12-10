@@ -73,7 +73,8 @@ namespace Crosswind.Core
             if (r.Airline == "own") FleetFlew(r.Class);
             // A shift's aircraft came on top of the schedule: its lateness is the shift's to lose, not the airline's grudge or the day's grade.
             bool held = onTime || f.shift;
-            if (r.Airline != "own") Relate(r.Airline, (held ? 0.4f : -2.5f) + FeeMoodPerFlight + SpecMood(r.Airline));
+            // A late shift flight costs no goodwill, but it earns none either: only a departure that was on time does.
+            if (r.Airline != "own") Relate(r.Airline, (onTime ? 0.4f : held ? 0f : -2.5f) + FeeMoodPerFlight + SpecMood(r.Airline));
             if (r.Airline != "own" && !f.shift) CountDeal(r, onTime, paid);
             double sum = parts[0] + parts[1] + parts[2] + parts[3] + parts[4];
             if (sum > 0) for (int i = 0; i < 5; i++) State.incomeBy[i] += paid * parts[i] / sum;
@@ -89,7 +90,7 @@ namespace Crosswind.Core
             State.flightsHandled++;
             Count("flights", 1);
             CountCoop(Content.Aircraft[r.Class].Seats * 2);      // passengers off and on, as FlightValue counts them
-            CountCoopStreak(held);
+            CountCoopStreak(onTime);                             // the run is of departures actually on time, shift or not
             if (onTime) Count("ontime", 1);
             if (held) State.onTime++; else State.late++;
             AddRating((onTime ? 2 : 0.5) * Math.Pow(3.2, (int)r.Class));       // bigger aircraft make the airport's name

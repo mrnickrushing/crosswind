@@ -305,7 +305,9 @@ namespace Crosswind.Game
         {
             var go = new GameObject(name);
             go.transform.SetParent(parent, false);
-            go.AddComponent<MeshFilter>().sharedMesh = ToMesh(name);
+            var mesh = ToMesh(name);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            go.AddComponent<OwnedMesh>().Mesh = mesh;      // made for this object alone: freed with it
             var mr = go.AddComponent<MeshRenderer>();
             mr.sharedMaterial = Materials.World;
             mr.shadowCastingMode = castShadows ? ShadowCastingMode.On : ShadowCastingMode.Off;

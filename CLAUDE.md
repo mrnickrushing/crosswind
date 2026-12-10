@@ -334,6 +334,13 @@ Tools/unity-test.sh                          # EditMode tests in the Editor, or 
   `ios-export.json` (commit, version, run, zip SHA-256). The Codemagic job (train repo, branch `codemagic/crosswind`)
   runs `check-export.py` before signing; start it with `EXPECT_COMMIT=<sha>`.
 
+- **Second audit** (2026-12-10): Settings > Erase everything also drops a cloud save waiting on the offer card
+  (`GameRoot.Restart`). `SaveSystem.Save` returns false on a failed write and leaves `savedAt` at the last good save;
+  `GameRoot.Save` then skips iCloud and toasts (every 5 min at most). `MeshBuilder.ToObject` adds `OwnedMesh`, which
+  frees the object's mesh with it: never point a `ToObject` object at a shared or cached mesh. The co-op run and an
+  airline's goodwill count a departure only when it was actually on time; a late shift flight still costs no goodwill
+  and no day grade.
+
 ## Running the airport (after 1.0)
 
 - **Dispatcher** (`Core/Sim.Dispatcher.cs`): after the first flight handled by hand (`DispatcherFlights`), a job whose

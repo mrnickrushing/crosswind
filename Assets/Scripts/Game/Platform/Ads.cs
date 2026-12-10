@@ -17,7 +17,7 @@ namespace Crosswind.Game
         // adverts: debug and TestFlight builds use that one, so nobody testing taps a real advert (Google closes
         // accounts for that).
 #if UNITY_ANDROID
-        const string LiveUnit = "ANDROID_REWARDED_UNIT", TestUnit = "ca-app-pub-3940256099942544/5224354917";
+        const string LiveUnit = "ca-app-pub-2509790196257770/5895281230", TestUnit = "ca-app-pub-3940256099942544/5224354917";
 #else
         const string LiveUnit = "ca-app-pub-2509790196257770/1461715811", TestUnit = "ca-app-pub-3940256099942544/1712485313";
 #endif

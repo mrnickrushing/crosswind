@@ -52,3 +52,6 @@ Tools/CoreTests/obj/
 
 # Google Play bundle and its build log (Tools/android-build.sh)
 /android/
+
+# Expo build tooling
+/node_modules/

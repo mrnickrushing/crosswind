@@ -1,0 +1,29 @@
+{
+  "cli": {
+    "version": ">= 16.0.0",
+    "appVersionSource": "remote"
+  },
+  "build": {
+    "production": {
+      "config": "ios-unity.yml",
+      "distribution": "store",
+      "autoIncrement": true,
+      "ios": {
+        "image": "latest",
+        "scheme": "Crosswind",
+        "buildConfiguration": "Release"
+      },
+      "env": {
+        "ASC_API_KEY_ID": "B2C75HN47R"
+      }
+    }
+  },
+  "submit": {
+    "production": {
+      "ios": {
+        "ascAppId": "6833564340",
+        "appleTeamId": "PH4AKDQ4Q7"
+      }
+    }
+  }
+}

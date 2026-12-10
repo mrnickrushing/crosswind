@@ -1,0 +1,9 @@
+{
+  "name": "crosswind",
+  "version": "1.0.0",
+  "private": true,
+  "description": "Crosswind is a Unity game. This file is here only so Expo (EAS Build) can sign the iPhone app and send it to TestFlight; the game has no npm code.",
+  "devDependencies": {
+    "expo": "^58.1.1"
+  }
+}

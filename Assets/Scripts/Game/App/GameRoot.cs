@@ -10,7 +10,8 @@ namespace Crosswind.Game
         public static GameRoot Instance { get; private set; }
         public static Sim Sim { get; private set; }
         /// <summary>What the airport earned while the app was closed, waiting for the welcome-back card (0: nothing).</summary>
-        public double AwaySeconds { get; private set; }
+        /// <summary>The time away the waiting welcome-back payout covers (0: nothing waiting).</summary>
+        public double AwaySeconds { get { return Sim != null ? Sim.AwayFor : 0; } }
         /// <summary>Game seconds per real second (the Editor play bot runs faster).</summary>
         public static float Speed = 1f;
 
@@ -49,7 +50,7 @@ namespace Crosswind.Game
             bool fresh = state == null;
             if (fresh) state = GameState.New();
             Sim = new Sim(state);
-            if (!fresh && state.savedAt > 0) AwaySeconds = System.Math.Max(0, SaveSystem.Now - state.savedAt);
+            if (!fresh && state.savedAt > 0) { Sim.SettleAway(state.savedAt, SaveSystem.Now); SaveSystem.Save(state); }     // kept until collected
             Store.Start();
 
             var sun = new GameObject("Sun").AddComponent<Light>();
@@ -131,7 +132,6 @@ namespace Crosswind.Game
             if (Screen.sleepTimeout != want) Screen.sleepTimeout = want;
         }
 
-        public void ClearAway() { AwaySeconds = 0; }
 
         public void Save(bool now = false) { SaveSystem.Save(Sim.State); if (PendingCloud == null) CloudSave.Push(Sim.State, Sim.Stars, now); }
 
@@ -155,7 +155,7 @@ namespace Crosswind.Game
             if (paused) { Save(true); Reminders.Schedule(); }
             else Reminders.Clear();
             if (!paused)
-                if (Sim != null && Sim.State.savedAt > 0) { AwaySeconds = System.Math.Max(0, SaveSystem.Now - Sim.State.savedAt); if (Hud.Instance != null) Hud.Instance.OfferAway(); }
+                if (Sim != null && Sim.State.savedAt > 0) { Sim.SettleAway(Sim.State.savedAt, SaveSystem.Now); Save(); if (Hud.Instance != null) Hud.Instance.OfferAway(); }
         }
 
         void OnApplicationQuit() { Save(true); }
@@ -171,7 +171,6 @@ namespace Crosswind.Game
         void Rebuild(GameState state)
         {
             Sim = new Sim(state);
-            AwaySeconds = 0;
             if (AirportView.Instance != null) Destroy(AirportView.Instance.gameObject);
             if (Hud.Instance != null) Destroy(Hud.Instance.gameObject);
             AirportView.Create(transform);

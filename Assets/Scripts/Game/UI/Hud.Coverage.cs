@@ -86,7 +86,9 @@ namespace Crosswind.Game
             if (key == _hintKey) return _hint;
             _hintKey = key;
             float gain = _sim.CoverageGain(_placing.Id, _placeX, _placeZ, _placeRot, _moving);
-            return _hint = gain >= 0.005f ? "  <color=#FFD24A>+" + Mathf.RoundToInt(gain * 100) + "% of the floor in reach</color>" : "  <color=#FFFFFF80>reaches nothing new here</color>";
+            return _hint = gain >= 0.005f ? "  <color=#FFD24A>+" + Mathf.RoundToInt(gain * 100) + "% of the floor in reach</color>"
+                : gain <= -0.005f ? "  <color=#FF8070>" + Mathf.RoundToInt(gain * 100) + "% of the floor in reach: it covers more where it stands</color>"
+                : _moving != null ? "  <color=#FFFFFF80>covers as much here as where it stands</color>" : "  <color=#FFFFFF80>reaches nothing new here</color>";
         }
     }
 }

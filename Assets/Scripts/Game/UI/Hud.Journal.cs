@@ -116,6 +116,9 @@ namespace Crosswind.Game
         static Texture2D Thumb(string path)
         {
             if (string.IsNullOrEmpty(path)) return null;
+            // A file name in this device's Photos folder. Older lines kept the whole path, which stops being true when
+            // an update moves the app's folder: the name still finds the file.
+            path = PhotoFile(path);
             Texture2D tex;
             if (_thumbs.TryGetValue(path, out tex)) return tex;
             tex = null;
@@ -131,7 +134,33 @@ namespace Crosswind.Game
             return _thumbs[path] = tex;
         }
 
-        /// <summary>The last photo photo mode saved (Hud.LastPhoto), for the hall of fame; null when there is none.</summary>
-        static string LastPhotoPath() { string p = LastPhoto; return string.IsNullOrEmpty(p) ? null : p; }
+        /// <summary>Where a kept photo is on this device: by its name, in the Photos folder.</summary>
+        static string PhotoFile(string kept)
+        {
+            if (string.IsNullOrEmpty(kept)) return kept;
+            return System.IO.Path.Combine(Application.persistentDataPath, "Photos", System.IO.Path.GetFileName(kept));
+        }
+
+        /// <summary>
+        /// Before a sale: a save from before photos were kept with their airport has only the device's last photo. It
+        /// goes on this airport's line only if it was taken after the last sale (or there has been none), so a photo
+        /// of an earlier airport never ends up on this one's.
+        /// </summary>
+        void KeepPhotoHere()
+        {
+            var st = _sim.State;
+            if (!string.IsNullOrEmpty(st.photo)) return;
+            string last = LastPhoto;
+            if (string.IsNullOrEmpty(last)) return;
+            try
+            {
+                string file = PhotoFile(last);
+                if (!System.IO.File.Exists(file)) return;
+                double taken = (System.IO.File.GetLastWriteTimeUtc(file) - new System.DateTime(1970, 1, 1, 0, 0, 0, System.DateTimeKind.Utc)).TotalSeconds;
+                double sold = st.legacy.Count > 0 ? st.legacy[st.legacy.Count - 1].soldAt : 0;
+                if (taken > sold) st.photo = System.IO.Path.GetFileName(file);
+            }
+            catch (System.Exception e) { Debug.LogWarning("Photo not checked: " + e.Message); }
+        }
     }
 }

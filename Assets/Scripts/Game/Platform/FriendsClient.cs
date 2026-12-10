@@ -55,13 +55,14 @@ namespace Crosswind.Game
         }
 
         /// <summary>
-        /// Signs in: creates the player or, when the account exists, gets its code back with a new token (a token
-        /// held by another device stops working; that device registers again). done(true, code) or done(false, why).
+        /// Signs in with a fresh Apple identity token (<see cref="AppleAccount.IdentityToken"/>), which the server checks
+        /// with Apple: creates the player or, when the account exists, gets its code back, with a session for this device
+        /// (other devices stay signed in). done(true, code) or done(false, why).
         /// </summary>
-        public static IEnumerator Register(string account, string name, string map, int stars, int flights, Action<bool, string> done)
+        public static IEnumerator Register(string identityToken, string name, string map, int stars, int flights, Action<bool, string> done)
         {
-            if (string.IsNullOrEmpty(account)) { Tell(done, false, SignInAgain); yield break; }
-            var body = new RegisterBody { account = account, name = FriendRules.CleanName(name), map = map ?? "", stars = Mathf.Max(0, stars), flights = Mathf.Max(0, flights) };
+            if (string.IsNullOrEmpty(identityToken)) { Tell(done, false, Application.isEditor ? "Friends needs Sign in with Apple on an iPhone or iPad" : SignInAgain); yield break; }
+            var body = new RegisterBody { identityToken = identityToken, name = FriendRules.CleanName(name), map = map ?? "", stars = Mathf.Max(0, stars), flights = Mathf.Max(0, flights) };
             Reply reply = null; string error = null;
             yield return Send("POST", "/v1/register", JsonUtility.ToJson(body), false, (r, e) => { reply = r; error = e; });
             if (error == null && (reply == null || string.IsNullOrEmpty(reply.token) || string.IsNullOrEmpty(reply.code))) error = TryLater;
@@ -180,6 +181,13 @@ namespace Crosswind.Game
             Tell(done, error == null);
         }
 
+        /// <summary>Signs this device out: ends its session on the server (other devices stay signed in), then forgets it here.</summary>
+        public static IEnumerator SignOutHere()
+        {
+            if (SignedIn) yield return Send("POST", "/v1/signout", "{}", true, (r, e) => { });
+            Forget();
+        }
+
         /// <summary>Forgets the token, code and cached friends on this device only (signing out).</summary>
         public static void Forget()
         {
@@ -283,7 +291,7 @@ namespace Crosswind.Game
         // ---- JSON shapes (JsonUtility: public fields named as on the wire) ----
 #pragma warning disable 0649   // filled in by JsonUtility
 
-        [Serializable] sealed class RegisterBody { public string account; public string name; public string map; public int stars; public int flights; }
+        [Serializable] sealed class RegisterBody { public string identityToken; public string name; public string map; public int stars; public int flights; }
         [Serializable] sealed class ProfileBody { public string name; public string map; public int stars; public int flights; }
         [Serializable] sealed class CodeBody { public string code; }
         [Serializable] sealed class CoopBody { public int week; public long passengers; }

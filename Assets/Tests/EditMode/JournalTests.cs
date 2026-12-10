@@ -191,7 +191,9 @@ namespace Crosswind.Tests
             Assert.IsTrue(s.PlaceAnywhere("vending")); Assert.IsTrue(s.PlaceAnywhere("vending"));
             int items = s.State.terminal.Count;
             int stars = s.Stars;
-            Assert.IsTrue(s.SellAndMove("coral", "/photos/meadow.png"));
+            s.State.photo = "/photos/meadow.png";        // taken here
+            Assert.IsTrue(s.SellAndMove("coral"));
+            Assert.AreEqual("", s.State.photo, "the new airport has no photo yet: the next sale can't borrow this one");
             Assert.AreEqual("coral", s.State.map);
             Assert.AreEqual(1, s.State.trophies);
             Assert.AreEqual(1, s.State.legacy.Count);

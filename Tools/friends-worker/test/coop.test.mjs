@@ -5,6 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 import worker from "../worker.js";
+import { appleToken } from "./apple.mjs";
 
 const here = new URL("..", import.meta.url);
 
@@ -12,6 +13,7 @@ function fakeD1() {
   const db = new DatabaseSync(":memory:");
   db.exec(readFileSync(new URL("schema.sql", here), "utf8"));
   db.exec(readFileSync(new URL("migrations/0001_coop.sql", here), "utf8"));   // runs twice over harmlessly
+  db.exec(readFileSync(new URL("migrations/0002_sessions.sql", here), "utf8"));
   const stmt = (sql, args = []) => ({
     sql, args,
     bind: (...a) => stmt(sql, a),
@@ -45,7 +47,7 @@ async function call(path, body, token, ip) {
 }
 
 async function player(name) {
-  const r = await call("/v1/register", { account: "coop-test-" + name, name, map: "meadow", stars: 3, flights: 10 });
+  const r = await call("/v1/register", { identityToken: await appleToken("coop-test-" + name), name, map: "meadow", stars: 3, flights: 10 });
   assert.equal(r.status, 200);
   return { ...r.body, id: env.DB.db.prepare("SELECT id FROM players WHERE code = ?").get(r.body.code).id };
 }

@@ -725,9 +725,12 @@ namespace Crosswind.Game
             }
             var path = new List<Vector3> { goals[0] };
             var stop = new List<bool> { true }; var at = new List<string> { null };
+            var here = goals[0];
             for (int i = 1; i < goals.Count; i++)
             {
-                Walk(goals[i - 1], goals[i], path);
+                // A shop or a seat the player has walled off is left out of the trip: nobody cuts through a wall for it.
+                if (!Walk(here, goals[i], path)) continue;
+                here = goals[i];
                 while (stop.Count < path.Count - 1) { stop.Add(false); at.Add(null); }
                 stop.Add(!pass[i]); at.Add(what[i]);
             }
@@ -830,7 +833,8 @@ namespace Crosswind.Game
                 {
                     // Done here (a person sweeps a while, the robot only turns): off to another spot.
                     c.Path.Clear(); c.Step = 0;
-                    Walk(c.Pos, FreeFloor(), c.Path);
+                    // Walled in since the last sweep (the layout changed round them): they start again from open floor.
+                    if (!Walk(c.Pos, FreeFloor(), c.Path)) { c.Path.Clear(); c.Wait = 1.5f; int sx, sz; if (!Cell(c.Pos, out sx, out sz) || !_reach[sx, sz]) c.Pos = FreeFloor(); }
                 }
                 else
                 {
@@ -914,19 +918,67 @@ namespace Crosswind.Game
             return true;
         }
 
+        /// <summary>The furthest a step may go through solid cells: into or out of the thing someone uses (a seat in the
+        /// middle of a lounge), never across the floor.</summary>
+        const float StepIn = 2.6f * Sim.Cell;
+
+        /// <summary>The free cell that can be walked to nearest a point, within a step (false: none).</summary>
+        bool NearestFree(Vector3 at, out int fx, out int fz)
+        {
+            int cx, cz; Cell(at, out cx, out cz);
+            int cols = _solid.GetLength(0), rows = _solid.GetLength(1);
+            fx = fz = -1; float best = StepIn * StepIn;
+            for (int x = Mathf.Max(0, cx - 3); x <= Mathf.Min(cols - 1, cx + 3); x++)
+                for (int z = Mathf.Max(0, cz - 3); z <= Mathf.Min(rows - 1, cz + 3); z++)
+                {
+                    if (!_reach[x, z]) continue;
+                    float d = (CellCentre(x, z) - at).sqrMagnitude;
+                    if (d < best) { best = d; fx = x; fz = z; }
+                }
+            return fx >= 0;
+        }
+
         /// <summary>
         /// Adds the way from one point to another to a path: straight when nothing is between them, otherwise along
         /// the free cells of the floor (the shortest way, then straightened wherever the view is clear). Where they
-        /// are going may itself be inside something (a seat in the lounge): the last step goes in.
+        /// are going may itself be inside something (a seat in the lounge): the last step goes in, from the free
+        /// cell beside it. False, with nothing added, when there is no way on foot (the place is walled off): the
+        /// caller leaves it out, nobody walks through what stands between.
         /// </summary>
-        void Walk(Vector3 from, Vector3 to, List<Vector3> path)
+        bool Walk(Vector3 from, Vector3 to, List<Vector3> path)
         {
             int cols = _solid.GetLength(0), rows = _solid.GetLength(1);
             int ax, az, bx, bz;
             bool inA = Cell(from, out ax, out az), inB = Cell(to, out bx, out bz);
-            if (cols == 0 || Clear(from, to)) { path.Add(to); return; }
+            if (cols == 0 || Clear(from, to)) { path.Add(to); return true; }
+            int mark = path.Count;
+            if (!Route(from, to, path, ax, az, bx, bz, inA, inB)) { path.RemoveRange(mark, path.Count - mark); return false; }
+            return true;
+        }
+
+        bool Route(Vector3 from, Vector3 to, List<Vector3> path, int ax, int az, int bx, int bz, bool inA, bool inB)
+        {
+            int cols = _solid.GetLength(0), rows = _solid.GetLength(1);
             // Outside the floor (the check-in hall, the gate lounges): step onto the ring first, or off it last.
             ax = Mathf.Clamp(ax, 0, cols - 1); az = Mathf.Clamp(az, 0, rows - 1); bx = Mathf.Clamp(bx, 0, cols - 1); bz = Mathf.Clamp(bz, 0, rows - 1);
+            // Standing inside something with nothing free beside them (a seat deep in a lounge): out the way they came,
+            // to the nearest free cell, and on from there.
+            if (_solid[ax, az])
+            {
+                bool beside = false;
+                for (int k = 0; k < 4; k++)
+                {
+                    int nx = ax + (k == 0 ? 1 : k == 1 ? -1 : 0), nz = az + (k == 2 ? 1 : k == 3 ? -1 : 0);
+                    if (nx >= 0 && nz >= 0 && nx < cols && nz < rows && (!_solid[nx, nz] || (nx == bx && nz == bz))) beside = true;
+                }
+                if (!beside && !(ax == bx && az == bz))
+                {
+                    int ox, oz;
+                    if (!NearestFree(from, out ox, out oz)) return false;
+                    from = CellCentre(ox, oz); path.Add(from); ax = ox; az = oz;
+                    if (Clear(from, to)) { path.Add(to); return true; }
+                }
+            }
             for (int x = 0; x < cols; x++) for (int z = 0; z < rows; z++) _from[x, z] = -1;
             _open.Clear();
             int start = ax + az * cols, goal = bx + bz * cols, best = start;
@@ -947,7 +999,10 @@ namespace Crosswind.Game
                     _from[nx, nz] = cur; _open.Enqueue(nx + nz * cols);
                 }
             }
-            if (best == start) { path.Add(to); return; }       // nowhere to go but straight there
+            // No way on foot to the cell itself: a short step in from the nearest free cell is fine (the middle of a
+            // lounge, a booth); anything further would be through a wall.
+            if (best != goal && (CellCentre(best % cols, best / cols) - to).sqrMagnitude > StepIn * StepIn) return false;
+            if (best == start) { path.Add(to); return true; }       // the same cell, or a step away
             var cells = new List<Vector3>();
             for (int cur = best; cur != start; cur = _from[cur % cols, cur / cols]) cells.Add(CellCentre(cur % cols, cur / cols));
             cells.Reverse();
@@ -964,6 +1019,7 @@ namespace Crosswind.Game
                 i = far + 1;
             }
             path.Add(to);
+            return true;
         }
 
         // ------------------------------------------------------------------ the concourse floor

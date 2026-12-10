@@ -83,7 +83,8 @@ namespace Crosswind.Core
             return r.FlightsPerHour * (1 + Fx(Effect.Demand)) * TermsFlights(c.terms) * FleetFlights(r) * (r.Airline == "own" ? 1 : FeeFlights) * WeekFactor(r.Airline, Weekday) * SpecFlights(r);
         }
 
-        /// <summary>Flights an hour planned for each hour of the day, 00 to 23.</summary>
+        /// <summary>Flights an hour each route lists for each hour of the day, 00 to 23, before the day's swell and the
+        /// booked contracts (what a route's own card shows). Crowding is judged on <see cref="HourlyTraffic"/>.</summary>
         public float[] HourlyLoad()
         {
             var load = new float[24];
@@ -101,14 +102,22 @@ namespace Crosswind.Core
         /// </summary>
         public float[] HourlyTraffic()
         {
-            var load = new float[24];
+            var load = new float[24]; var swell = Swell();
             foreach (var c in State.contracts)
             {
                 double rate = ListedRate(c);
-                for (int h = 0; h < 24; h++) load[h] += (float)(rate * (c.slot <= 0 ? DemandAt(h + 0.5f) : InSlot(c.slot, h) ? SlotRate : 0));
+                for (int h = 0; h < 24; h++) load[h] += (float)(rate * (c.slot <= 0 ? swell[h] : InSlot(c.slot, h) ? SlotRate : 0));
             }
             foreach (var b in State.bookings) if (b.hour >= 0 && b.hour < 24 && Active(b.airline)) load[b.hour] += 1;
             return load;
+        }
+
+        /// <summary>The day's swell, hour by hour: how an all-day route's flights spread over the clock.</summary>
+        float[] Swell()
+        {
+            var d = new float[24];
+            for (int h = 0; h < 24; h++) d[h] = DemandAt(h + 0.5f);
+            return d;
         }
 
         /// <summary>Flights an hour the runway and the stands can turn around with the routes signed now.</summary>
@@ -131,10 +140,12 @@ namespace Crosswind.Core
             return (float)Math.Min(byRunway, byStands);
         }
 
-        /// <summary>The hour that is most over capacity (-1: the day fits).</summary>
+        /// <summary>The hour that is most over capacity (-1: the day fits). Judged on <see cref="HourlyTraffic"/>, the
+        /// flights the OPS board expects (the day's swell and the booked contract flights), so the planner and OPS
+        /// always agree about which hours are crowded.</summary>
         public int WorstHour()
         {
-            var load = HourlyLoad(); float cap = HourlyCapacity(); int worst = -1; float over = 1.0001f;
+            var load = HourlyTraffic(); float cap = HourlyCapacity(); int worst = -1; float over = 1.0001f;
             for (int h = 0; h < 24; h++) if (cap > 0 && load[h] / cap > over) { over = load[h] / cap; worst = h; }
             return worst;
         }
@@ -150,20 +161,24 @@ namespace Crosswind.Core
             var before = State.contracts.Select(c => c.slot).ToList();
             foreach (var c in State.contracts) c.slot = 0;
             float cap = HourlyCapacity();
+            // The forecast with every route flying all day, then kept up to date as each route takes its slot (the same
+            // sums as HourlyTraffic, without adding the whole day up again for every slot tried).
+            var swell = Swell(); var load = HourlyTraffic();
             foreach (var c in State.contracts.OrderByDescending(x => FlightValue(Content.Routes[x.route]) * ListedRate(x)))
             {
                 var r = Content.Routes[c.route];
+                double rate = ListedRate(c);
                 int best = 0; float bestPay = 1f / 0.75f;       // a slot must beat flying all day (it flies 3/4 of the flights)
                 for (int slot = 1; slot <= 4; slot++)
                 {
                     if (slot == 4 && !NightOps) continue;
                     if (SlotPay(r, slot) <= bestPay) continue;
-                    c.slot = slot;
-                    var load = HourlyLoad(); bool fits = true;
-                    for (int h = SlotStart[slot]; h < SlotStart[slot] + 6; h++) if (load[h] > cap) fits = false;
+                    bool fits = true;
+                    for (int h = SlotStart[slot]; h < SlotStart[slot] + 6; h++) if (load[h] - rate * swell[h] + rate * SlotRate > cap) fits = false;
                     if (fits) { best = slot; bestPay = SlotPay(r, slot); }
                 }
                 c.slot = best;
+                if (best > 0) for (int h = 0; h < 24; h++) load[h] = (float)(load[h] - rate * swell[h] + (InSlot(best, h) ? rate * SlotRate : 0));
             }
             int moved = 0;
             for (int i = 0; i < before.Count; i++) if (before[i] != State.contracts[i].slot) moved++;

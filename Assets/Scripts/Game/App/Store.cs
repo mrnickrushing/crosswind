@@ -68,30 +68,36 @@ namespace Crosswind.Game
         /// price only in the test store, where nothing is charged).</summary>
         public static string Price(ProductDef p) { var s = Current.Price(p.Id); return !string.IsNullOrEmpty(s) ? s : Testing ? p.FallbackPrice : "..."; }
 
-        static bool _buying;
+        /// <summary>The purchase under way (null: none) and when it started. Only that attempt's answer frees the shop, and
+        /// an answer that never comes frees it after <see cref="AnswerWait"/> seconds: the attempt stays noted, so if the
+        /// App Store did charge, the purchase is delivered when its receipt turns up (Reconcile).</summary>
+        static string _buying; static float _buyingAt;
+        public const float AnswerWait = 90f;
+        public static bool Buying { get { return _buying != null && Time.realtimeSinceStartup - _buyingAt < AnswerWait; } }
 
         public static void Buy(ProductDef p, Action<bool, string> done)
         {
             if (!Available) { done(false, "The shop can't reach the App Store right now. Check your connection and try again."); return; }
-            if (_buying) { done(false, "A purchase is already under way"); return; }
+            if (Buying) { done(false, "A purchase is already under way"); return; }
+            if (_buying != null) Reconcile();      // the last one never answered: look for its receipt
             var sim = GameRoot.Sim;
             if (p.Once && sim.Owns(p.Id)) { done(false, "You already own this"); return; }
-            _buying = true;
-            sim.BeginPurchase(p.Id);
+            string attempt = sim.BeginPurchase(p.Id);
+            _buying = attempt; _buyingAt = Time.realtimeSinceStartup;
             GameRoot.Instance.Save();
             Current.Purchase(p.Id, (outcome, txOrMessage) =>
             {
-                _buying = false;
+                if (_buying == attempt) _buying = null;
                 bool ok = false; string msg;
                 switch (outcome)
                 {
                     case PurchaseOutcome.Paid:
-                        ok = GameRoot.Sim.Grant(p.Id, txOrMessage);
+                        ok = GameRoot.Sim.Grant(p.Id, txOrMessage, attempt: attempt);
                         msg = ok ? p.Name + (Testing ? " added (test purchase)" : " added. Thank you!") : "Already delivered";
-                        if (!ok) GameRoot.Sim.EndPurchase(p.Id);
+                        if (!ok) GameRoot.Sim.EndAttempt(attempt);
                         break;
                     case PurchaseOutcome.Cancelled:
-                        GameRoot.Sim.EndPurchase(p.Id);
+                        GameRoot.Sim.EndAttempt(attempt);       // this attempt only: an earlier one may still be paid for
                         msg = txOrMessage;
                         break;
                     default:        // the App Store may still have charged (a dropped connection, Ask to Buy): keep watching
@@ -104,7 +110,15 @@ namespace Crosswind.Game
             });
         }
 
+        /// <summary>Restores one-time purchases. Receipts for purchases this device started are settled first, so a pack
+        /// that is restored and also waiting to be delivered still pays what it contains.</summary>
         public static void Restore(Action<string> done)
+        {
+            if (GameRoot.Sim != null && GameRoot.Sim.HasPendingPurchases) Current.Receipts(r => { Deliver(r); RestoreNow(done); });
+            else RestoreNow(done);
+        }
+
+        static void RestoreNow(Action<string> done)
         {
             Current.Restore(n =>
             {
@@ -268,8 +282,8 @@ namespace Crosswind.Game
                 _purchases.LogIn(appUserId, (info, created, error) =>
                 {
                     if (error != null) { Debug.LogWarning("[RevenueCat] log in: " + error.Message); return; }
+                    Crosswind.Game.Store.Deliver(ToReceipts(info));      // settle this device's purchases first
                     if (GameRoot.Sim != null && GameRoot.Sim.RestoreOwned(info.AllPurchasedProductIdentifiers) > 0) GameRoot.Instance.Save();   // one-time purchases follow the account
-                    Crosswind.Game.Store.Deliver(ToReceipts(info));
                 });
             else
                 _purchases.GetCustomerInfo((current, e) =>

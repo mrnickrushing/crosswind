@@ -19,7 +19,7 @@ namespace Crosswind.Game
                 Ico("calendar").Entry("Day planner", "OPENS AT " + Sim.PlannerStars + " STARS", "Give each route a slot in the day. Flights in a slot pay up to 60% more, but a crowded hour chokes the runway.", null, null, null);
                 return;
             }
-            var load = s.HourlyLoad(); float cap = s.HourlyCapacity();
+            var load = s.HourlyTraffic(); float cap = s.HourlyCapacity();      // the same forecast as the OPS board
             int worst = s.WorstHour();
             Header(worst >= 0 ? "DAY PLANNER  ·  <color=#FF8070>" + worst.ToString("00") + ":00 IS OVER CAPACITY</color>" : "DAY PLANNER  ·  THE DAY FITS");
 

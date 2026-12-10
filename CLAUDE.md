@@ -306,3 +306,30 @@ Tools/unity-test.sh                          # EditMode tests in the Editor, or 
 - Express Lane (`Sim.AdPass` = `crosswind.adpass`, non-consumable, `Sim.AdFree`): the rewarded adverts' rewards (boost,
   doubled time away) without the advert, within the same `AdsPerDay`. The shop hides it on device until the App Store
   offers it (`iap.py` creates it; ask before running the setup job).
+
+## Audit fixes (after 1.0)
+
+- **Selling an airport** (`Sim.SellAndMove`, `SellTests`): every `GameState` field is either an airport's or the career's
+  (`Sim.AirportFields` / `Sim.CareerFields`; a test fails when a new field is in neither). `StartAirport` copies every
+  airport field from a fresh state, so nothing of the old airport (a runway closure, wear, fuel, loans, the day's
+  tallies, bookings) arrives at the new one. A new field: add its name to one of the two lists.
+- **Saves** (`Core/SaveFiles.cs`, `SaveFileTests`): written to `.tmp`, flushed, then swapped in with the old save kept as
+  `.bak`; loading takes the newest complete copy of the three. Never delete the save before the new one is in place.
+- **Purchases** (`Sim.Store.cs`, `App/Store.cs`, `StoreTests`): each attempt has an id; cancelling or failing one ends
+  only that one. What a one-time pack paid is `State.oncePaid`, apart from owning it, so a restore before the receipt
+  settles still pays its gems once. The shop's wait ends after `AnswerWait` seconds if the store never answers.
+- **Friends sign-in** (`Tools/friends-worker`): `/v1/register` takes the Sign in with Apple identity token and the
+  server verifies it (signature, issuer, audience, expiry); each device has its own row in `sessions`
+  (`migrations/0002_sessions.sql`), `/v1/signout` ends one. `AppleAccount.IdentityToken` fetches a fresh token.
+- **Away earnings** (`Sim.SettleAway`, `CollectAway`): worked out once on return, kept in the save (`awayOwed`,
+  `awayFor`) until collected; a boost only counts for the part of the time away it covered.
+- **Co-op**: `coopEarned` keeps tiers reached when the goal grows; the server's higher count of yours wins; tiers left
+  unclaimed at the week's end wait in `coopCarryGems` (`ClaimCoopCarry`).
+- **Planner and OPS** both judge crowding on `HourlyTraffic` (`WorstHour`, `AutoPlan`, the planner chart).
+  `IdleRate` counts a route's terms (`TermsFlights`, `TermsPay`).
+- **Terminal walks** (`Interior.Walk`): returns false for a place walled off; nobody walks through what stands between
+  (a step of at most `StepIn` into the thing they use is fine). `CoverageGain` is signed (moving to a worse spot shows
+  the loss). The hall of fame photo is `State.photo`, the last one taken at that airport (a file name in `Photos`).
+- **iOS export** (`Tools/ios-export.sh`, `Tools/check-export.py`): publishes only a committed state on main, with
+  `ios-export.json` (commit, version, run, zip SHA-256). The Codemagic job (train repo, branch `codemagic/crosswind`)
+  runs `check-export.py` before signing; start it with `EXPECT_COMMIT=<sha>`.

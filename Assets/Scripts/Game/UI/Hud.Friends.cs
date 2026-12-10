@@ -43,16 +43,19 @@ namespace Crosswind.Game
         }
 
         /// <summary>Signed in with Apple but not (or no longer) known to the friends service: register, quietly.</summary>
+        float _registerTried = -999;
         void EnsureRegistered(System.Action then = null)
         {
             if (_friendBusy && then != null && !FriendsClient.SignedIn) { Toast("Connecting to the server, try again in a moment"); return; }
             if (!AppleAccount.SignedIn || FriendsClient.SignedIn || _friendBusy) { if (FriendsClient.SignedIn && then != null) then(); return; }
+            if (then == null && Time.unscaledTime - _registerTried < 30) return;      // drawing the sheet again doesn't retry at once
+            _registerTried = Time.unscaledTime;
             _friendBusy = true;
-            FriendsClient.Run(FriendsClient.Register(AppleAccount.UserId, _sim.DisplayName, _sim.Map.Name, _sim.Stars, _sim.State.flightsHandled, (ok, msg) =>
+            AppleAccount.IdentityToken(token => FriendsClient.Run(FriendsClient.Register(token, _sim.DisplayName, _sim.Map.Name, _sim.Stars, _sim.State.flightsHandled, (ok, msg) =>
             {
                 _friendBusy = false; _dirty = true;
                 if (!ok) Toast(msg ?? "No connection"); else { _friendsFetched = -999; if (then != null) then(); }
-            }));
+            })));
         }
 
         /// <summary>Keeps what friends see of you current (every five minutes while signed in).</summary>

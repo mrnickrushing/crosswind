@@ -533,7 +533,8 @@ namespace Crosswind.Game
                 .rectTransform.Place(new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -140), new Vector2(820, 380));
             var yes = Ui.Button("Yes", box, "SELL AND MOVE", Ui.Gold, () =>
             {
-                if (_sim.SellAndMove(m.Id, LastPhotoPath())) { Toast("Welcome to " + m.Name); GameRoot.Instance.Save(); OpenTab(-1); }
+                KeepPhotoHere();
+                if (_sim.SellAndMove(m.Id)) { Toast("Welcome to " + m.Name); GameRoot.Instance.Save(); OpenTab(-1); }
                 Destroy(_confirm.gameObject); _confirm = null;
             }, 46);
             ((RectTransform)yes.transform).Place(new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(210, 50), new Vector2(400, 120));
@@ -592,15 +593,14 @@ namespace Crosswind.Game
         /// <summary>Shows what the airport earned while the app was closed, if it earned anything worth a card.</summary>
         public void OfferAway()
         {
-            double away = GameRoot.Instance.AwaySeconds;
-            double earned = _sim.OfflineEarnings(away);
-            if (away < 60 || earned < 1) { GameRoot.Instance.ClearAway(); return; }
-            // A few minutes away is not an occasion: pay it and say so quietly.
-            if (away < 600)
+            double away = _sim.AwayFor;
+            double earned = _sim.AwayOwed;      // settled on return and kept in the save: exactly what COLLECT pays
+            // Nothing worth a card, or a few minutes away (not an occasion): pay it and say so quietly.
+            if (away < 600 || earned < 1)
             {
-                double got = _sim.CollectOffline(away);
-                GameRoot.Instance.ClearAway();
-                if (got > 0) Toast("While you were away: +" + Format.Money(got));
+                double got = _sim.CollectAway();
+                GameRoot.Instance.Save();
+                if (got >= 1 && away >= 60) Toast("While you were away: +" + Format.Money(got));
                 return;
             }
             if (_away != null) Destroy(_away.gameObject);
@@ -624,8 +624,7 @@ namespace Crosswind.Game
             Outline(m);
             var ok = Ui.Button("Collect", box, "COLLECT", Ui.Green, () =>
             {
-                double got = _sim.CollectOffline(GameRoot.Instance.AwaySeconds);
-                GameRoot.Instance.ClearAway();
+                double got = _sim.CollectAway();
                 GameRoot.Instance.Save();
                 Destroy(_away.gameObject); _away = null;
                 if (got > 0) { Reward(got, 0); Sfx.Play("claim"); }
@@ -638,10 +637,9 @@ namespace Crosswind.Game
                 ((RectTransform)ok.transform).Place(new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(-218, 46), new Vector2(410, 124));
                 var twice = Ui.Button("Double", box, "DOUBLE IT\n<size=30>EXPRESS LANE</size>", Ui.Gold, () =>
                 {
-                    double got = _sim.CollectOfflineByAd(GameRoot.Instance.AwaySeconds);
+                    double got = _sim.CollectAwayByAd();
                     if (got <= 0) return;
                     Telemetry.Feature("adpass_reward", "double_away");
-                    GameRoot.Instance.ClearAway();
                     GameRoot.Instance.Save();
                     Destroy(_away.gameObject); _away = null;
                     Reward(got, 0); Sfx.Play("claim");
@@ -655,9 +653,8 @@ namespace Crosswind.Game
                     Ads.Show(watched =>
                     {
                         if (!watched) { Toast("The advert wasn't finished: collect, or try again."); return; }
-                        double got = _sim.CollectOfflineByAd(GameRoot.Instance.AwaySeconds);
+                        double got = _sim.CollectAwayByAd();
                         if (got <= 0) return;
-                        GameRoot.Instance.ClearAway();
                         GameRoot.Instance.Save();
                         Destroy(_away.gameObject); _away = null;
                         Reward(got, 0); Sfx.Play("claim");

@@ -133,13 +133,14 @@ namespace Crosswind.Core
                 if (!r.Needs.All(Automated) || !Active(r.Airline)) continue;
                 var plane = Content.Aircraft[r.Class];
                 // A slotted route flies three quarters of the day's flights.
-                double perSec = r.FlightsPerHour * (1 + Fx(Effect.Demand)) * FleetFlights(r) / 3600.0 * (c.slot > 0 ? SlotRate * 6 / 24 : 1) * (r.Airline == "own" ? 1 : FeeFlights) * SpecFlights(r);
+                // The route's terms count as they do in flight: busy brings more flights, premium pays more per flight.
+                double perSec = r.FlightsPerHour * (1 + Fx(Effect.Demand)) * TermsFlights(c.terms) * FleetFlights(r) / 3600.0 * (c.slot > 0 ? SlotRate * 6 / 24 : 1) * (r.Airline == "own" ? 1 : FeeFlights) * SpecFlights(r);
                 double ground = GroundSeconds(r);
                 runwayLoad += perSec * 2 * plane.RunwaySeconds / RunwaySpeed;
                 standLoad += perSec * ground;
                 if (Heavy(r.Class)) heavyLoad += perSec * ground;
                 foreach (var n in r.Needs) crewLoad[(int)n] += perSec * plane.ServiceSeconds * Content.ServiceShare(n) / Math.Max(0.1f, CrewSpeed(n));
-                perSecond += perSec * FlightValue(r, true) * SlotPay(r, c.slot) * (r.Airline == "own" ? 1 : FeePay);
+                perSecond += perSec * FlightValue(r, true) * TermsPay(c.terms) * SlotPay(r, c.slot) * (r.Airline == "own" ? 1 : FeePay);
             }
             if (perSecond <= 0) return ParkingRate;
             // The tightest bottleneck scales everything down.
@@ -158,7 +159,43 @@ namespace Crosswind.Core
             return Math.Floor(IdleRate() * counted * Math.Min(1.0, Content.OfflineEfficiency + Fx(Effect.OfflineEfficiency)));
         }
 
-        /// <summary>Pays the offline earnings (the welcome-back card's COLLECT) and returns them.</summary>
+        /// <summary>
+        /// Works out what the time away earned, once, when the player comes back (launch or return to the app), and keeps
+        /// it in the save (<c>State.awayOwed</c>) until it is collected: saving again, or closing the app on the
+        /// welcome-back card, never loses it, and the card shows exactly what COLLECT pays. The part of the time a
+        /// boost was still running is paid at the boosted rate, the rest at the plain rate, whatever is running now.
+        /// Returns the payout waiting.
+        /// </summary>
+        public double SettleAway(double savedAt, double now)
+        {
+            if (savedAt <= 0 || now <= savedAt) return State.awayOwed;
+            double away = now - savedAt;
+            double counted = Math.Min(away, Math.Max(0, OfflineCapSeconds - State.awayFor));
+            double boosted = Math.Max(0, Math.Min(counted, State.boostUntil - savedAt));     // a boost can only have been running from the start
+            double eff = Math.Min(1.0, Content.OfflineEfficiency + Fx(Effect.OfflineEfficiency));
+            double plain, fast;
+            try { _boostAs = -1; plain = IdleRate(); _boostAs = 1; fast = IdleRate(); }
+            finally { _boostAs = 0; }
+            State.awayOwed += Math.Floor((plain * (counted - boosted) + fast * boosted) * eff);
+            State.awayFor += away;
+            return State.awayOwed;
+        }
+
+        public double AwayOwed { get { return State.awayOwed; } }
+        public double AwayFor { get { return State.awayFor; } }
+
+        /// <summary>Pays the settled away earnings (times <paramref name="multiplier"/>, for the doubled offer) and returns them.</summary>
+        public double CollectAway(double multiplier = 1)
+        {
+            double got = Math.Floor(State.awayOwed * Math.Max(1, multiplier));
+            State.awayOwed = 0; State.awayFor = 0;
+            if (got <= 0) return 0;
+            Earn(AfterLoan(got), false);
+            Changed?.Invoke();
+            return got;
+        }
+
+        /// <summary>Pays the offline earnings for a span worked out now (older callers; the game uses SettleAway) and returns them.</summary>
         public double CollectOffline(double secondsAway, double multiplier = 1)
         {
             double got = Math.Floor(OfflineEarnings(secondsAway) * Math.Max(1, multiplier));

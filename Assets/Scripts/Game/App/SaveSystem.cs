@@ -1,23 +1,34 @@
 using System;
-using System.IO;
 using Crosswind.Core;
 using UnityEngine;
 
 namespace Crosswind.Game
 {
-    /// <summary>The save file: JSON in the app's own folder, written through a temp file so a crash can't leave half a save.</summary>
+    /// <summary>The save file: JSON in the app's own folder. <see cref="SaveFiles"/> writes it through a temp file swapped
+    /// into place with the last good save kept as a backup, and reads back the newest complete copy.</summary>
     public static class SaveSystem
     {
         static string Path { get { return System.IO.Path.Combine(Application.persistentDataPath, "crosswind_save.json"); } }
 
         public static double Now { get { return DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() / 1000.0; } }
 
+        /// <summary>When a copy of the save was written, or null if it isn't a whole save (cut off mid-write, or damaged).</summary>
+        static double? SavedAt(string json)
+        {
+            var t = json.TrimEnd();
+            if (!t.StartsWith("{") || !t.EndsWith("}")) return null;
+            var s = JsonUtility.FromJson<GameState>(t);
+            if (s == null || s.version <= 0) return null;
+            return s.savedAt;
+        }
+
         public static GameState Load()
         {
             try
             {
-                if (!File.Exists(Path)) return null;
-                var s = JsonUtility.FromJson<GameState>(File.ReadAllText(Path));
+                string json = SaveFiles.ReadBest(Path, SavedAt);
+                if (json == null) return null;
+                var s = JsonUtility.FromJson<GameState>(json);
                 if (s != null) s.Repair();
                 return s;
             }
@@ -29,14 +40,11 @@ namespace Crosswind.Game
             try
             {
                 s.savedAt = Now;
-                string tmp = Path + ".tmp";
-                File.WriteAllText(tmp, JsonUtility.ToJson(s));
-                if (File.Exists(Path)) File.Delete(Path);
-                File.Move(tmp, Path);
+                SaveFiles.Write(Path, JsonUtility.ToJson(s));
             }
             catch (Exception e) { Debug.LogWarning("[Crosswind] save failed: " + e.Message); }
         }
 
-        public static void Delete() { try { if (File.Exists(Path)) File.Delete(Path); } catch (Exception) { } }
+        public static void Delete() { SaveFiles.Delete(Path); }
     }
 }

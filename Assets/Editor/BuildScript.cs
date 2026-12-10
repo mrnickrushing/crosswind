@@ -55,7 +55,7 @@ namespace Crosswind.EditorTools
             return result;
         }
 
-        static void IncludeShaders()
+        internal static void IncludeShaders()
         {
             var gs = new SerializedObject(AssetDatabase.LoadAllAssetsAtPath("ProjectSettings/GraphicsSettings.asset")[0]);
             var list = gs.FindProperty("m_AlwaysIncludedShaders");

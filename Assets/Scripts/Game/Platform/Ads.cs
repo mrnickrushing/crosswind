@@ -1,6 +1,6 @@
 using System;
 using UnityEngine;
-#if UNITY_IOS && !UNITY_EDITOR
+#if (UNITY_IOS || UNITY_ANDROID) && !UNITY_EDITOR
 using GoogleMobileAds.Api;
 #endif
 
@@ -9,19 +9,23 @@ namespace Crosswind.Game
     /// <summary>
     /// Rewarded adverts (Google AdMob): only ever shown because the player tapped a WATCH button, and paid out through
     /// <c>Sim.Ads</c>. Requests are non-personalised ("npa"), so nothing is tracked and iOS never asks
-    /// for tracking permission. In the Editor an advert is "watched" at once so the rewards can be tried.
+    /// for tracking permission (on Android the manifest drops the advertising-ID permission). In the Editor an advert is "watched" at once so the rewards can be tried.
     /// </summary>
     public static class Ads
     {
         // The rewarded unit from the AdMob account, and Google's public test unit, which only ever serves test
         // adverts: debug and TestFlight builds use that one, so nobody testing taps a real advert (Google closes
         // accounts for that).
+#if UNITY_ANDROID
+        const string LiveUnit = "ca-app-pub-2509790196257770/5895281230", TestUnit = "ca-app-pub-3940256099942544/5224354917";
+#else
         const string LiveUnit = "ca-app-pub-2509790196257770/1461715811", TestUnit = "ca-app-pub-3940256099942544/1712485313";
+#endif
         static string RewardedUnit { get { return Telemetry.TestBuild ? TestUnit : LiveUnit; } }
 
         static bool _started, _loading;
         static float _retryAt;
-#if UNITY_IOS && !UNITY_EDITOR
+#if (UNITY_IOS || UNITY_ANDROID) && !UNITY_EDITOR
         static RewardedAd _ad;
 #endif
 
@@ -32,7 +36,7 @@ namespace Crosswind.Game
             {
 #if UNITY_EDITOR
                 return true;
-#elif UNITY_IOS
+#elif UNITY_IOS || UNITY_ANDROID
                 return _ad != null && _ad.CanShowAd();
 #else
                 return false;
@@ -45,9 +49,11 @@ namespace Crosswind.Game
         {
             if (_started) return;
             _started = true;
-#if UNITY_IOS && !UNITY_EDITOR
+#if (UNITY_IOS || UNITY_ANDROID) && !UNITY_EDITOR
             MobileAds.RaiseAdEventsOnUnityMainThread = true;
+#if UNITY_IOS
             MobileAds.SetiOSAppPauseOnBackground(true);
+#endif
             MobileAds.SetRequestConfiguration(new RequestConfiguration { MaxAdContentRating = MaxAdContentRating.G });      // family-safe adverts only
             MobileAds.Initialize(_ => Load());
 #endif
@@ -56,12 +62,12 @@ namespace Crosswind.Game
         /// <summary>Keeps an advert waiting: tries again a while after a failed load.</summary>
         public static void Tick()
         {
-#if UNITY_IOS && !UNITY_EDITOR
+#if (UNITY_IOS || UNITY_ANDROID) && !UNITY_EDITOR
             if (_started && _ad == null && !_loading && _retryAt > 0 && Time.unscaledTime >= _retryAt) Load();
 #endif
         }
 
-#if UNITY_IOS && !UNITY_EDITOR
+#if (UNITY_IOS || UNITY_ANDROID) && !UNITY_EDITOR
         static void Load()
         {
             if (_loading) return;
@@ -85,7 +91,7 @@ namespace Crosswind.Game
             done = watched => { Telemetry.Track(watched ? "Ad.completed" : "Ad.unfinished", ("Ad.reward", reward)); inner(watched); };
 #if UNITY_EDITOR
             done(true);
-#elif UNITY_IOS
+#elif UNITY_IOS || UNITY_ANDROID
             if (!Ready) { done(false); return; }
             var ad = _ad; _ad = null;
             bool earned = false, told = false;

@@ -354,6 +354,7 @@ namespace Crosswind.Game
             UpdateCharter();
             UpdateShift();
             UpdateMoment();
+            UpdateBack();
         }
 
         static void Outline(Text t) { var o = t.gameObject.AddComponent<Outline>(); o.effectColor = new Color(0, 0, 0, 0.75f); o.effectDistance = new Vector2(2, -2); }

@@ -171,7 +171,13 @@ namespace Crosswind.Game
     {
         /// <summary>RevenueCat, project Crosswind, API keys: the Apple App Store public SDK key (made to ship in the app).</summary>
         public const string ApiKey = "appl_OHyIQYGESuVukxcactrmtOmAnjx"; // public by design (ships in the app)
+        /// <summary>The same project's Google Play public SDK key, for the Android app.</summary>
+        public const string GoogleKey = "goog_jPvXbDhjCjdFoenZzPoXUyqYAME"; // public by design (ships in the app)
+#if UNITY_ANDROID
+        public static bool Configured { get { return GoogleKey.StartsWith("goog_") && !GoogleKey.Contains("REPLACE"); } }
+#else
         public static bool Configured { get { return ApiKey.StartsWith("appl_") && !ApiKey.Contains("REPLACE"); } }
+#endif
 
         Purchases _purchases;
         bool _booted;                               // Purchases configures itself in its Start(); calls before that fail
@@ -224,6 +230,7 @@ namespace Crosswind.Game
             go.SetActive(false);
             s._purchases = go.AddComponent<Purchases>();
             s._purchases.revenueCatAPIKeyApple = ApiKey;
+            s._purchases.revenueCatAPIKeyGoogle = GoogleKey;
             s._purchases.useRuntimeSetup = false;
             s._purchases.productIdentifiers = Ids;
             s._purchases.listener = go.AddComponent<Listener>();

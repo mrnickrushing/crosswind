@@ -163,6 +163,13 @@ namespace Crosswind.Game
             Telemetry.Feature("photo_shared");
 #if UNITY_IOS && !UNITY_EDITOR
             CWShareImage(file, "My airport in Crosswind");
+#elif UNITY_ANDROID && !UNITY_EDITOR
+            // Android's share sheet; on Android 10 and later the picture is first put in Pictures/Crosswind, where
+            // other apps can read it (older phones share the words only).
+            using (var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
+            using (var activity = player.GetStatic<AndroidJavaObject>("currentActivity"))
+            using (var share = new AndroidJavaClass("com.rushingtech.crosswind.CrosswindShare"))
+                if (share.CallStatic<bool>("share", activity, file, "My airport in Crosswind")) Toast("Saved to Pictures / Crosswind");
 #else
             Toast("Saved: " + file);
 #endif

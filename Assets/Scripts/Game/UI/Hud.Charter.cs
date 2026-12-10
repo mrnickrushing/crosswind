@@ -102,7 +102,7 @@ namespace Crosswind.Game
                 Sfx.Play("confirm"); Telemetry.Feature("first_charter", "signed");
                 CloseCharter();
                 _opsPick = id; OpenOps(1);
-                Toast("Signed. Now tap a green hour on a stand to set it down");
+                Toast("Signed. Now tap an hour on a stand to try it there, and again to set it down");
             }, 40);
             ((RectTransform)go.transform).Place(new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(190, 36), new Vector2(480, 108));
             var later = Ui.Button("Later", box, "LATER", Ui.Off, () => { _charterLater = true; CloseCharter(); Toast("It waits at the top of OPS > CONTRACTS"); }, 36);

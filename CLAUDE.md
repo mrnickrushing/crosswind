@@ -370,3 +370,20 @@ Tools/unity-test.sh                          # EditMode tests in the Editor, or 
   passenger tier and a run of `CoopStreaks[i]` at any one airport of the group (`CoopPairGems`). The worker stores
   `streak` and names the friend with the longest run and the one with the most passengers (`CoopHelpers`). Needs
   worker migration `0003_coop_streak.sql`; against an older worker the run is your own.
+- **Planner** (`Hud.Ops.cs` `PlannerPage`, `Sim.PlanPreview`): a tap on an hour holds the picked contract there
+  (`_opsAimStand/_opsAimHour`): a ghost of the whole block, `+1`/`-1` on the bars, the stand's hours before and
+  after, then SET DOWN (or a second tap). Free hours are coloured by what the hour would become (fits, tight,
+  over). A tap on a day-part's band zooms the grid to its six hours (`_opsZoom`). `Glow` makes a graphic breathe.
+- **Terminal overlays** (`FloorMap`, `Hud.Needs.cs`): a tap on a rating lights the floor at once (no second tap);
+  QUEUES lights the parts of the hall and looks at the one holding the flow back; a want's map adds a bar across
+  each gate lounge (`Sim.GateState`: covered, uncovered, shut) and the card names the gates with none in reach
+  (`UncoveredGates`).
+- **Apron signals** (`World/StandSignals.cs`): unlit sprites, so they carry through night and weather. A bar and a
+  symbol at the head of each stand show its next job (`StateOf`: waiting for a crew, in hand, ready to go); guard
+  lights flash at the two holding points (painted in `AirportView`, on a black panel with red stop lights); `Halo`
+  is the pool of light under a working vehicle. Vehicles wear their department's colour on the roof (`Gse`) and are
+  drawn a fifth over scale.
+- **Approach view and moments** (`Scenery.Landmark`, tower caps in `AirportView`, `Sim.Moments.cs`, `Hud.Moments.cs`):
+  each map has a landmark beyond the north end of the runway and its own tower roof; photo mode's APPROACH angle
+  looks up the centre line at it. The first jet to park raises a card (`Sim.Moment`, `State.firstJet`), and the sale
+  card has LAST PHOTO; either picture's note (`State.photoNote`) goes into the hall of fame with the photo.

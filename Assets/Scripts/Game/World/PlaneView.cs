@@ -130,7 +130,9 @@ namespace Crosswind.Game
                 {
                     if (!working) { k++; continue; }
                     t = Gse.Build(j.service).ToObject("Gse " + j.service, transform.parent);
-                    t.transform.localScale = Vector3.one * (j.service == Service.Deice ? Mathf.Clamp(L * 0.085f, 0.85f, 1.15f) : j.service == Service.Pushback ? Mathf.Clamp(L * 0.09f, 0.8f, 1.1f) : 1f);
+                    // A fifth larger than life, so each is picked out from the default camera height.
+                    t.transform.localScale = Vector3.one * 1.2f * (j.service == Service.Deice ? Mathf.Clamp(L * 0.085f, 0.85f, 1.15f) : j.service == Service.Pushback ? Mathf.Clamp(L * 0.09f, 0.8f, 1.1f) : 1f);
+                    Halo.Under(t, j.service, j.service == Service.Baggage ? 9f : 7.5f);
                     _trucks[j.service] = t; at = 0;
                 }
                 // 0 at the depot, 1 beside the aircraft.

@@ -56,6 +56,18 @@ namespace Crosswind.Core
     /// better four times in five). The marks set how much of its reward and reputation is paid. Reputation with an
     /// airline is kept: it raises what all that airline's flights pay and brings longer, better contracts.
     /// </summary>
+    /// <summary>What a move in the planner would change (<see cref="Sim.PlanPreview"/>).</summary>
+    public sealed class PlanChange
+    {
+        public int Stand, Hour, Hours;          // where it would go, and how many hours of the stand it keeps
+        public int FromStand = -1, FromHour = -1;   // where it is planned now (-1: nowhere)
+        public float Before, After, Capacity;   // flights in that hour now and with it there; what the airport can turn round in an hour
+        public float FromBefore, FromAfter;     // the same for the hour it leaves
+        public int StandBefore, StandAfter;     // hours of the day that stand is kept, now and after
+        public bool Over, Tight;                // the hour would be past capacity; or within 15% of it
+        public string Limit;                    // what sets the capacity (runway, stands, a crew)
+    }
+
     public sealed partial class Sim
     {
         /// <summary>A contract finished (or was dropped): its line in the track record.</summary>
@@ -354,6 +366,37 @@ namespace Crosswind.Core
             State.plansMade++;
             Changed?.Invoke();
             return true;
+        }
+
+        /// <summary>Hours of the day a stand is kept for planned contracts.</summary>
+        public int StandHours(int stand, Booking ignore = null)
+        {
+            int n = 0;
+            foreach (var o in State.bookings) if (o != ignore && o.stand == stand && o.hour >= 0) n += BlockHours((AircraftClass)o.plane);
+            return n;
+        }
+
+        /// <summary>
+        /// What setting this contract down on this stand at this hour would change, before it is done: the flights
+        /// in that hour (and in the hour it leaves) against what the airport can turn round, and the hours the stand
+        /// is kept. Null where it can't go (<see cref="PlanBlocked"/>).
+        /// </summary>
+        public PlanChange PlanPreview(int id, int stand, int hour)
+        {
+            if (PlanBlocked(id, stand, hour) != null) return null;
+            var b = Booking(id);
+            var load = HourlyTraffic(); string limit; float cap = HourlyCapacity(out limit);
+            int w = BlockHours((AircraftClass)b.plane);
+            bool counts = Active(b.airline), placed = b.hour >= 0 && b.hour < 24;
+            var c = new PlanChange { Stand = stand, Hour = hour, Hours = w, FromStand = placed ? b.stand : -1, FromHour = placed ? b.hour : -1, Capacity = cap, Limit = limit };
+            c.Before = load[hour];
+            c.After = load[hour] + (counts && !(placed && b.hour == hour) ? 1 : 0);
+            if (placed) { c.FromBefore = load[b.hour]; c.FromAfter = load[b.hour] - (counts && b.hour != hour ? 1 : 0); }
+            c.StandBefore = StandHours(stand);
+            c.StandAfter = StandHours(stand, b) + w;
+            c.Over = cap > 0 && c.After > cap * 1.0001f;
+            c.Tight = !c.Over && cap > 0 && c.After > cap * 0.85f;
+            return c;
         }
 
         /// <summary>Plans one contract into the quietest hour of its day-part with a stand free (false: no room).</summary>

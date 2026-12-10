@@ -141,6 +141,9 @@ namespace Crosswind.Core
         public string eventId = "";                                 // the event that week started with (Sim.Events)
         public double eventProgress;                    // the last day claimed, and days in a row
         public double sessionEarned;
+        public bool firstJet;                                        // a jet has parked at this airport (Sim.Moments)
+        public bool momentsKept;                                     // moments are kept from here on (false: a save from before them)
+        public string photoNote = "";                                // what this airport's photo shows ("": nothing special)
         public string photo = "";                                    // the last photo taken at this airport (a file name in the device's Photos folder)
         public double awayOwed, awayFor;                             // the welcome-back payout worked out on return, and the time away it covers (Sim.SettleAway)
         public List<LevelEntry> crew = new List<LevelEntry>();       // the team: id and copies held
@@ -246,7 +249,7 @@ namespace Crosswind.Core
 
         public static GameState New()
         {
-            var s = new GameState { money = Content.StartMoney, time = 60, oncePaidSet = true };      // a new airport opens at eight in the morning
+            var s = new GameState { money = Content.StartMoney, time = 60, oncePaidSet = true, momentsKept = true };      // a new airport opens at eight in the morning
             foreach (var id in Content.FacilityOrder)
                 if (Content.Facilities[id].StartLevel > 0) s.levels.Add(new LevelEntry { id = id, level = Content.Facilities[id].StartLevel });
             s.contracts.Add(new ContractState { route = "puffin_isles", nextArrival = 62 });
@@ -328,6 +331,7 @@ namespace Crosswind.Core
             if (charterDebrief == null) charterDebrief = new CharterDebrief();
             if (shift == null) shift = new ShiftState();
             if (perk == null) perk = "";
+            if (photoNote == null) photoNote = "";
             if (coopStreakBy == null) coopStreakBy = "";
             if (coopTopName == null) coopTopName = "";
             if (perkArg == null) perkArg = "";

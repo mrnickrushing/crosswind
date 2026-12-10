@@ -25,6 +25,7 @@ namespace Crosswind.Core
         public string bestAirline = ""; // the contract that earned the most reputation ("": none flown)
         public int bestKind, bestPlane, bestRep, bestNumber;
         public string photo = "";       // the last photo taken there (a file on the device that took it)
+        public string photoNote = "";   // what it shows ("First jet: ZP 213", "The final departure"; "": nothing special)
         public double soldAt;           // real time
     }
 
@@ -178,7 +179,7 @@ namespace Crosswind.Core
                 daysAtA = Math.Max(0, State.daysAtA - earlier), items = State.terminal.Count,
                 bestAirline = best != null ? best.airline : "", bestKind = best != null ? best.kind : 0, bestPlane = best != null ? best.plane : 0,
                 bestRep = best != null ? best.rep : 0, bestNumber = best != null ? best.number : 0,
-                photo = photo ?? "", soldAt = RealNow(),
+                photo = photo ?? "", photoNote = string.IsNullOrEmpty(photo) ? "" : State.photoNote ?? "", soldAt = RealNow(),
             });
             State.trophies++;
         }

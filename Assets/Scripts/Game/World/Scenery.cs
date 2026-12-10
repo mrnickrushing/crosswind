@@ -24,6 +24,116 @@ namespace Crosswind.Game
                 case "polar": Arctic(mb, country, rng, ground); break;
                 default: Farmland(mb, g, country, rng, tree); break;
             }
+            Landmark(mb, map, new System.Random(41), tree);
+        }
+
+        // ------------------------------------------------------------------ the view up the approach
+
+        /// <summary>
+        /// What each airport is known by from the approach: aircraft land heading north, so it stands beyond the far end
+        /// of the runway, on the horizon of the view up the centre line (photo mode's APPROACH angle). A lighthouse on
+        /// a headland across a bay for the island, a near ridge of peaks for the mountain field, a skyline with one
+        /// spire for the capital, a wall of snow-laden firs for the Arctic, mesas and a rock arch for the desert, and a
+        /// hill with a windmill and a church spire for the meadow.
+        /// </summary>
+        static void Landmark(MeshBuilder mb, string map, System.Random rng, Color tree)
+        {
+            float cx = Layout.RunwayX, z = 330;         // straight ahead of a landing aircraft, well past the runway's end
+            mb.Smoothness = 0.08f;
+            switch (map)
+            {
+                case "coral":
+                {
+                    // The bay: pale shallows and a line of surf, a dark headland to the right, the lighthouse on it.
+                    mb.Box(new Vector3(cx - 30, 0.05f, z + 40), new Vector3(420, 0.06f, 150), Palette.Hex(0x58C8C0));
+                    mb.Box(new Vector3(cx - 30, 0.09f, z - 36), new Vector3(430, 0.06f, 5), Palette.Hex(0xF4F8F6));
+                    mb.Sphere(new Vector3(cx + 150, -4, z + 30), new Vector3(120, 34, 80), 12, Palette.Hex(0x5E7A4C));
+                    var at = new Vector3(cx + 150, 28, z + 30);
+                    mb.Cylinder(at, at + Vector3.up * 46, 6.5f, 4.2f, 12, Palette.White);
+                    for (int k = 0; k < 3; k++) mb.Cylinder(at + Vector3.up * (6 + k * 13), at + Vector3.up * (12 + k * 13), 6.2f - k * 0.7f, 5.7f - k * 0.7f, 12, Palette.Hex(0xD9342B));
+                    mb.Cylinder(at + Vector3.up * 46, at + Vector3.up * 47.5f, 6.2f, 6.2f, 12, Palette.Hex(0x2B3138));
+                    mb.Glow = true; mb.Cylinder(at + Vector3.up * 47.5f, at + Vector3.up * 53, 3.4f, 3.4f, 10, Palette.Hex(0xFFE9A0)); mb.Glow = false;
+                    mb.Cylinder(at + Vector3.up * 53, at + Vector3.up * 59, 4.2f, 0.3f, 10, Palette.Hex(0xD9342B));
+                    for (int k = 0; k < 9; k++) Palm(mb, cx + 80 + k * 17 + R(rng, -5, 5), z - 20 + R(rng, -14, 30), R(rng, 13, 19), rng);
+                    break;
+                }
+                case "alpine":
+                {
+                    // A near ridge: five sharp peaks shoulder to shoulder, the middle one the highest.
+                    float[] hs = { 150, 205, 262, 190, 140 };
+                    for (int k = 0; k < 5; k++)
+                        Peak(mb, cx - 250 + k * 125 + R(rng, -14, 14), z + 70 + R(rng, -20, 20), 118, hs[k], k % 2 == 0 ? Palette.Hex(0x6E7682) : Palette.Hex(0x7C848E), 0.52f, rng);
+                    for (int k = 0; k < 26; k++) Conifer(mb, cx - 300 + k * 24 + R(rng, -6, 6), z - 40 + R(rng, -12, 12), R(rng, 15, 24), k, tree);
+                    break;
+                }
+                case "metro":
+                {
+                    // The skyline: a wall of towers stepping up to one tall spire.
+                    for (int k = 0; k < 15; k++)
+                    {
+                        float d = Mathf.Abs(k - 7) / 7f, h = Mathf.Lerp(150, 46, d) * R(rng, 0.8f, 1.15f), w = R(rng, 22, 34);
+                        var at = new Vector3(cx - 270 + k * 38 + R(rng, -5, 5), 0, z + 50 + R(rng, -30, 30));
+                        mb.Smoothness = 0.7f;
+                        mb.Box(at + Vector3.up * h * 0.5f, new Vector3(w, h, w * R(rng, 0.8f, 1.1f)), k % 3 == 0 ? Palette.Hex(0x5E7C96) : k % 3 == 1 ? Palette.Hex(0x7A8FA3) : Palette.Hex(0x4C6076));
+                        mb.Box(at + Vector3.up * (h + 2), new Vector3(w * 0.6f, 4, w * 0.6f), Palette.Hex(0x3A4652));
+                        mb.Glow = true;
+                        for (float y = 10; y < h - 6; y += 12) mb.Box(at + new Vector3(0, y, -w * 0.5f - 0.1f), new Vector3(w * 0.8f, 1.6f, 0.2f), Palette.Hex(0xFFE3A0));
+                        mb.Glow = false;
+                    }
+                    var sp = new Vector3(cx + 6, 0, z + 20);
+                    mb.Smoothness = 0.75f;
+                    mb.Cylinder(sp, sp + Vector3.up * 190, 17, 11, 8, Palette.Hex(0x86A4BC));
+                    mb.Cylinder(sp + Vector3.up * 190, sp + Vector3.up * 204, 15, 15, 8, Palette.Hex(0x3A4652));
+                    mb.Cylinder(sp + Vector3.up * 204, sp + Vector3.up * 280, 5, 0.4f, 6, Palette.Hex(0xC9CED3));
+                    mb.Glow = true; mb.Sphere(sp + Vector3.up * 281, Vector3.one * 2.4f, 6, Palette.Hex(0xFF4A3A)); mb.Glow = false;
+                    break;
+                }
+                case "polar":
+                {
+                    // The tree line: three ranks of firs heavy with snow, and a long drift at their feet.
+                    mb.Sphere(new Vector3(cx, -14, z - 30), new Vector3(360, 22, 60), 12, Palette.Hex(0xF4F7FA));
+                    for (int row = 0; row < 3; row++)
+                        for (int k = 0; k < 34; k++)
+                            Conifer(mb, cx - 330 + k * 20 + R(rng, -6, 6) + row * 7, z + row * 26 + R(rng, -8, 8), R(rng, 20, 34) + row * 4, k + row * 40, Palette.Hex(0x2F4A3E), true);
+                    break;
+                }
+                case "dune":
+                {
+                    // Three mesas, flat-topped and banded, and a rock arch standing clear of them.
+                    float[] xs = { -210, -30, 170 }, hs = { 78, 112, 64 }, rs = { 78, 96, 70 };
+                    for (int k = 0; k < 3; k++)
+                    {
+                        var at = new Vector3(cx + xs[k], -2, z + 60 + k * 14);
+                        mb.Cylinder(at, at + Vector3.up * hs[k] * 0.45f, rs[k] * 1.25f, rs[k], 10, Palette.Hex(0xB9783E), false, false);
+                        mb.Cylinder(at + Vector3.up * hs[k] * 0.45f, at + Vector3.up * hs[k], rs[k], rs[k] * 0.86f, 10, Palette.Hex(0xC4622E));
+                        mb.Cylinder(at + Vector3.up * hs[k] * 0.7f, at + Vector3.up * (hs[k] * 0.7f + 5), rs[k] * 0.955f, rs[k] * 0.94f, 10, Palette.Hex(0xE2B98A), false, false);
+                    }
+                    foreach (float e in new[] { -1f, 1f }) mb.Box(new Vector3(cx + 96 + e * 17, 22, z - 30), new Vector3(11, 44, 13), Palette.Hex(0xBE6A34));
+                    mb.Box(new Vector3(cx + 96, 47, z - 30), new Vector3(50, 9, 14), Palette.Hex(0xC8743A));
+                    break;
+                }
+                default:
+                {
+                    // A green hill with a windmill on its crown, and a church spire among trees at its foot.
+                    mb.Sphere(new Vector3(cx + 30, -10, z + 40), new Vector3(230, 52, 110), 14, Palette.Hex(0x6FA24E));
+                    var at = new Vector3(cx + 60, 40, z + 36);
+                    mb.Cylinder(at, at + Vector3.up * 30, 7, 4.4f, 10, Palette.Hex(0xEFE9DC));
+                    mb.Cylinder(at + Vector3.up * 30, at + Vector3.up * 37, 5.2f, 0.4f, 10, Palette.Hex(0x7A3B2E));
+                    for (int k = 0; k < 4; k++)
+                    {
+                        mb.Push().Translate(at + new Vector3(0, 30, -5.4f)).Rotate(Quaternion.Euler(0, 0, 22 + k * 90));
+                        mb.Box(new Vector3(0, 13, 0), new Vector3(1.0f, 26, 0.5f), Palette.Hex(0x5A4636)); mb.Box(new Vector3(2.6f, 15, 0), new Vector3(4.4f, 19, 0.3f), Palette.Hex(0xF3EFE4));
+                        mb.Pop();
+                    }
+                    var ch = new Vector3(cx - 90, 16, z + 4);
+                    mb.Box(ch + Vector3.up * 9, new Vector3(13, 18, 26), Palette.Hex(0xE6DFD0)); mb.Box(ch + new Vector3(0, 19, 0), new Vector3(14, 3, 27), Palette.Hex(0x8A4A3A));
+                    mb.Box(ch + new Vector3(0, 18, -15), new Vector3(9, 36, 9), Palette.Hex(0xE6DFD0));
+                    mb.Cylinder(ch + new Vector3(0, 36, -15), ch + new Vector3(0, 66, -15), 6.4f, 0.3f, 4, Palette.Hex(0x4E5A66));
+                    for (int k = 0; k < 16; k++) Broadleaf(mb, cx - 150 + k * 13 + R(rng, -4, 4), z - 6 + R(rng, -12, 16), R(rng, 13, 20), k, tree);
+                    break;
+                }
+            }
+            mb.Smoothness = 0.3f;
         }
 
         static float R(System.Random rng, float a, float b) { return a + (float)rng.NextDouble() * (b - a); }

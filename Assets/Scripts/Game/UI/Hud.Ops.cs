@@ -250,7 +250,7 @@ namespace Crosswind.Game
                     {
                         Sfx.Play("confirm"); var nb = s.Booking(id);
                         // The first charter is planned by hand: straight to the planner with it picked up.
-                        if (nb != null && nb.first) { _opsPage = 1; _opsPick = id; Toast("Signed. Now tap a green hour on a stand to set it down"); }
+                        if (nb != null && nb.first) { _opsPage = 1; _opsPick = id; Toast("Signed. Now tap an hour on a stand to try it there, and again to set it down"); }
                         else Toast(nb != null && nb.hour >= 0 ? s.FlightNo(nb) + " signed: stand " + (nb.stand + 1) + " at " + Hh(nb.hour) + " every day" : "Signed");
                     }
                     else { Toast(blocked ?? "Can't sign that"); Sfx.Play("error", 0.5f); }
@@ -295,6 +295,24 @@ namespace Crosswind.Game
         /// <summary>The column of the planner an hour of the clock falls in: the airport day runs 06:00 to 06:00.</summary>
         static int Col(int hour) { return (hour - 6 + 24) % 24; }
 
+        int _opsAimStand = -1, _opsAimHour = -1;    // where the picked contract is held over, before it is set down (-1: nowhere)
+        int _opsZoom;                               // the day-part the grid is zoomed to (1..4), 0: the whole day
+
+        void PickUp(int id)
+        {
+            _opsPick = _opsPick == id ? 0 : id; _opsAimStand = -1; _opsAimHour = -1; _dirty = true;
+        }
+
+        static string Flights(float n) { return n.ToString(n >= 9.95f ? "0" : "0.#"); }
+        static readonly Color PlanFits = new Color(0.25f, 0.85f, 0.45f, 0.42f), PlanTight = new Color(1f, 0.74f, 0.2f, 0.5f), PlanOver = new Color(1f, 0.36f, 0.3f, 0.5f);
+
+        /// <summary>
+        /// The planner: stands down, the day's hours across. A contract picked up wears a ring and every other block
+        /// fades; the hours it may take are coloured by what the runway would be with it there (green fits, amber is
+        /// tight, red is over). A tap on one holds it there: a ghost of the whole block, the bars underneath with the
+        /// flight added and taken away, and the stand's hours before and after. A second tap sets it down. A tap on a
+        /// day-part's band zooms the grid to its six hours (a phone's width for a quarter of the day).
+        /// </summary>
         void PlannerPage()
         {
             var s = _sim;
@@ -302,137 +320,260 @@ namespace Crosswind.Game
             const float LabelW = 150, TopH = 70, BandH = 44, HourH = 34, ChartH = 150;
             var picked = _opsPick != 0 ? s.Booking(_opsPick) : null;
             if (picked == null) _opsPick = 0;
-
-            // The strip over the grid: the day, what is picked up, what has no place yet, and AUTO PLAN.
-            int wd = s.Weekday;
-            string day = Sim.Weekdays[wd] + "  ·  " + (Sim.Weekend(wd) ? "holiday airlines fly more today, business airlines less" : "business airlines fly more today, holiday airlines less");
-            string say = picked != null
-                ? "<color=#FFC83D>" + s.FlightNo(picked) + "</color>  " + Content.Aircraft[(AircraftClass)picked.plane].Name + "  ·  " + Sim.SlotName[picked.part].ToLower() + " " + Sim.SlotHours[picked.part] + "  ·  tap a green hour to set it down"
-                : s.State.bookings.Count == 0 ? "No contracts to plan yet: sign one in CONTRACTS" : "Tap a contract to pick it up, then a green hour on a stand to set it down";
-            var info = Ui.Label("Info", root, day + "\n<size=26><color=#FFFFFFB0>" + say + "</color></size>", 30, new Color(0.45f, 0.8f, 1f), TextAnchor.UpperLeft);
-            info.rectTransform.anchorMin = new Vector2(0, 1); info.rectTransform.anchorMax = new Vector2(1, 1); info.rectTransform.pivot = new Vector2(0, 1);
-            info.rectTransform.offsetMin = new Vector2(8, -TopH); info.rectTransform.offsetMax = new Vector2(-520, 0);
-            info.resizeTextForBestFit = true; info.resizeTextMinSize = 18; info.resizeTextMaxSize = 30; info.verticalOverflow = VerticalWrapMode.Truncate;
-            var auto = Ui.Button("Auto", root, "AUTO PLAN", Ui.Green, () =>
+            var aim = picked != null && _opsAimHour >= 0 ? s.PlanPreview(picked.id, _opsAimStand, _opsAimHour) : null;
+            if (aim == null) { _opsAimStand = -1; _opsAimHour = -1; }
+            if (picked != null && _opsZoom != 0 && picked.part >= 1 && picked.part <= 4) _opsZoom = picked.part;
+            int k0 = _opsZoom == 0 ? 0 : (_opsZoom - 1) * 6, span = _opsZoom == 0 ? 24 : 6;
+            System.Func<float, float> X = k => (k - k0) / span;
+            System.Func<int, int, bool> In = (k, w) => k >= k0 && k + w <= k0 + span;
+            int[] order = { 1, 2, 3, 4 };
+            System.Action setDown = () =>
             {
-                int n = s.AutoPlanContracts();
-                Toast(s.State.bookings.Count == 0 ? "Nothing to plan" : n == s.State.bookings.Count ? "Every contract has a stand and a quiet hour" : n + " of " + s.State.bookings.Count + " planned: the rest need another stand");
-                _opsPick = 0; Sfx.Play("build", 0.7f); _dirty = true;
-            }, 32);
-            ((RectTransform)auto.transform).Place(new Vector2(1, 1), new Vector2(1, 1), new Vector2(-4, -2), new Vector2(240, 62));
-            // Contracts with no place in the day wait here.
+                if (picked == null || aim == null) return;
+                int id = picked.id, stand = aim.Stand, hh = aim.Hour;
+                if (s.Plan(id, stand, hh)) { Toast(s.FlightNo(s.Booking(id)) + ": stand " + (stand + 1) + " at " + Hh(hh)); Sfx.Play("build", 0.6f); }
+                _opsPick = 0; _opsAimStand = -1; _opsAimHour = -1; _dirty = true;
+            };
+
+            // The strip over the grid: the day, what is picked up and what the move would change, what has no place yet.
+            int wd = s.Weekday;
+            string head, say;
+            if (aim != null)
+            {
+                string tone = aim.Over ? "#FF8070" : aim.Tight ? "#FFC83D" : "#7CE08A";
+                head = "<color=#FFC83D>" + s.FlightNo(picked) + "</color>  <color=#FFFFFF>TO STAND " + (aim.Stand + 1) + ",  " + Hh(aim.Hour) + " - " + Hh((aim.Hour + aim.Hours) % 24) + "</color>";
+                say = "Flights at " + Hh(aim.Hour) + ": " + Flights(aim.Before) + " to <color=" + tone + ">" + Flights(aim.After) + "</color> of " + Flights(aim.Capacity) + " an hour"
+                    + (aim.Over ? "  <color=#FF8070>OVER: arrivals will hold</color>" : aim.Tight ? "  <color=#FFC83D>tight</color>" : "  <color=#7CE08A>fits</color>")
+                    + "  ·  stand " + (aim.Stand + 1) + " kept " + aim.StandBefore + " to " + aim.StandAfter + " h"
+                    + (aim.FromHour >= 0 && aim.FromHour != aim.Hour ? "  ·  " + Hh(aim.FromHour) + " eases to " + Flights(aim.FromAfter) : "");
+            }
+            else
+            {
+                head = Sim.Weekdays[wd] + "  ·  " + (Sim.Weekend(wd) ? "holiday airlines fly more today, business airlines less" : "business airlines fly more today, holiday airlines less");
+                say = picked != null
+                    ? "<color=#FFC83D>" + s.FlightNo(picked) + "</color>  " + Content.Aircraft[(AircraftClass)picked.plane].Name + "  ·  " + Sim.SlotName[picked.part].ToLower() + " " + Sim.SlotHours[picked.part]
+                        + "  ·  tap an hour to see what it changes: <color=#7CE08A>fits</color>, <color=#FFC83D>tight</color>, <color=#FF8070>over</color>"
+                    : s.State.bookings.Count == 0 ? "No contracts to plan yet: sign one in CONTRACTS" : "Tap a contract to pick it up. Tap a part of the day to zoom in.";
+            }
+            var info = Ui.Label("Info", root, head + "\n<size=26><color=#FFFFFFB0>" + say + "</color></size>", 30, new Color(0.45f, 0.8f, 1f), TextAnchor.UpperLeft);
+            info.rectTransform.anchorMin = new Vector2(0, 1); info.rectTransform.anchorMax = new Vector2(1, 1); info.rectTransform.pivot = new Vector2(0, 1);
             var loose = s.State.bookings.Where(b => b.hour < 0).ToList();
+            info.rectTransform.offsetMin = new Vector2(8, -TopH); info.rectTransform.offsetMax = new Vector2(-(264 + Mathf.Min(2, loose.Count) * 128), 0);
+            info.resizeTextForBestFit = true; info.resizeTextMinSize = 18; info.resizeTextMaxSize = 30; info.verticalOverflow = VerticalWrapMode.Truncate;
+            if (aim != null)
+            {
+                var go = Ui.Button("SetDown", root, "SET DOWN", Ui.Gold, () => setDown(), 32);
+                ((RectTransform)go.transform).Place(new Vector2(1, 1), new Vector2(1, 1), new Vector2(-4, -2), new Vector2(240, 62));
+                go.GetComponentInChildren<Text>().color = Ui.Ink;
+            }
+            else
+            {
+                var auto = Ui.Button("Auto", root, "AUTO PLAN", Ui.Green, () =>
+                {
+                    int n = s.AutoPlanContracts();
+                    Toast(s.State.bookings.Count == 0 ? "Nothing to plan" : n == s.State.bookings.Count ? "Every contract has a stand and a quiet hour" : n + " of " + s.State.bookings.Count + " planned: the rest need another stand");
+                    _opsPick = 0; Sfx.Play("build", 0.7f); _dirty = true;
+                }, 32);
+                ((RectTransform)auto.transform).Place(new Vector2(1, 1), new Vector2(1, 1), new Vector2(-4, -2), new Vector2(240, 62));
+            }
+            // Contracts with no place in the day wait here.
             for (int i = 0; i < loose.Count && i < 2; i++)
             {
                 var b = loose[i]; int id = b.id;
-                var chip = Ui.Button("Loose", root, s.FlightNo(b) + " ?", _opsPick == id ? Ui.Gold : Ui.Red, () => { _opsPick = _opsPick == id ? 0 : id; _dirty = true; Sfx.Play("click", 0.5f); }, 28);
+                var chip = Ui.Button("Loose", root, s.FlightNo(b) + " ?", _opsPick == id ? Ui.Gold : Ui.Red, () => PickUp(id), 28);
                 ((RectTransform)chip.transform).Place(new Vector2(1, 1), new Vector2(1, 1), new Vector2(-254 - i * 128, -2), new Vector2(122, 62));
             }
 
-            // The grid: stands down, the day's 24 hours across from 06:00.
+            // The grid: stands down, the hours across from 06:00 (or one part of the day).
             var grid = Ui.Rect("Grid", root);
             grid.anchorMin = Vector2.zero; grid.anchorMax = Vector2.one;
             grid.offsetMin = new Vector2(LabelW, ChartH + 8); grid.offsetMax = new Vector2(0, -(TopH + BandH + HourH + 6));
             var heads = Ui.Rect("Heads", root);
             heads.anchorMin = new Vector2(0, 1); heads.anchorMax = new Vector2(1, 1); heads.pivot = new Vector2(0.5f, 1);
             heads.offsetMin = new Vector2(LabelW, -(TopH + BandH + HourH + 4)); heads.offsetMax = new Vector2(0, -(TopH + 2));
-            int[] order = { 1, 2, 3, 4 };
             for (int p = 0; p < 4; p++)
             {
-                var band = Ui.Img("Band", heads, PartColor[order[p]], true).rectTransform;
-                band.anchorMin = new Vector2(p / 4f, 1); band.anchorMax = new Vector2((p + 1) / 4f, 1); band.pivot = new Vector2(0.5f, 1);
-                band.offsetMin = new Vector2(2, -BandH); band.offsetMax = new Vector2(-2, 0);
-                Ui.Label("L", band, Sim.SlotName[order[p]], 28, Color.white).rectTransform.Fill();
+                int part = order[p];
+                bool shown = _opsZoom == 0 || _opsZoom == part;
+                var pc = PartColor[part];
+                var band = Ui.Img("Band", heads, shown ? pc : new Color(pc.r * 0.45f, pc.g * 0.45f, pc.b * 0.45f, 1), true);
+                band.raycastTarget = true;
+                var tap = band.gameObject.AddComponent<Button>(); tap.targetGraphic = band;
+                tap.onClick.AddListener(() => { Sfx.Play("click", 0.5f); _opsZoom = _opsZoom == part ? 0 : part; _opsAimStand = -1; _opsAimHour = -1; _dirty = true; });
+                var br = band.rectTransform;
+                br.anchorMin = new Vector2(p / 4f, 1); br.anchorMax = new Vector2((p + 1) / 4f, 1); br.pivot = new Vector2(0.5f, 1);
+                br.offsetMin = new Vector2(2, -BandH); br.offsetMax = new Vector2(-2, 0);
+                Ui.Label("L", br, Sim.SlotName[part] + (_opsZoom == part ? "   <size=20>" + Sim.SlotHours[part] + "  ·  TAP FOR THE WHOLE DAY</size>" : ""), 28, shown ? Color.white : new Color(1, 1, 1, 0.6f)).rectTransform.Fill();
             }
-            for (int k = 0; k < 24; k++)
+            // The hours the picked contract takes (where it is held, else where it is), marked up the hour row.
+            int markHour = aim != null ? aim.Hour : picked != null ? picked.hour : -1;
+            int markW = picked != null ? Sim.BlockHours((AircraftClass)picked.plane) : 0;
+            if (markHour >= 0 && In(Col(markHour), markW))
             {
-                var t = Ui.Label("H", heads, ((k + 6) % 24).ToString("00"), 24, Ui.Dim, TextAnchor.MiddleCenter, false).rectTransform;
-                t.anchorMin = new Vector2(k / 24f, 0); t.anchorMax = new Vector2((k + 1) / 24f, 0); t.pivot = new Vector2(0.5f, 0); t.offsetMin = new Vector2(0, 0); t.offsetMax = new Vector2(0, HourH);
+                var mk = Ui.Img("Mark", heads, new Color(1f, 0.78f, 0.24f, 0.9f), true).rectTransform;
+                mk.anchorMin = new Vector2(X(Col(markHour)), 0); mk.anchorMax = new Vector2(X(Col(markHour) + markW), 0); mk.pivot = new Vector2(0.5f, 0);
+                mk.offsetMin = new Vector2(3, 1); mk.offsetMax = new Vector2(-3, HourH - 1);
+            }
+            for (int k = k0; k < k0 + span; k++)
+            {
+                bool marked = markHour >= 0 && k >= Col(markHour) && k < Col(markHour) + markW;
+                var t = Ui.Label("H", heads, ((k + 6) % 24).ToString("00") + (span == 6 ? ":00" : ""), 24, marked ? Ui.Ink : Ui.Dim, TextAnchor.MiddleCenter, marked).rectTransform;
+                t.anchorMin = new Vector2(X(k), 0); t.anchorMax = new Vector2(X(k + 1), 0); t.pivot = new Vector2(0.5f, 0); t.offsetMin = new Vector2(0, 0); t.offsetMax = new Vector2(0, HourH);
             }
             int stands = Mathf.Max(1, s.StandCount);
             int today = s.FuelDay;
+            float nowK = (float)(s.State.time % Sim.DayLength) / Sim.DayLength * 24;
             for (int st = 0; st < stands; st++)
             {
                 float y0 = 1 - (st + 1) / (float)stands, y1 = 1 - st / (float)stands;
-                // The stand's name at the left.
-                var name = Ui.ArtImg("Stand", root, "card", Color.white).rectTransform;
-                name.anchorMin = new Vector2(0, 0); name.anchorMax = new Vector2(0, 1);
-                // Its rectangle follows the grid's row: same vertical offsets, through a holder.
-                name.SetParent(grid, false);
+                // The stand's name at the left, and how much of the day it is kept (with the move: before and after).
+                var name = Ui.ArtImg("Stand", grid, "card", Color.white).rectTransform;
                 name.anchorMin = new Vector2(0, y0); name.anchorMax = new Vector2(0, y1); name.pivot = new Vector2(1, 0.5f);
                 name.offsetMin = new Vector2(-LabelW, 3); name.offsetMax = new Vector2(-6, -3);
-                var nl = Ui.Label("N", name, "STAND " + (st + 1) + (s.HeavyStand(st) ? "\n<size=20><color=#FFC83D>WIDE-BODY</color></size>" : ""), 30, Color.white);
-                nl.rectTransform.Fill(4); nl.resizeTextForBestFit = true; nl.resizeTextMinSize = 14; nl.resizeTextMaxSize = 30;
+                int kept = s.StandHours(st);
+                bool to = aim != null && aim.Stand == st, from = aim != null && aim.FromStand == st && aim.Stand != st;
+                int after = to ? aim.StandAfter : from ? kept - aim.Hours : kept;
+                string hours = to || from ? "<color=#FFC83D>" + kept + " TO " + after + " H</color>" : s.HeavyStand(st) ? "<color=#FFC83D>WIDE-BODY</color>" : "<color=#FFFFFF90>" + kept + " H KEPT</color>";
+                var nl = Ui.Label("N", name, "STAND " + (st + 1) + "\n<size=20>" + hours + "</size>", 30, Color.white);
+                nl.rectTransform.Fill(4); nl.rectTransform.offsetMin = new Vector2(4, 16); nl.resizeTextForBestFit = true; nl.resizeTextMinSize = 14; nl.resizeTextMaxSize = 30;
+                var track = Ui.Img("Kept", name, new Color(0, 0, 0, 0.45f)).rectTransform;
+                track.anchorMin = new Vector2(0, 0); track.anchorMax = new Vector2(1, 0); track.pivot = new Vector2(0.5f, 0); track.offsetMin = new Vector2(12, 8); track.offsetMax = new Vector2(-12, 13);
+                var fill = Ui.Img("Fill", track, to || from ? Ui.Gold : Ui.Blue).rectTransform;
+                fill.anchorMin = Vector2.zero; fill.anchorMax = new Vector2(Mathf.Clamp01(after / 24f), 1); fill.offsetMin = fill.offsetMax = Vector2.zero;
+
                 var lane = Ui.Img("Lane", grid, new Color(0, 0, 0, 0.32f), true).rectTransform;
                 lane.anchorMin = new Vector2(0, y0); lane.anchorMax = new Vector2(1, y1); lane.offsetMin = new Vector2(0, 3); lane.offsetMax = new Vector2(0, -3);
                 // A wash of each part's colour, and a line at every hour.
                 for (int p = 0; p < 4; p++)
                 {
+                    if (!In(p * 6, 6)) continue;
                     var wash = Ui.Img("Wash", lane, new Color(PartColor[order[p]].r, PartColor[order[p]].g, PartColor[order[p]].b, 0.13f)).rectTransform;
-                    wash.anchorMin = new Vector2(p / 4f, 0); wash.anchorMax = new Vector2((p + 1) / 4f, 1); wash.offsetMin = new Vector2(2, 2); wash.offsetMax = new Vector2(-2, -2);
+                    wash.anchorMin = new Vector2(X(p * 6), 0); wash.anchorMax = new Vector2(X(p * 6 + 6), 1); wash.offsetMin = new Vector2(2, 2); wash.offsetMax = new Vector2(-2, -2);
                 }
-                for (int k = 1; k < 24; k++)
+                for (int k = k0 + 1; k < k0 + span; k++)
                 {
                     var tick = Ui.Img("Tick", lane, new Color(1, 1, 1, k % 6 == 0 ? 0.22f : 0.07f)).rectTransform;
-                    tick.anchorMin = new Vector2(k / 24f, 0); tick.anchorMax = new Vector2(k / 24f, 1); tick.offsetMin = new Vector2(-1, 4); tick.offsetMax = new Vector2(1, -4);
+                    tick.anchorMin = new Vector2(X(k), 0); tick.anchorMax = new Vector2(X(k), 1); tick.offsetMin = new Vector2(-1, 4); tick.offsetMax = new Vector2(1, -4);
                 }
-                // Where the picked contract may go on this stand.
+                // Now, under the blocks.
+                if (nowK >= k0 && nowK <= k0 + span)
+                {
+                    var now = Ui.Img("Now", lane, Ui.Gold).rectTransform;
+                    now.anchorMin = new Vector2(X(nowK), 0); now.anchorMax = new Vector2(X(nowK), 1); now.offsetMin = new Vector2(-2, -4); now.offsetMax = new Vector2(2, 4);
+                }
+                // Where the picked contract may go on this stand, coloured by what that hour would become.
                 if (picked != null)
                     for (int hour = Sim.PartStart(picked.part); hour <= Sim.LastHour(picked); hour++)
                     {
-                        if (s.PlanBlocked(picked.id, st, hour) != null) continue;
-                        int hh = hour, stand = st, id = picked.id;
-                        var free = Ui.Button("Free", lane, null, new Color(0.25f, 0.85f, 0.45f, 0.4f), () =>
-                        {
-                            if (s.Plan(id, stand, hh)) { Toast(s.FlightNo(s.Booking(id)) + ": stand " + (stand + 1) + " at " + Hh(hh)); Sfx.Play("build", 0.6f); }
-                            _opsPick = 0; _dirty = true;
-                        }, 20);
+                        if (!In(Col(hour), 1)) continue;
+                        if (aim != null && aim.Stand == st && hour >= aim.Hour && hour < aim.Hour + aim.Hours) continue;     // under the ghost
+                        if (picked.stand == st && picked.hour >= 0 && hour >= picked.hour && hour < picked.hour + markW) continue;      // under itself
+                        var c = s.PlanPreview(picked.id, st, hour);
+                        if (c == null) continue;
+                        int hh = hour, stand = st;
+                        var free = Ui.Button("Free", lane, null, c.Over ? PlanOver : c.Tight ? PlanTight : PlanFits, () => { _opsAimStand = stand; _opsAimHour = hh; _dirty = true; }, 20);
                         var fr = (RectTransform)free.transform;
-                        fr.anchorMin = new Vector2(Col(hour) / 24f, 0); fr.anchorMax = new Vector2((Col(hour) + 1) / 24f, 1); fr.offsetMin = new Vector2(3, 6); fr.offsetMax = new Vector2(-3, -6);
+                        fr.anchorMin = new Vector2(X(Col(hour)), 0); fr.anchorMax = new Vector2(X(Col(hour) + 1), 1); fr.offsetMin = new Vector2(3, 6); fr.offsetMax = new Vector2(-3, -6);
+                        if (span == 6)
+                        {
+                            var fl = Ui.Label("L", fr, Flights(c.After) + " / " + Flights(c.Capacity), 24, new Color(1, 1, 1, 0.85f), TextAnchor.MiddleCenter, false);
+                            fl.rectTransform.Fill(2); fl.raycastTarget = false;
+                        }
                     }
                 // The contracts planned here.
                 foreach (var b in s.State.bookings)
                 {
                     if (b.stand != st || b.hour < 0) continue;
                     int id = b.id; int w = Sim.BlockHours((AircraftClass)b.plane);
+                    if (!In(Col(b.hour), w)) continue;
                     var c = Models.AirlineColor(b.airline);
                     bool flown = b.lastDay == today && !b.airborne, on = _opsPick == id;
-                    if (on) { var glow = Ui.Img("Sel", lane, Ui.Gold, true).rectTransform; glow.anchorMin = new Vector2(Col(b.hour) / 24f, 0); glow.anchorMax = new Vector2((Col(b.hour) + w) / 24f, 1); glow.offsetMin = new Vector2(0, 2); glow.offsetMax = new Vector2(0, -2); }
-                    var block = Ui.Button("Block", lane, null, new Color(c.r, c.g, c.b, flown ? 0.55f : 1f), () => { _opsPick = _opsPick == id ? 0 : id; _dirty = true; Sfx.Play("click", 0.5f); }, 20);
+                    bool leaving = on && aim != null;                       // held over another place: this is where it comes from
+                    float x0 = X(Col(b.hour)), x1 = X(Col(b.hour) + w);
+                    if (on && !leaving) Ring(lane, x0, x1);
+                    float alpha = leaving ? 0.3f : picked != null && !on ? 0.42f : flown ? 0.55f : 1f;
+                    var block = Ui.Button("Block", lane, null, new Color(c.r, c.g, c.b, alpha), () => PickUp(id), 20);
                     var br = (RectTransform)block.transform;
-                    br.anchorMin = new Vector2(Col(b.hour) / 24f, 0); br.anchorMax = new Vector2((Col(b.hour) + w) / 24f, 1); br.offsetMin = new Vector2(4, 6); br.offsetMax = new Vector2(-4, -6);
+                    br.anchorMin = new Vector2(x0, 0); br.anchorMax = new Vector2(x1, 1); br.offsetMin = new Vector2(4, 6); br.offsetMax = new Vector2(-4, -6);
                     bool pale = c.r * 0.3f + c.g * 0.6f + c.b * 0.1f > 0.62f;
-                    var l = Ui.Label("L", block.transform, (w > 1 ? s.FlightNo(b) : Content.Airlines[b.airline].Code + "\n" + b.number) + "\n<size=20>" + (b.airborne ? "HERE" : b.flown + "/" + b.flights) + "</size>", 26, pale ? Ui.Ink : Color.white);
+                    string text = leaving ? "FROM\nHERE" : (w > 1 || span == 6 ? s.FlightNo(b) : Content.Airlines[b.airline].Code + "\n" + b.number) + "\n<size=20>" + (b.airborne ? "HERE" : b.flown + "/" + b.flights) + "</size>";
+                    var tint = pale && alpha > 0.5f ? Ui.Ink : Color.white; if (picked != null && !on) tint.a = 0.7f;
+                    var l = Ui.Label("L", block.transform, text, 26, tint);
+                    l.rectTransform.Fill(3); l.resizeTextForBestFit = true; l.resizeTextMinSize = 12; l.resizeTextMaxSize = 26; l.verticalOverflow = VerticalWrapMode.Truncate; l.lineSpacing = 0.85f;
+                }
+                // The ghost: the whole block where it is held, one tap from being set down.
+                if (aim != null && aim.Stand == st && In(Col(aim.Hour), aim.Hours))
+                {
+                    var c = Models.AirlineColor(picked.airline);
+                    float x0 = X(Col(aim.Hour)), x1 = X(Col(aim.Hour) + aim.Hours);
+                    Ring(lane, x0, x1, aim.Over ? Ui.Red : Ui.Gold);
+                    var ghost = Ui.Button("Ghost", lane, null, new Color(c.r, c.g, c.b, 0.85f), () => setDown(), 20);
+                    var gr = (RectTransform)ghost.transform;
+                    gr.anchorMin = new Vector2(x0, 0); gr.anchorMax = new Vector2(x1, 1); gr.offsetMin = new Vector2(4, 6); gr.offsetMax = new Vector2(-4, -6);
+                    bool pale = c.r * 0.3f + c.g * 0.6f + c.b * 0.1f > 0.62f;
+                    var l = Ui.Label("L", gr, aim.Hours > 1 || span == 6 ? s.FlightNo(picked) + "\n<size=20>TAP TO SET DOWN</size>" : "SET\nDOWN", 26, pale ? Ui.Ink : Color.white);
                     l.rectTransform.Fill(3); l.resizeTextForBestFit = true; l.resizeTextMinSize = 12; l.resizeTextMaxSize = 26; l.verticalOverflow = VerticalWrapMode.Truncate; l.lineSpacing = 0.85f;
                 }
             }
-            // Now.
-            float nowAt = (float)(s.State.time % Sim.DayLength) / Sim.DayLength;
-            var now = Ui.Img("Now", grid, Ui.Gold).rectTransform;
-            now.anchorMin = new Vector2(nowAt, 0); now.anchorMax = new Vector2(nowAt, 1); now.offsetMin = new Vector2(-2, -4); now.offsetMax = new Vector2(2, 4);
 
-            // Under the grid: how busy the routes make each hour, against what the airport can turn round.
+            // Under the grid: how busy the routes make each hour, against what the airport can turn round; with a
+            // contract held over an hour, the flight it adds there and the one it takes from where it was.
             var chart = Ui.Rect("Chart", root);
             chart.anchorMin = new Vector2(0, 0); chart.anchorMax = new Vector2(1, 0); chart.pivot = new Vector2(0.5f, 0);
             chart.offsetMin = new Vector2(LabelW, 4); chart.offsetMax = new Vector2(0, ChartH);
-            var load = s.HourlyTraffic(); float cap = s.HourlyCapacity();
-            float topLoad = Mathf.Max(cap * 1.15f, load.Max() * 1.08f, 1);
-            var cl = Ui.Label("L", root, "FLIGHTS\nAN HOUR\n<size=20><color=#FFFFFF90>line: what you\ncan handle</color></size>", 26, new Color(0.45f, 0.8f, 1f), TextAnchor.MiddleLeft);
+            var load = s.HourlyTraffic(); string limit; float cap = s.HourlyCapacity(out limit);
+            float topLoad = Mathf.Max(cap * 1.15f, load.Max() * 1.08f + (aim != null ? 1 : 0), 1);
+            var cl = Ui.Label("L", root, "FLIGHTS\nAN HOUR\n<size=20><color=#FFFFFF90>line: what you\ncan handle" + (span == 6 && !string.IsNullOrEmpty(limit) ? "\n(" + limit + ")" : "") + "</color></size>", 26, new Color(0.45f, 0.8f, 1f), TextAnchor.MiddleLeft);
             cl.rectTransform.anchorMin = new Vector2(0, 0); cl.rectTransform.anchorMax = new Vector2(0, 0); cl.rectTransform.pivot = new Vector2(0, 0);
             cl.rectTransform.anchoredPosition = new Vector2(8, 4); cl.rectTransform.sizeDelta = new Vector2(LabelW - 12, ChartH - 4);
             cl.resizeTextForBestFit = true; cl.resizeTextMinSize = 14; cl.resizeTextMaxSize = 26;
-            for (int k = 0; k < 24; k++)
+            float pad = span == 6 ? 18 : 5;
+            for (int k = k0; k < k0 + span; k++)
             {
                 int h = (k + 6) % 24;
-                bool over = cap > 0 && load[h] > cap * 1.0001f;
+                bool adds = aim != null && h == aim.Hour && aim.After > aim.Before, takes = aim != null && h == aim.FromHour && aim.FromAfter < aim.FromBefore;
+                float solid = takes ? aim.FromAfter : load[h];
+                bool over = cap > 0 && solid > cap * 1.0001f;
                 var bar = Ui.Img("Bar", chart, over ? Ui.Red : Color.Lerp(PartColor[order[k / 6]], Color.white, 0.15f)).rectTransform;
-                bar.anchorMin = new Vector2(k / 24f, 0); bar.anchorMax = new Vector2((k + 1) / 24f, Mathf.Max(0.04f, load[h] / topLoad)); bar.offsetMin = new Vector2(5, 0); bar.offsetMax = new Vector2(-5, 0);
+                bar.anchorMin = new Vector2(X(k), 0); bar.anchorMax = new Vector2(X(k + 1), Mathf.Max(0.04f, solid / topLoad)); bar.offsetMin = new Vector2(pad, 0); bar.offsetMax = new Vector2(-pad, 0);
+                float top = solid;
+                if (adds || takes)
+                {
+                    float a0 = adds ? aim.Before : aim.FromAfter, a1 = adds ? aim.After : aim.FromBefore;
+                    var seg = Ui.Img("Change", chart, adds ? (aim.Over ? new Color(1f, 0.3f, 0.25f) : Ui.Gold) : new Color(1, 1, 1, 0.22f)).rectTransform;
+                    // A flight is a sliver of a busy hour: the piece is never drawn thinner than a fifth of the chart.
+                    float thin = Mathf.Max(0, 0.19f * topLoad - (a1 - a0));
+                    if (adds) a1 += thin; else a0 = Mathf.Max(0, a0 - thin);
+                    seg.anchorMin = new Vector2(X(k), a0 / topLoad); seg.anchorMax = new Vector2(X(k + 1), a1 / topLoad); seg.offsetMin = new Vector2(pad, 2); seg.offsetMax = new Vector2(-pad, 0);
+                    if (adds) seg.gameObject.AddComponent<Glow>().G = seg.GetComponent<Image>();
+                    top = a1;
+                }
+                if (span == 6 || adds || takes)
+                {
+                    // Inside the top of the bar, clear of the capacity line.
+                    string text = adds ? "+1  " + Flights(aim.After) : takes ? "-1  " + Flights(aim.FromAfter) : Flights(load[h]);
+                    var v = Ui.Label("V", chart, text, 24, adds ? Ui.Ink : Color.white, TextAnchor.UpperCenter).rectTransform;
+                    float at = Mathf.Max(0.3f, top / topLoad);
+                    v.anchorMin = new Vector2(X(k), at); v.anchorMax = new Vector2(X(k + 1), at); v.pivot = new Vector2(0.5f, 1);
+                    v.anchoredPosition = new Vector2(0, -3); v.sizeDelta = new Vector2(40, 28);
+                }
             }
             if (cap > 0)
             {
                 var line = Ui.Img("Cap", chart, new Color(1, 1, 1, 0.85f)).rectTransform;
                 line.anchorMin = new Vector2(0, cap / topLoad); line.anchorMax = new Vector2(1, cap / topLoad); line.offsetMin = new Vector2(0, -2); line.offsetMax = new Vector2(0, 2);
             }
+        }
+
+        /// <summary>A ring round a block of the planner: a dark gap, then a bright band that breathes.</summary>
+        static void Ring(RectTransform lane, float x0, float x1) { Ring(lane, x0, x1, Ui.Gold); }
+        static void Ring(RectTransform lane, float x0, float x1, Color color)
+        {
+            var ring = Ui.Img("Ring", lane, color, true);
+            var r = ring.rectTransform; r.anchorMin = new Vector2(x0, 0); r.anchorMax = new Vector2(x1, 1); r.offsetMin = new Vector2(-4, -3); r.offsetMax = new Vector2(4, 3);
+            ring.gameObject.AddComponent<Glow>().G = ring;
+            var gap = Ui.Img("Gap", lane, new Color(0.04f, 0.07f, 0.12f, 1f), true).rectTransform;
+            gap.anchorMin = new Vector2(x0, 0); gap.anchorMax = new Vector2(x1, 1); gap.offsetMin = new Vector2(2, 3); gap.offsetMax = new Vector2(-2, -3);
         }
 
         // ------------------------------------------------------------------ RECORD
@@ -612,6 +753,17 @@ namespace Crosswind.Game
             if (s.Level("fuel") > 0) Ico("fuel", TintPlain).Entry("Fuel bought  " + Format.Money(t.fuelBought), was(last != null ? last.fuelBought : 0), "Tankers bought today. Departures paid " + Format.Money(t.fuelBack) + " of it back at the pump.", null, null, null);
             Ico("box", TintPlain).Entry("Building and purchases  " + Format.Money(s.SpentToday), was(last != null ? last.spent : 0), "Upgrades, terminal items, managers, research and aircraft bought today.", null, null, null);
             if (s.InDebt || t.loanPaid + t.repaid > 0) Ico("bank", TintPlain).Entry("Loan repayments  " + Format.Money(t.loanPaid + t.repaid), was(last != null ? last.loanPaid + last.repaid : 0), "The bank takes a fifth of every payment until the loan is repaid.", null, null, null);
+        }
+    }
+
+    /// <summary>Makes a graphic breathe (its alpha, on real time): the planner's ring, the bar a move adds.</summary>
+    public sealed class Glow : MonoBehaviour
+    {
+        public Graphic G; public float Lo = 0.6f, Hi = 1f, Rate = 4f;
+        void Update()
+        {
+            if (G == null) return;
+            var c = G.color; c.a = Mathf.Lerp(Lo, Hi, 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * Rate)); G.color = c;
         }
     }
 }

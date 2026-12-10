@@ -63,6 +63,7 @@ namespace Crosswind.Game
             h._sim.Toast += h.Toast;
             h._sim.FlightPaid += h.OnPaid;
             h._sim.StarGained += h.OnStar;
+            h._sim.Moment += h.OnMoment;
             h._sim.RouteLost += r => { h._dirty = true; Sfx.Play("error"); };
             h._sim.ContractDone += r => { h._dirty = true; if (GameRoot.Speed <= 3) Sfx.Play(r.dropped ? "close" : "claim", 0.7f); };
             h._sim.BuildDone += f => { h._dirty = true; if (GameRoot.Speed <= 3) Sfx.Play("build"); };
@@ -352,6 +353,7 @@ namespace Crosswind.Game
             UpdateCoop();
             UpdateCharter();
             UpdateShift();
+            UpdateMoment();
         }
 
         static void Outline(Text t) { var o = t.gameObject.AddComponent<Outline>(); o.effectColor = new Color(0, 0, 0, 0.75f); o.effectDistance = new Vector2(2, -2); }
@@ -423,6 +425,12 @@ namespace Crosswind.Game
                 sb.Tail.rectTransform.Place(new Vector2(0.5f, 0), new Vector2(0.5f, 0.5f), new Vector2(0, 10), new Vector2(46, 46));
                 sb.Bg = Ui.ArtImg("Bubble", sb.Rt, "bubble", Color.white);
                 sb.Bg.rectTransform.Fill(); sb.Bg.rectTransform.offsetMin = new Vector2(0, 18);
+                // A dark edge round the bubble and its tail, so it holds its shape over snow, fog and wet concrete.
+                foreach (var img in new[] { sb.Bg, sb.Tail })
+                {
+                    var edge = img.gameObject.AddComponent<UnityEngine.UI.Outline>();
+                    edge.effectColor = new Color(0.03f, 0.05f, 0.09f, 0.8f); edge.effectDistance = new Vector2(3, -3); edge.useGraphicAlpha = true;
+                }
                 sb.Icon = Ui.Img("Icon", sb.Bg.transform, Color.white); sb.Icon.preserveAspect = true;
                 sb.Icon.rectTransform.Place(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 18), new Vector2(84, 84));
                 sb.Label.transform.SetParent(sb.Bg.transform, false); sb.Label.transform.SetAsLastSibling();

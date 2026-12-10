@@ -257,7 +257,7 @@ namespace Crosswind.Core
         public double AmenityCost(string id)
         {
             var d = AmenityById(id);
-            return Math.Floor(d.Cost * Math.Pow(1.45, Placed(id)) * Map.CostScale * (1 - Math.Min(0.6, Fx(Effect.BuildDiscount))));
+            return Math.Floor(d.Cost * Math.Pow(1.45, Placed(id)) * Map.CostScale * (1 - Math.Min(0.6, Fx(Effect.BuildDiscount))) * (BlueprintOwed(id) > 0 ? BlueprintPrice : 1));
         }
 
         public double AmenityUpgradeCost(PlacedAmenity p) { return Math.Floor(AmenityById(p.id).Cost * Math.Pow(4, p.level) * Map.CostScale); }

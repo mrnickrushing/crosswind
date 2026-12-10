@@ -202,5 +202,57 @@ namespace Crosswind.Tests
             Assert.AreEqual(0, s.CoopMine);
             Assert.AreEqual(s.Week, s.State.coopWeek);
         }
+
+        [Test]
+        public void AJointTierNeedsBothHalvesAndSaysWhoHelped()
+        {
+            double clock = 1_800_000_000;
+            var s = Airport(() => clock);
+            Assert.AreEqual(Sim.CoopStreaks.Length, Sim.CoopPairGems.Length);
+            Assert.AreEqual(Sim.CoopStreaks.Length, Sim.CoopBase.Length, "a run for every passenger tier");
+
+            // On-time departures lengthen your run; the best of the week is kept.
+            Run(s, 400);
+            int handled = s.State.onTime + s.State.late;
+            Assert.Greater(handled, 3);
+            Assert.AreEqual(s.State.late == 0 ? handled : s.CoopMyBest, s.CoopMyBest);
+            Assert.GreaterOrEqual(s.CoopMyBest, s.CoopStreak);
+            Assert.Greater(s.CoopMyBest, 0);
+
+            // Passengers alone are not a joint tier, nor is a run alone.
+            s.State.coopPassengers = Sim.CoopTarget(0, 1); s.State.coopBestStreak = 0; s.State.coopStreak = 0; s.State.coopEarned = 0; s.State.coopPairEarned = 0;
+            Assert.AreEqual(1, s.CoopReached); Assert.AreEqual(0, s.CoopPairReached);
+            s.State.coopPassengers = 0; s.State.coopEarned = 0; s.State.coopBestStreak = Sim.CoopStreaks[0];
+            Assert.AreEqual(0, s.CoopPairReached);
+
+            // A friend's run and your passengers: the two halves from two airports.
+            s.State.coopBestStreak = 3;
+            int week = s.Week;
+            Assert.IsTrue(s.SetCoopGroup(week, Sim.CoopTarget(0, 2) + 10, Sim.CoopTarget(0, 2), 2, 3, Sim.CoopStreaks[0] + 2, "Sam", "Sam", 10));
+            Assert.AreEqual(1, s.CoopPairReached);
+            Assert.AreEqual("Sam", s.CoopStreakBy);
+            Assert.AreEqual(Sim.CoopStreaks[0] + 2, s.CoopBestStreak);
+            StringAssert.Contains("Sam's airport", s.CoopHelpers(0));
+            StringAssert.Contains("you, with Sam", s.CoopHelpers(0));
+            int gems = s.State.gems;
+            Assert.AreEqual(Sim.CoopPairGems[0], s.ClaimCoopPair());
+            Assert.AreEqual(gems + Sim.CoopPairGems[0], s.State.gems);
+            Assert.AreEqual(0, s.ClaimCoopPair(), "once");
+
+            // The friend leaves the list: the tier reached stays reached, and the run shown is yours again.
+            Assert.IsTrue(s.SetCoopGroup(week, Sim.CoopTarget(0, 2), Sim.CoopTarget(0, 2), 1, 3, 0, "", "", 0));
+            Assert.AreEqual(1, s.CoopPairReached);
+            Assert.AreEqual("", s.CoopStreakBy);
+            StringAssert.Contains("your airport", s.CoopHelpers(0));
+
+            // A second joint tier reached and not claimed waits for next week with the rest.
+            s.State.coopPassengers = Sim.CoopTarget(1, 1); s.State.coopBestStreak = Sim.CoopStreaks[1];
+            Assert.AreEqual(2, s.CoopPairReached);
+            int carry = s.CoopCarry;
+            clock += 8 * 86400;
+            Assert.AreEqual(0, s.CoopPairReached, "a new week");
+            Assert.AreEqual(0, s.CoopMyBest);
+            Assert.GreaterOrEqual(s.CoopCarry - carry, Sim.CoopPairGems[1], "the unclaimed joint tier is kept to claim");
+        }
     }
 }

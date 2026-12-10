@@ -114,7 +114,14 @@ namespace Crosswind.Core
         public int RunwayLanes { get { return Level("tower") >= 8 ? 2 : 1; } }
         public float RunwaySpeed { get { return (1 + (Level("runway") - 1) * 0.06f) * (1 + Fx(Effect.RunwaySpeed)) * WeatherFactor * SurfaceFactor; } }
         public float TaxiSpeed { get { return (1 + Level("taxiways") * 0.08f) * (1 + Fx(Effect.TaxiSpeed)) * (0.5f + 0.5f * WeatherFactor) * StandBoost; } }
-        public int Crews(Service s) { int l = Level(Content.ServiceFacility(s)); return l <= 0 ? 0 : 1 + (l - 1) / 3; }
+        public int Crews(Service s)
+        {
+            int l = Level(Content.ServiceFacility(s));
+            if (l <= 0) return 0;
+            // A VIP shift is flown with one tug in the workshop (Sim.Shifts).
+            if (s == Service.Pushback && ShiftOn && State.shift.id == "vip") return 1;
+            return 1 + (l - 1) / 3;
+        }
         public float CrewSpeed(Service s)
         {
             int l = Level(Content.ServiceFacility(s));
@@ -236,7 +243,7 @@ namespace Crosswind.Core
             RouteDef r;
             if (!Content.Routes.TryGetValue(route, out r)) return "Unknown";
             if (Signed(route)) return "Already signed";
-            if (Stars < r.Stars) return "Needs a " + r.Stars + "-star airport";
+            if (Stars < r.Stars && route != Signature) return "Needs a " + r.Stars + "-star airport";
             var plane = Content.Aircraft[r.Class];
             if (Level("runway") < plane.RunwayLevel) return "Runway too short for the " + plane.Name + " (level " + plane.RunwayLevel + ")";
             if (Heavy(r.Class) && HeavyStands == 0) return "Needs a Wide-body Stand for the " + plane.Name;
@@ -255,7 +262,7 @@ namespace Crosswind.Core
             return true;
         }
 
-        public IEnumerable<RouteDef> Offers { get { return Content.Routes.Values.Where(r => !Signed(r.Id) && Stars >= r.Stars); } }
+        public IEnumerable<RouteDef> Offers { get { string sig = Signature; return Content.Routes.Values.Where(r => !Signed(r.Id) && (Stars >= r.Stars || r.Id == sig)); } }
 
         // ------------------------------------------------------------------ the tick
 
@@ -278,7 +285,9 @@ namespace Crosswind.Core
             Arrivals();
             int runwayBusy = State.flights.Count(f => f.phase == Phase.Landing || f.phase == Phase.Takeoff);
             // Departures go before arrivals: clearing the ground is what frees a stand.
-            foreach (var f in State.flights.OrderBy(f => f.phase == Phase.TaxiOut ? 0 : 1).ThenBy(f => f.id).ToList())
+            // (A shift's aircraft are brought in ahead of the pattern: the tower clears the stack first.)
+            bool shiftOn = ShiftOn;
+            foreach (var f in State.flights.OrderBy(f => f.phase == Phase.TaxiOut ? 0 : 1).ThenBy(f => shiftOn && f.shift ? 0 : 1).ThenBy(f => f.id).ToList())
                 Advance(f, dt, ref runwayBusy);
             State.flights.RemoveAll(f => f.phase == Phase.Gone);
             State.incomeRate *= Math.Pow(0.5, dt / 60.0);       // the rate forgets with a one-minute half-life

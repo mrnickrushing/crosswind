@@ -184,7 +184,7 @@ namespace Crosswind.Core
             "runwayWear", "runwayClosedUntil", "dayIndex", "dayFlights", "dayOnTime", "dayDry", "dayIncome", "dayWait",
             "dayLateCrew", "dayLateQueue", "dayBuilt", "reachSet", "reachGraceUntil", "pinnedAmbition", "classesHere", "report",
             "gradeStreak", "fleetHours", "fuelWarned", "deals", "partner", "market", "marketAt", "bookings", "record",
-            "rep", "paused", "ledger", "today", "dayOpenMoney", "awayOwed", "awayFor", "photo", "charterDebrief", "charterChoice", "specialism", "specialismAt", "specialismChanges",
+            "rep", "paused", "ledger", "today", "dayOpenMoney", "awayOwed", "awayFor", "photo", "charterDebrief", "charterChoice", "shift", "openingShift", "specialism", "specialismAt", "specialismChanges",
         };
 
         /// <summary>The save's fields that are the player's, kept through a sale (see <see cref="AirportFields"/>).</summary>
@@ -195,10 +195,10 @@ namespace Crosswind.Core
             "tutorialStep", "livery", "incidentSeed", "lastIncident", "incidentsDecided", "incidentLog", "taskDay", "tasks",
             "upgradesBought", "signInDay", "signInStreak", "eventWeek", "eventClaimed", "eventId", "eventProgress", "sessionEarned",
             "crew", "duty", "crates", "cratesOpened", "sinceEpic", "playerName", "gifts", "resurfaced", "ambitionsDone",
-            "ambitionsClaimed", "ambitionsSet", "cheapFills", "checksDone", "plansMade", "ordersGiven", "firstCharter", "firstCharterId", "freeCrateAt", "marketSeed",
+            "ambitionsClaimed", "ambitionsSet", "cheapFills", "checksDone", "plansMade", "ordersGiven", "firstCharter", "firstCharterId", "shiftNextAt", "shiftTurn", "shiftsWon", "shiftGemDay", "perk", "perkArg", "blueprint", "freeCrateAt", "marketSeed",
             "nextBookingId", "contractsSigned", "contractsDone", "fullMarks", "recruitTokens", "wanted", "wantedMissed",
             "boardWeek", "board", "boardHired", "journal", "journalPaid", "journalSet", "legacy", "trophies", "coopWeek",
-            "coopPassengers", "coopFriends", "coopMembers", "coopClaimed", "coopEarned", "coopCarryGems", "liveryPattern", "liveryTrim", "emblem", "fleetBest",
+            "coopPassengers", "coopFriends", "coopMembers", "coopClaimed", "coopEarned", "coopCarryGems", "coopStreak", "coopBestStreak", "coopFriendStreak", "coopStreakBy", "coopTopName", "coopTopPassengers", "coopPairClaimed", "coopPairEarned", "liveryPattern", "liveryTrim", "emblem", "fleetBest",
             "airlineName", "daysAtA",
         };
 
@@ -212,9 +212,15 @@ namespace Crosswind.Core
             }
         }
 
-        public bool SellAndMove(string toMap)
+        public bool SellAndMove(string toMap) { return SellAndMove(toMap, "", ""); }
+
+        /// <summary>Sells this airport and opens the next, taking one thing along (Sim.Relocate; "" for nothing).</summary>
+        public bool SellAndMove(string toMap, string perk, string perkArg)
         {
             if (SellBlocked(toMap) != null) return false;
+            int managerLevel = perk == PerkManager ? ManagerLevel(perkArg) : 0;
+            var terminal = State.terminal.ToList();
+            if (perk == PerkRoute && !Signed(perkArg)) perk = "";
             KeepLegacy(State.photo);
             int gained = WingsOnSale;
             var old = State;
@@ -231,6 +237,7 @@ namespace Crosswind.Core
             old.baysV2 = true;
             old.reachSet = true; old.reachGraceUntil = 0;    // an empty concourse: nothing placed before reach existed
             EnsureBays();
+            CarryPerk(perk, perkArg, managerLevel, terminal);
             Count("sell", 1);
             Changed?.Invoke();
             return true;

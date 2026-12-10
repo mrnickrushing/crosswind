@@ -72,6 +72,7 @@ namespace Crosswind.Core
             RollTasks();
             TurnDay();
             Market();
+            ShiftTick();
         }
 
         void NextWeather()

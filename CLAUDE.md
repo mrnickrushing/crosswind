@@ -354,3 +354,19 @@ Tools/unity-test.sh                          # EditMode tests in the Editor, or 
   estimate (`IdleRate`) use. `HourlyCapacity(out limit)` counts service crews and names what limits the hour;
   `PlanNote` says why AUTO PLAN left a route where it was. The AIRLINES sheet says on each route whether it flies
   while away (`AwayNote`).
+- **Shifts** (`Core/Sim.Shifts.cs`, `Hud.Shift.cs`; `State.shift`): a wave of aircraft against a clock, offered one at
+  a time once the airport runs (`ShiftsOpen`) and waiting until started. Kinds come round in turn (`backlog` in rain,
+  `vip` with `Crews(Pushback)` held at 1, `freight` with the cargo terminal); an airport after the first opens with
+  its own (`opening`: the map's weather held, or twice the wave on Coral Cay and Meridian City). A shift's aircraft
+  (`FlightState.shift`) are never sent by managers while it runs (`Managed`), land ahead of the pattern, lead the
+  board, and their lateness is not held against the airline or the day. The clock is `ShiftSeconds` (what a wave
+  takes with every crew sent at once, half as much again; waves are trimmed to `ShiftLongest`). The panel under the
+  guide card is the offer, the running objective and the result. A standing order outranks a manager (`Sends`).
+- **Relocation perk** (`Core/Sim.Relocate.cs`; `State.perk`, `perkArg`, `blueprint`): `SellAndMove(map, perk, arg)`
+  takes one thing along, chosen on the sale card (`PerkOptions`): a manager (hired from the start at their level), a
+  signature route (`Signature`: signable whatever the stars, `SignaturePay`), or the terminal's blueprint (half
+  price per piece up to the old count, `BuildBlueprint` from the terminal catalogue). The next sale replaces it.
+- **Co-op's second half** (`Sim.Coop.cs`): each flight on time lengthens `coopStreak`; a joint tier needs its
+  passenger tier and a run of `CoopStreaks[i]` at any one airport of the group (`CoopPairGems`). The worker stores
+  `streak` and names the friend with the longest run and the one with the most passengers (`CoopHelpers`). Needs
+  worker migration `0003_coop_streak.sql`; against an older worker the run is your own.

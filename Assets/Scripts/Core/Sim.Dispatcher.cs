@@ -53,7 +53,7 @@ namespace Crosswind.Core
         /// dispatcher's list, or a manager's to send).</summary>
         public Service? NextJob(FlightState f)
         {
-            foreach (var s in Upcoming(f)) if (!Ordered(f, s) && !Automated(s)) return s;
+            foreach (var s in Upcoming(f)) if (!Ordered(f, s) && !Managed(f, s)) return s;
             return null;
         }
 
@@ -87,7 +87,7 @@ namespace Crosswind.Core
             if (f == null) return "That flight has gone";
             if (!DispatcherOpen) return "The dispatcher starts after your first turnaround";
             if (Ordered(f, s)) return "Already on the dispatcher's list";
-            if (Automated(s)) return "Your " + Content.Facilities[Content.ServiceFacility(s)].Name.ToLower() + " manager sends it";
+            if (Managed(f, s)) return "Your " + Content.Facilities[Content.ServiceFacility(s)].Name.ToLower() + " manager sends it";
             if (!Upcoming(f).Contains(s)) return "It doesn't need that";
             if (Crews(s) <= 0) return "Needs " + Content.Facilities[Content.ServiceFacility(s)].Name;
             if (OrdersHeld >= DispatcherSlots) return "The dispatcher's list is full (" + DispatcherSlots + "): a bigger tower holds more";
@@ -119,8 +119,10 @@ namespace Crosswind.Core
         bool Sends(FlightState f, ServiceJob j)
         {
             bool ordered = Ordered(f, j.service);
-            if (!ordered && !Automated(j.service)) return false;
+            if (!ordered && !Managed(f, j.service)) return false;
             if (!CrewFree(j.service)) return false;
+            // The dispatcher's list goes first: a manager leaves the crew for an order that wants it this moment.
+            if (!ordered && State.flights.Exists(o => o != f && Ordered(o, j.service) && WantedNow(o, j.service))) return false;
             if (ordered) f.orders &= ~Bit(j.service);
             return true;
         }

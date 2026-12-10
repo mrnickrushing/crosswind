@@ -151,20 +151,21 @@ namespace Crosswind.Game
         }
 
         /// <summary>What the server said of the co-op week (<see cref="ReportCoop"/>).</summary>
-        public sealed class CoopGroup { public int Week; public long Total, Mine; public int Members; }
+        public sealed class CoopGroup { public int Week; public long Total, Mine; public int Members; public int Streak, FriendStreak; public string StreakBy, TopName; public long TopPassengers; }
 
         /// <summary>
         /// Sends this week's passenger count for the co-op goal and gets back the group's total over this player and
         /// their friends. Quiet: signed out, offline or refused, nothing happens and done is not called (the game keeps
         /// its last total and tries again later).
         /// </summary>
-        public static IEnumerator ReportCoop(int week, long passengers, Action<CoopGroup> done)
+        public static IEnumerator ReportCoop(int week, long passengers, int streak, Action<CoopGroup> done)
         {
             if (!SignedIn) yield break;
             Reply reply = null; string error = null;
-            yield return Send("POST", "/v1/coop/report", JsonUtility.ToJson(new CoopBody { week = week, passengers = Math.Max(0, passengers) }), true, (r, e) => { reply = r; error = e; });
+            yield return Send("POST", "/v1/coop/report", JsonUtility.ToJson(new CoopBody { week = week, passengers = Math.Max(0, passengers), streak = Math.Max(0, streak) }), true, (r, e) => { reply = r; error = e; });
             if (error != null || reply == null || !reply.ok || done == null) yield break;
-            var g = new CoopGroup { Week = reply.week, Total = Math.Max(0, reply.total), Mine = Math.Max(0, reply.mine), Members = Math.Max(1, reply.members) };
+            var g = new CoopGroup { Week = reply.week, Total = Math.Max(0, reply.total), Mine = Math.Max(0, reply.mine), Members = Math.Max(1, reply.members),
+                Streak = Math.Max(0, reply.streak), FriendStreak = Math.Max(0, reply.friendStreak), StreakBy = reply.streakBy ?? "", TopName = reply.topName ?? "", TopPassengers = Math.Max(0, reply.topPassengers) };
             try { done(g); } catch (Exception e) { Debug.LogException(e); }
         }
 
@@ -294,7 +295,7 @@ namespace Crosswind.Game
         [Serializable] sealed class RegisterBody { public string identityToken; public string name; public string map; public int stars; public int flights; }
         [Serializable] sealed class ProfileBody { public string name; public string map; public int stars; public int flights; }
         [Serializable] sealed class CodeBody { public string code; }
-        [Serializable] sealed class CoopBody { public int week; public long passengers; }
+        [Serializable] sealed class CoopBody { public int week; public long passengers; public int streak; }
 
         [Serializable]
         sealed class FriendDto
@@ -317,6 +318,7 @@ namespace Crosswind.Game
             public FriendDto friend;
             public FriendDto[] friends;
             public int week; public long total; public long mine; public int members;   // co-op week (the tiers are worked out by Sim.CoopTargets)
+            public int streak, friendStreak; public string streakBy, topName; public long topPassengers;   // its second half, and who helped (absent from an older server: zeros)
         }
 #pragma warning restore 0649
     }

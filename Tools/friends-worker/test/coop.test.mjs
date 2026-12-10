@@ -59,7 +59,8 @@ test("the group total is you plus your mutual friends this week, and the goal gr
 
   let r = await report(a, 1000);
   assert.equal(r.status, 200);
-  assert.deepEqual(r.body, { ok: true, week, mine: 1000, total: 1000, members: 1, tiers: [2500, 10000, 30000, 80000] });
+  assert.deepEqual(r.body, { ok: true, week, mine: 1000, total: 1000, members: 1, tiers: [2500, 10000, 30000, 80000],
+    streak: 0, friendStreak: 0, streakBy: "", topName: "", topPassengers: 0 });
 
   assert.equal((await call("/v1/friends/add", { code: b.code }, a.token)).status, 200);
   assert.equal((await call("/v1/friends/add", { code: c.code }, a.token)).status, 200);
@@ -104,6 +105,36 @@ test("the group total is you plus your mutual friends this week, and the goal gr
   assert.equal(env.DB.db.prepare("SELECT COUNT(*) AS n FROM coop WHERE player = ? AND week < ?").get(a.id, week - 2).n, 0);
   assert.equal((await call("/v1/delete", "", a.token)).status, 200);
   assert.equal(env.DB.db.prepare("SELECT COUNT(*) AS n FROM coop WHERE player = ?").get(a.id).n, 0);
+});
+
+test("the reply names who helped: the friend with the longest streak and the one who carried the most", async () => {
+  const a = await player("Foxtrot"), b = await player("Golf"), c = await player("Hotel"), d = await player("India");
+  const send = (p, passengers, streak) => call("/v1/coop/report", { week, passengers, streak }, p.token);
+  for (const f of [b, c]) assert.equal((await call("/v1/friends/add", { code: f.code }, a.token)).status, 200);
+
+  let r = await send(a, 500, 12);
+  assert.equal(r.body.streak, 12);
+  assert.equal(r.body.friendStreak, 0); assert.equal(r.body.streakBy, ""); assert.equal(r.body.topName, "");
+
+  await send(b, 9000, 4);
+  await send(c, 200, 31);
+  r = await send(a, 600, 9);
+  assert.equal(r.body.streak, 12, "a shorter streak for the same week doesn't lower it");
+  assert.equal(r.body.friendStreak, 31); assert.equal(r.body.streakBy, "Hotel");
+  assert.equal(r.body.topName, "Golf"); assert.equal(r.body.topPassengers, 9000);
+
+  // A stranger's week is nobody's business; an old client that sends no streak leaves it alone.
+  await send(d, 99999, 500);
+  r = await call("/v1/coop/report", { week, passengers: 700 }, a.token);
+  assert.equal(r.body.streak, 12);
+  assert.equal(r.body.friendStreak, 31); assert.equal(r.body.topName, "Golf");
+  r = await send(a, 700, 1e12);
+  assert.equal(r.body.streak, 1_000_000, "capped");
+
+  // A friend removed is no longer named.
+  await call("/v1/friends/remove", { code: c.code }, a.token);
+  r = await send(a, 700, 0);
+  assert.equal(r.body.friendStreak, 4); assert.equal(r.body.streakBy, "Golf");
 });
 
 test("a report is checked like every other call", async () => {

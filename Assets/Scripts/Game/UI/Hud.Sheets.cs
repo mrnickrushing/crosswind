@@ -336,11 +336,12 @@ namespace Crosswind.Game
                 {
                     var plane = Content.Aircraft[r.Class];
                     string needs = string.Join(", ", r.Needs.Select(n => Content.Facilities[Content.ServiceFacility(n)].Name));
-                    Ico("arrival", Models.AirlineColor(r.Airline)).Entry(r.Destination, Content.Airlines[r.Airline].Name, plane.Name + " (" + plane.Seats + " seats)  ·  " + r.FlightsPerHour + " an hour  ·  needs " + needs
+                    bool sig = r.Id == s.Signature;
+                    Ico(sig ? "star" : "arrival", sig ? TintGold : Models.AirlineColor(r.Airline)).Entry(r.Destination, sig ? "YOUR SIGNATURE ROUTE  ·  +" + Mathf.RoundToInt((float)(Sim.SignaturePay - 1) * 100) + "% PAY" : Content.Airlines[r.Airline].Name, (sig ? Content.Airlines[r.Airline].Name + "  ·  " : "") + plane.Name + " (" + plane.Seats + " seats)  ·  " + r.FlightsPerHour + " an hour  ·  needs " + needs
                         + (r.SigningBonus > 0 ? "  ·  signing bonus " + Format.Money(r.SigningBonus) : ""),
                         "SIGN", s.SignBlocked(r.Id), () => { if (s.Sign(r.Id)) Toast(Content.Airlines[r.Airline].Name + " now flies to " + r.Destination); }, Ui.Blue);
                 }
-                var next = Content.Routes.Values.Where(r => !s.Signed(r.Id) && r.Stars > s.Stars).OrderBy(r => r.Stars).FirstOrDefault();
+                var next = Content.Routes.Values.Where(r => !s.Signed(r.Id) && r.Stars > s.Stars && r.Id != s.Signature).OrderBy(r => r.Stars).FirstOrDefault();
                 if (next != null) Ico("lock").Entry(Content.Airlines[next.Airline].Name, "AT " + next.Stars + " STARS", "\"" + Content.Airlines[next.Airline].Motto + "\"  They are watching how you run the place.", null, null, null);
             }
             else if (_tab == 3) ResearchSheet();
@@ -534,22 +535,54 @@ namespace Crosswind.Game
             if (_confirm != null) Destroy(_confirm.gameObject);
             _confirm = Ui.Img("Confirm", _root, new Color(0, 0, 0, 0.7f)).rectTransform;
             _confirm.Fill(); _confirm.GetComponent<Image>().raycastTarget = true;
+            var options = _sim.PerkOptions();
+            if (_perkPick >= options.Count) _perkPick = 0;
+            float optH = 104, listH = options.Count * (optH + 8);
             var box = Ui.Img("Box", _confirm, Ui.Panel, true).rectTransform;
-            box.Place(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(920, 720));
-            Ui.Label("T", box, "MOVE TO " + m.Name.ToUpper() + "?", 58, Color.white).rectTransform.Place(new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -40), new Vector2(840, 80));
-            Ui.Label("B", box, "You sell " + _sim.Map.Name + " for <color=#FFC83D>" + _sim.WingsOnSale + " Wings</color> (+" + Mathf.RoundToInt(_sim.WingsOnSale * Content.WingBonus * 100) + "% income, for good).\n\n"
-                + "Its buildings, routes, managers and money stay behind.\nYour Wings, gems, research and achievements come with you.\n\n" + m.Twist, 36, Ui.Dim, TextAnchor.UpperCenter, false)
-                .rectTransform.Place(new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -140), new Vector2(820, 380));
+            box.Place(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1060, Mathf.Min(840, 470 + (options.Count > 0 ? 54 + listH : 0))));
+            Ui.Label("T", box, "MOVE TO " + m.Name.ToUpper() + "?", 54, Color.white).rectTransform.Place(new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -26), new Vector2(980, 70));
+            var say = Ui.Label("B", box, "You sell " + _sim.Map.Name + " for <color=#FFC83D>" + _sim.WingsOnSale + " Wings</color> (+" + Mathf.RoundToInt(_sim.WingsOnSale * Content.WingBonus * 100) + "% income, for good).\n"
+                + "Its buildings, routes, managers and money stay behind. Your Wings, gems, research and achievements come with you.\n<color=#FFFFFF>" + m.Twist + "</color>", 30, Ui.Dim, TextAnchor.UpperCenter, false);
+            say.rectTransform.Place(new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -104), new Vector2(980, 170));
+            say.resizeTextForBestFit = true; say.resizeTextMinSize = 20; say.resizeTextMaxSize = 30;
+            // One piece of this airport comes along: pick which.
+            if (options.Count > 0)
+            {
+                Ui.Label("H", box, "TAKE ONE THING WITH YOU", 28, new Color(0.45f, 0.8f, 1f), TextAnchor.MiddleLeft).rectTransform.Place(new Vector2(0, 1), new Vector2(0, 1), new Vector2(44, -284), new Vector2(700, 40));
+                for (int i = 0; i < options.Count; i++)
+                {
+                    int k = i; var o = options[i]; bool on = i == _perkPick;
+                    var row = Ui.Button("Perk", box, null, on ? new Color(0.16f, 0.3f, 0.2f, 1f) : new Color(1, 1, 1, 0.06f), () => { _perkPick = k; Sfx.Play("click", 0.5f); ConfirmSell(m); }, 20);
+                    var rt = (RectTransform)row.transform;
+                    rt.Place(new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -330 - i * (optH + 8)), new Vector2(980, optH));
+                    var edge = Ui.Img("Edge", rt, on ? Ui.Green : new Color(1, 1, 1, 0.15f), true).rectTransform; edge.anchorMin = new Vector2(0, 0); edge.anchorMax = new Vector2(0, 1); edge.offsetMin = Vector2.zero; edge.offsetMax = new Vector2(10, 0);
+                    var dot = Ui.Img("Dot", rt, on ? Ui.Green : new Color(1, 1, 1, 0.14f), true).rectTransform; dot.Place(new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(28, 0), new Vector2(54, 54));
+                    var ic = Ui.Img("Ic", dot, on ? Color.white : Ui.Dim); ic.sprite = Ui.Ic(o.Kind == Sim.PerkManager ? "manager" : o.Kind == Sim.PerkRoute ? "star" : "layers"); ic.preserveAspect = true; ic.rectTransform.Fill(9); ic.raycastTarget = false;
+                    var name = Ui.Label("N", rt, o.Name, 32, on ? Color.white : new Color(1, 1, 1, 0.85f), TextAnchor.UpperLeft);
+                    name.rectTransform.Fill(); name.rectTransform.offsetMin = new Vector2(100, 0); name.rectTransform.offsetMax = new Vector2(-16, -8); name.raycastTarget = false;
+                    var text = Ui.Label("X", rt, o.Text, 24, Ui.Dim, TextAnchor.UpperLeft, false);
+                    text.rectTransform.Fill(); text.rectTransform.offsetMin = new Vector2(100, 6); text.rectTransform.offsetMax = new Vector2(-16, -46); text.raycastTarget = false;
+                    text.resizeTextForBestFit = true; text.resizeTextMinSize = 16; text.resizeTextMaxSize = 24; text.verticalOverflow = VerticalWrapMode.Truncate;
+                }
+            }
             var yes = Ui.Button("Yes", box, "SELL AND MOVE", Ui.Gold, () =>
             {
                 KeepPhotoHere();
-                if (_sim.SellAndMove(m.Id)) { Toast("Welcome to " + m.Name); GameRoot.Instance.Save(); OpenTab(-1); }
+                var pick = _perkPick >= 0 && _perkPick < options.Count ? options[_perkPick] : null;
+                if (_sim.SellAndMove(m.Id, pick != null ? pick.Kind : "", pick != null ? pick.Arg : ""))
+                {
+                    Toast("Welcome to " + m.Name + (pick != null ? ". " + pick.Name + " came with you" : "")); _toastT = 5f;
+                    Telemetry.Feature("relocation_perk", pick != null ? pick.Kind : "none");
+                    GameRoot.Instance.Save(); OpenTab(-1);
+                }
                 Destroy(_confirm.gameObject); _confirm = null;
-            }, 46);
-            ((RectTransform)yes.transform).Place(new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(210, 50), new Vector2(400, 120));
-            var no = Ui.Button("No", box, "STAY", Ui.Off, () => { Destroy(_confirm.gameObject); _confirm = null; }, 46);
-            ((RectTransform)no.transform).Place(new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(-210, 50), new Vector2(400, 120));
+            }, 44);
+            ((RectTransform)yes.transform).Place(new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(230, 28), new Vector2(440, 104));
+            yes.GetComponentInChildren<Text>().color = Ui.Ink;
+            var no = Ui.Button("No", box, "STAY", Ui.Off, () => { Destroy(_confirm.gameObject); _confirm = null; }, 44);
+            ((RectTransform)no.transform).Place(new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(-230, 28), new Vector2(440, 104));
         }
+        int _perkPick;
 
         void ConfirmErase()
         {

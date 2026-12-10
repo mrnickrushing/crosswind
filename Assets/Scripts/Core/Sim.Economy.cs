@@ -45,7 +45,7 @@ namespace Crosswind.Core
         /// </summary>
         public double RoutePay(RouteDef r, int terms, int slot)
         {
-            return TermsPay(terms) * SlotPay(r, slot) * (r.Airline == "own" ? OwnPay * MaintenancePay(r.Class) : RelationPay(r.Airline) * FeePay * PartnerPay(r.Airline) * RepPay(r.Airline));
+            return TermsPay(terms) * SlotPay(r, slot) * SignatureBonus(r) * (r.Airline == "own" ? OwnPay * MaintenancePay(r.Class) : RelationPay(r.Airline) * FeePay * PartnerPay(r.Airline) * RepPay(r.Airline));
         }
 
         /// <summary>The least a flight on this route spends at its stand with every crew to hand: off, serviced, on, pushed back, taxiing.</summary>
@@ -71,23 +71,27 @@ namespace Crosswind.Core
             if (dry) { value -= parts[2] * (1 - DryMargin) * IncomeScale; parts[2] *= DryMargin; }
             double paid = value * (State.time < State.rushUntil ? 2 : 1) * RoutePay(r, terms, f.slot);
             if (r.Airline == "own") FleetFlew(r.Class);
-            if (r.Airline != "own") Relate(r.Airline, (onTime ? 0.4f : -2.5f) + FeeMoodPerFlight + SpecMood(r.Airline));
-            if (r.Airline != "own") CountDeal(r, onTime, paid);
+            // A shift's aircraft came on top of the schedule: its lateness is the shift's to lose, not the airline's grudge or the day's grade.
+            bool held = onTime || f.shift;
+            if (r.Airline != "own") Relate(r.Airline, (held ? 0.4f : -2.5f) + FeeMoodPerFlight + SpecMood(r.Airline));
+            if (r.Airline != "own" && !f.shift) CountDeal(r, onTime, paid);
             double sum = parts[0] + parts[1] + parts[2] + parts[3] + parts[4];
             if (sum > 0) for (int i = 0; i < 5; i++) State.incomeBy[i] += paid * parts[i] / sum;
             if (sum > 0) { var t = State.today; t.landing += paid * parts[0] / sum; t.pax += paid * parts[1] / sum; t.fuel += paid * parts[2] / sum; t.retail += paid * parts[3] / sum; t.cargo += paid * parts[4] / sum; }
             Earn(AfterLoan(paid), true);
-            CountDay(onTime, dry, paid);
+            CountDay(held, dry, paid);
             if (onTime && Weather != Weather.Clear) Count("rough", 1);
             if (sum > 0 && parts[4] > 0) Count("cargo", paid * parts[4] / sum);
-            if (!onTime) { if (f.waited >= LateWait) State.dayLateCrew++; else if (f.slowBoard) State.dayLateQueue++; }
+            if (!held) { if (f.waited >= LateWait) State.dayLateCrew++; else if (f.slowBoard) State.dayLateQueue++; }
             JournalFlight(f, r);
             if (f.contract != 0) ContractFlew(f, onTime, dry);
+            if (f.shift) ShiftFlew(f, onTime);
             State.flightsHandled++;
             Count("flights", 1);
             CountCoop(Content.Aircraft[r.Class].Seats * 2);      // passengers off and on, as FlightValue counts them
+            CountCoopStreak(held);
             if (onTime) Count("ontime", 1);
-            if (onTime) State.onTime++; else State.late++;
+            if (held) State.onTime++; else State.late++;
             AddRating((onTime ? 2 : 0.5) * Math.Pow(3.2, (int)r.Class));       // bigger aircraft make the airport's name
             FlightPaid?.Invoke(f, paid, onTime);
             Changed?.Invoke();

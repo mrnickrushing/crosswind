@@ -28,7 +28,7 @@ JSON in, JSON out. Errors are `{"ok":false,"error":"..."}` with a 4xx status; th
 | `POST /v1/friends/add` | `{code}` | `{ok, friend:{code,name,map,stars,flights,lastSeen}}`, or "No airport has that code" (404), "That's your own code", "Already friends", "Friend list is full" (50), "Their friend list is full" (409) |
 | `POST /v1/friends/remove` | `{code}` | `{ok}` (also when they weren't friends) |
 | `GET /v1/friends` | | `{friends:[{code,name,map,stars,flights,lastSeen}]}`, most stars first; also sets last seen |
-| `POST /v1/coop/report` | `{week, passengers}` | `{ok, week, mine, total, members, tiers:[4 numbers]}`: stores this week's count (never lowered within a week) and answers with the total over the caller and their mutual friends for that week; `members` is the caller plus the friends with passengers that week (at most 51), `tiers` the goal for that many (as `Sim.CoopTargets`). 422 "Check the date on your device" when `week` is not a whole number within one of the server's |
+| `POST /v1/coop/report` | `{week, passengers, streak}` | `{ok, week, mine, total, members, tiers:[4 numbers], streak, friendStreak, streakBy, topName, topPassengers}`: stores this week's count (never lowered within a week) and answers with the total over the caller and their mutual friends for that week; `members` is the caller plus the friends with passengers that week (at most 51), `tiers` the goal for that many (as `Sim.CoopTargets`). 422 "Check the date on your device" when `week` is not a whole number within one of the server's `streak` is the caller's longest run of on-time departures that week (never lowered either); `friendStreak`/`streakBy` name the mutual friend with the longest run and `topName`/`topPassengers` the one who handled the most passengers (display names the caller already sees in their list). |
 | `POST /v1/delete` | | `{ok}`; removes the player, their co-op counts and their friendships in both directions |
 | `GET /v1/health` | | `ok` |
 
@@ -52,6 +52,7 @@ cd Tools/friends-worker
 npx wrangler d1 execute crosswind-friends --remote --file schema.sql   # once, or after adding a table (IF NOT EXISTS)
 npx wrangler d1 execute crosswind-friends --remote --file migrations/0001_coop.sql   # the co-op table, on the existing database
 npx wrangler d1 execute crosswind-friends --remote --file migrations/0002_sessions.sql   # sessions per device; keeps everyone signed in
+npx wrangler d1 execute crosswind-friends --remote --file migrations/0003_coop_streak.sql   # the co-op week's on-time run (one column; run once)
 npx wrangler deploy
 npx wrangler d1 execute crosswind-friends --remote --command "SELECT COUNT(*) AS players, (SELECT COUNT(*) FROM friends) / 2 AS friendships FROM players"
 ```

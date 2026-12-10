@@ -45,6 +45,7 @@ CREATE TABLE IF NOT EXISTS coop (
   week       INTEGER NOT NULL,          -- the game's week (Sim.Week: (days since 1970 + 3) / 7, rounded down)
   passengers INTEGER NOT NULL,          -- passengers handled that week, as the game counts them
   updated    INTEGER NOT NULL,          -- unix seconds
+  streak     INTEGER NOT NULL DEFAULT 0, -- the longest run of on-time departures that week (migrations/0003_coop_streak.sql)
   PRIMARY KEY (player, week)
 ) WITHOUT ROWID;
 

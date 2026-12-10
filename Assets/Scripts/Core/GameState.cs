@@ -35,6 +35,7 @@ namespace Crosswind.Core
         public int number;              // its flight number (after the airline's two letters)
         public float waited;            // seconds a job of its stood waiting for a crew to be sent (the day report's "why late")
         public int orders;              // the dispatcher's standing orders for it, as bits of Service (Sim.Dispatcher)
+        public bool shift;              // part of a shift's wave: its crews are the player's to send, never a manager's (Sim.Shifts)
         public bool slowBoard;          // the terminal could not move its passengers as fast as the aircraft could take them
         public List<ServiceJob> jobs = new List<ServiceJob>();
     }
@@ -182,6 +183,12 @@ namespace Crosswind.Core
         public int firstCharter, firstCharterId;                     // the first charter's stage (Sim.CharterNone..CharterOver) and its contract
         public CharterDebrief charterDebrief = new CharterDebrief(); // what happened on it, until its card is closed (no airline: none; Unity's JSON keeps no nulls)
         public List<Booking> charterChoice = new List<Booking>();    // the two follow-ups on the table
+        public ShiftState shift = new ShiftState();                  // the shift on offer, under way or just ended (empty id: none; Sim.Shifts)
+        public double shiftNextAt;                                   // real time the next one may be offered
+        public int shiftTurn, shiftsWon, shiftGemDay = -1;           // whose turn it is among the kinds, shifts won ever, and the day the daily gems were last paid
+        public bool openingShift;                                    // this airport's opening shift has been won
+        public string perk = "", perkArg = "";                       // what came along from the airport sold last (Sim.Relocate): its kind, and the manager or route
+        public List<PlacedAmenity> blueprint = new List<PlacedAmenity>();   // the old terminal's layout, when that is what came along
         public double freeCrateAt;                                   // real time the next free crate is ready
 
         // Contracts, reputation and the books (Sim.Contracts, Sim.Ledger).
@@ -225,6 +232,12 @@ namespace Crosswind.Core
         public int coopClaimed;                                      // tiers claimed this week
         public int coopEarned;                                       // tiers reached this week (never lowered when the goal grows)
         public int coopCarryGems;                                    // gems of earlier weeks' tiers reached and not claimed
+        // The week's second half (Sim.Coop): a run of on-time departures at any one airport of the group.
+        public int coopStreak, coopBestStreak;                       // your run of on-time departures now, and your longest this week
+        public int coopFriendStreak;                                 // the longest among your friends this week, as last reported
+        public string coopStreakBy = "", coopTopName = "";           // the friend who holds that run, and the friend who handled the most passengers
+        public long coopTopPassengers;                               // that friend's passengers this week
+        public int coopPairClaimed, coopPairEarned;                  // joint tiers claimed and reached this week
 
         // Your airline's look and name (Sim.Livery): zero is the Classic look with matched trim and no emblem.
         public int liveryPattern, liveryTrim, emblem;                // indexes into Sim.LiveryPatterns, Sim.Trims, Sim.Emblems
@@ -313,6 +326,14 @@ namespace Crosswind.Core
             if (market == null) market = new List<Booking>();
             if (bookings == null) bookings = new List<Booking>();
             if (charterDebrief == null) charterDebrief = new CharterDebrief();
+            if (shift == null) shift = new ShiftState();
+            if (perk == null) perk = "";
+            if (coopStreakBy == null) coopStreakBy = "";
+            if (coopTopName == null) coopTopName = "";
+            if (perkArg == null) perkArg = "";
+            if (blueprint == null) blueprint = new List<PlacedAmenity>();
+            blueprint.RemoveAll(p => p == null || p.id == null);
+            if (shift.id == null) shift.id = "";
             if (charterChoice == null) charterChoice = new List<Booking>();
             charterChoice.RemoveAll(b => b == null || b.airline == null || !Content.Airlines.ContainsKey(b.airline) || b.plane < 0 || b.plane > 4 || b.flights < 1);
             market.RemoveAll(b => b == null || b.airline == null || !Content.Airlines.ContainsKey(b.airline) || b.plane < 0 || b.plane > 4 || b.flights < 1);

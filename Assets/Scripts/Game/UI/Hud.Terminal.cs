@@ -402,6 +402,16 @@ namespace Crosswind.Game
         {
             var s = _sim;
             _sheetTitle.text = "TERMINAL CATALOGUE";
+            // The blueprint that came from the airport sold last: what is left of it, and one button to set it down.
+            var left = s.BlueprintLeft;
+            if (left.Count > 0)
+            {
+                int pieces; double cost = s.BlueprintCost(out pieces);
+                Ico("layers", TintGold).Entry("Your old terminal's blueprint", left.Count + " PIECES LEFT  ·  HALF PRICE",
+                    "Each piece stands where it stood before, at half its price here. " + (pieces < left.Count ? pieces + " can go down now: the rest wait for floor, stars or money." : "All of them can go down now."),
+                    pieces > 0 ? "BUILD " + pieces + "\n<size=34>" + Format.Money(cost) + "</size>" : "BUILD", pieces > 0 ? null : "Nothing fits yet: open more floor or earn a little more",
+                    () => { int n = s.BuildBlueprint(); if (n > 0) { Toast(n + " piece" + (n == 1 ? "" : "s") + " set down from the blueprint"); Sfx.Play("build"); Telemetry.Feature("blueprint", "build"); } _dirty = true; }, Ui.Gold);
+            }
             // Groups across the top, in two rows: what the terminal is built of first, then everything you can place.
             var groups = new List<string> { "Services" };
             groups.AddRange(Sim.Amenities.Select(a => a.Group).Distinct());

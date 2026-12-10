@@ -44,7 +44,7 @@ namespace Crosswind.Game
             ServiceJob now = null;
             if (f.phase == Phase.Service) now = f.jobs.Find(j => !j.dispatched && !j.done && !s.Ordered(f, j.service));
             else if (f.phase == Phase.Board && f.boarded) { var j = f.jobs.Find(x => !x.done); if (j != null && !j.dispatched && !s.Ordered(f, j.service)) now = j; }
-            if (now != null) { svc = now.service; return s.CrewFree(svc) ? Job.Send : s.DispatcherOpen && !s.Automated(svc) ? Job.Queue : Job.Busy; }
+            if (now != null) { svc = now.service; return s.CrewFree(svc) ? Job.Send : s.DispatcherOpen && !s.Managed(f, svc) ? Job.Queue : Job.Busy; }
             if (!s.DispatcherOpen) return Job.None;
             // Something still to come, once it has a stand to come to.
             if (f.stand >= 0) { var next = s.NextJob(f); if (next != null && s.Crews(next.Value) > 0) { svc = next.Value; return Job.Queue; } }
@@ -174,8 +174,10 @@ namespace Crosswind.Game
             var s = _sim;
             // The queue: those waiting for a crew first, the least time left at the top; then those with a job the
             // dispatcher could be given, the nearest to wanting it first; then the rest by how far along they are.
+            bool shiftOn = s.ShiftOn;
             var flights = s.State.flights
-                .OrderByDescending(f => NeedsCrew(f) ? 2 : QueueRank(f))
+                .OrderByDescending(f => shiftOn && f.shift ? 1 : 0)       // a shift's aircraft lead the board
+                .ThenByDescending(f => NeedsCrew(f) ? 2 : QueueRank(f))
                 .ThenBy(f => NeedsCrew(f) ? s.TimeLeft(f) : 0)
                 .ThenByDescending(f => (int)f.phase).ThenBy(f => f.id).Take(rows).ToList();
             int waiting = s.State.flights.Count(NeedsCrew), held = s.OrdersHeld;
@@ -192,7 +194,8 @@ namespace Crosswind.Game
                 }
                 var f = flights[i]; var r = Content.Routes[f.route];
                 t.Flight = f.id;
-                t.Code.text = s.FlightNo(f);
+                bool mine = shiftOn && f.shift, vip = mine && f.id == s.State.shift.vip;
+                t.Code.text = vip ? "<color=#FFC83D>VIP " + s.FlightNo(f) + "</color>" : mine ? "<color=#FFFFFF>" + s.FlightNo(f) + "</color>" : s.FlightNo(f);
                 t.Stand.text = f.stand >= 0 ? "S" + (f.stand + 1) : "";
                 Service svc; var job = JobFor(f, out svc);
                 t.Do = job; t.Service = svc;
@@ -209,7 +212,7 @@ namespace Crosswind.Game
                     // Time left to leave on time, once it is parked; before that, what it is doing.
                     if (f.phase >= Phase.Deplane && f.phase <= Phase.Board) st = TimeLeftText(f, out c);
                 }
-                else { t.Dest.text = r.Destination; t.Dest.color = f.contract != 0 ? Ui.Gold : Color.white; }
+                else { t.Dest.text = r.Destination; t.Dest.color = mine ? ShiftTint : f.contract != 0 ? Ui.Gold : Color.white; }
                 t.Status.text = st; t.Status.color = c;
             }
         }

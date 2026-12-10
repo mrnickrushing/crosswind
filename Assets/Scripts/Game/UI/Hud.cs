@@ -206,6 +206,7 @@ namespace Crosswind.Game
             Outline(_chips);
 
             BuildBoard();
+            BuildShift();
 
             // An opportunity: a button at the bottom right that counts down.
             var opp = Ui.Button("Opportunity", _safe, "", Ui.Gold, () => { if (_sim.TakeOpportunity()) { _dirty = true; Sfx.Play("confirm"); } }, 34);
@@ -350,6 +351,7 @@ namespace Crosswind.Game
             UpdateRate();
             UpdateCoop();
             UpdateCharter();
+            UpdateShift();
         }
 
         static void Outline(Text t) { var o = t.gameObject.AddComponent<Outline>(); o.effectColor = new Color(0, 0, 0, 0.75f); o.effectDistance = new Vector2(2, -2); }

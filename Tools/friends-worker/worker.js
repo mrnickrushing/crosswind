@@ -12,7 +12,7 @@ const APPLE_ISSUER = "https://appleid.apple.com", APPLE_KEYS = "https://appleid.
 const APP_IDS = ["com.rushingtech.crosswind"];   // the audience an identity token must be for
 const MAX_SESSIONS = 10;                          // devices signed in at once; the oldest goes when an eleventh signs in
 const MAX_BODY = 4 * 1024, MAX_FRIENDS = 50, NAME_MAX = 20, MAP_MAX = 24;
-const MAX_STARS = 99, MAX_FLIGHTS = 2_000_000_000, MAX_PASSENGERS = 2_000_000_000;
+const MAX_STARS = 99, MAX_FLIGHTS = 2_000_000_000, MAX_PASSENGERS = 2_000_000_000, MAX_STREAK = 1_000_000;
 // The co-op week's tiers for one player; each other member adds four fifths. Keep in step with Sim.CoopBase and
 // Sim.CoopTarget (Core/Sim.Coop.cs): the game claims by its own copy, these are reported for anyone reading the reply.
 const COOP_BASE = [2500, 10000, 30000, 80000], COOP_MAX_MEMBERS = MAX_FRIENDS + 1;
@@ -234,28 +234,35 @@ async function listFriends(env, me) {
   return json({ friends: rows.results.map(publicRow) });
 }
 
-// The co-op week: stores this player's passengers for the week (never lowered within it: a second device or an older
-// save reporting less leaves the best count) and answers with the group's total over them and their mutual friends
-// who flew this week. Only totals and a head count go back, nothing about any one friend. The week is the game's
-// (Sim.Week: days since 1970, turning on Monday), which may be one either side of the server's own.
+// The co-op week: stores this player's passengers and best on-time streak for the week (never lowered within it: a
+// second device or an older save reporting less leaves the best) and answers with the group's total over them and
+// their mutual friends who flew this week, and a head count. For the week's two halves (Sim.Coop: passengers
+// together, and a streak at any one airport) it also names who helped: the mutual friend with the longest streak
+// and the one who handled the most passengers, by the display names the caller already sees in their friends list.
+// The week is the game's (Sim.Week: days since 1970, turning on Monday), which may be one either side of the server's.
 async function coopReport(req, env, body, me) {
   if (await limited(req, "coop")) return fail(429, "Too many tries, wait a few minutes");
   const current = weekOf(now()), week = body.week;
   if (!Number.isInteger(week) || Math.abs(week - current) > 1) return fail(422, "Check the date on your device");
-  const passengers = clamp(body.passengers, MAX_PASSENGERS);
-  const [, , sums] = await env.DB.batch([
-    env.DB.prepare("INSERT INTO coop (player, week, passengers, updated) VALUES (?, ?, ?, ?) " +
-      "ON CONFLICT(player, week) DO UPDATE SET passengers = MAX(passengers, excluded.passengers), updated = excluded.updated")
-      .bind(me.id, week, passengers, now()),
+  const passengers = clamp(body.passengers, MAX_PASSENGERS), streak = clamp(body.streak, MAX_STREAK);
+  const mutual = "FROM friends f JOIN friends b ON b.player = f.friend AND b.friend = f.player " +
+    "JOIN coop c ON c.player = f.friend AND c.week = ?2 JOIN players p ON p.id = f.friend WHERE f.player = ?1 ";
+  const [, , sums, best, top] = await env.DB.batch([
+    env.DB.prepare("INSERT INTO coop (player, week, passengers, streak, updated) VALUES (?, ?, ?, ?, ?) " +
+      "ON CONFLICT(player, week) DO UPDATE SET passengers = MAX(passengers, excluded.passengers), streak = MAX(streak, excluded.streak), updated = excluded.updated")
+      .bind(me.id, week, passengers, streak, now()),
     env.DB.prepare("DELETE FROM coop WHERE player = ? AND week < ?").bind(me.id, current - 2),   // old weeks: nothing reads them
     env.DB.prepare(
-      "SELECT (SELECT passengers FROM coop WHERE player = ?1 AND week = ?2) AS mine, COALESCE(SUM(c.passengers), 0) AS friends, " +
+      "SELECT (SELECT passengers FROM coop WHERE player = ?1 AND week = ?2) AS mine, (SELECT streak FROM coop WHERE player = ?1 AND week = ?2) AS streak, COALESCE(SUM(c.passengers), 0) AS friends, " +
       "COUNT(c.player) AS active FROM friends f JOIN friends b ON b.player = f.friend AND b.friend = f.player " +
       "JOIN coop c ON c.player = f.friend AND c.week = ?2 AND c.passengers > 0 WHERE f.player = ?1").bind(me.id, week),
+    env.DB.prepare("SELECT p.name AS name, c.streak AS n " + mutual + "AND c.streak > 0 ORDER BY c.streak DESC, p.name LIMIT 1").bind(me.id, week),
+    env.DB.prepare("SELECT p.name AS name, c.passengers AS n " + mutual + "AND c.passengers > 0 ORDER BY c.passengers DESC, p.name LIMIT 1").bind(me.id, week),
   ]);
-  const row = sums.results[0] || {};
+  const row = sums.results[0] || {}, b = best.results[0] || {}, t = top.results[0] || {};
   const mine = row.mine || 0, members = Math.min(COOP_MAX_MEMBERS, 1 + (row.active || 0));
-  return json({ ok: true, week, mine, total: mine + (row.friends || 0), members, tiers: coopTiers(members) });
+  return json({ ok: true, week, mine, total: mine + (row.friends || 0), members, tiers: coopTiers(members),
+    streak: row.streak || 0, friendStreak: b.n || 0, streakBy: b.name || "", topName: t.name || "", topPassengers: t.n || 0 });
 }
 
 function coopTiers(members) {

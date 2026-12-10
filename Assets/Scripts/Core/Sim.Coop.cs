@@ -8,12 +8,21 @@ namespace Crosswind.Core
     /// service (Tools/friends-worker, /v1/coop/report) adds the caller's count to their mutual friends' for the same
     /// week. The goal grows with the group, and each of its tiers pays a few gems once a week, claimed here: the
     /// server only ever reports totals, the save keeps what was claimed.
+    ///
+    /// The week has a second half, so two airports can each carry a different one: a run of on-time departures at
+    /// any one airport of the group (<see cref="CoopStreaks"/>). A joint tier is reached when the group's passengers
+    /// reach that tier and somebody's run reaches its length, and pays a few gems more (<see cref="CoopPairGems"/>).
+    /// The server says which friend holds the longest run and which handled the most passengers, by the names
+    /// already shown in the friends list, so the card can say who did which half.
     /// </summary>
     public sealed partial class Sim
     {
         /// <summary>A solo player's tiers (passengers in a week). Keep in step with COOP_BASE in worker.js.</summary>
         public static readonly long[] CoopBase = { 2500, 10000, 30000, 80000 };
         public static readonly int[] CoopGems = { 3, 5, 8, 12 };
+        /// <summary>On-time departures in a row, at any one airport of the group, for each joint tier; and what the joint tier pays.</summary>
+        public static readonly int[] CoopStreaks = { 10, 25, 50, 100 };
+        public static readonly int[] CoopPairGems = { 2, 4, 6, 10 };
         /// <summary>You and every friend the server can count (the list holds at most 50).</summary>
         public const int CoopMaxMembers = FriendRules.MaxFriends + 1;
 
@@ -44,8 +53,12 @@ namespace Crosswind.Core
             {
                 int earned = Math.Max(State.coopEarned, ReachedNow());
                 for (int i = Math.Max(0, State.coopClaimed); i < earned && i < CoopGems.Length; i++) State.coopCarryGems += CoopGems[i];
+                int pairs = Math.Max(State.coopPairEarned, PairReachedNow(earned));
+                for (int i = Math.Max(0, State.coopPairClaimed); i < pairs && i < CoopPairGems.Length; i++) State.coopCarryGems += CoopPairGems[i];
             }
             State.coopWeek = Week; State.coopPassengers = 0; State.coopFriends = 0; State.coopMembers = 1; State.coopClaimed = 0; State.coopEarned = 0;
+            State.coopStreak = 0; State.coopBestStreak = 0; State.coopFriendStreak = 0; State.coopStreakBy = ""; State.coopTopName = ""; State.coopTopPassengers = 0;
+            State.coopPairClaimed = 0; State.coopPairEarned = 0;
         }
 
         /// <summary>Tiers the group's count reaches against this week's goal as it stands (without the new-week check).</summary>
@@ -57,7 +70,63 @@ namespace Crosswind.Core
         }
 
         /// <summary>Keeps the tiers reached: a goal that grows later (a friend joined) never takes back one already reached.</summary>
-        void NoteCoop() { State.coopEarned = Math.Max(State.coopEarned, ReachedNow()); }
+        void NoteCoop()
+        {
+            State.coopEarned = Math.Max(State.coopEarned, ReachedNow());
+            State.coopPairEarned = Math.Max(State.coopPairEarned, PairReachedNow(State.coopEarned));
+        }
+
+        /// <summary>Joint tiers reached with this many passenger tiers: each needs its passenger tier and a run of its length.</summary>
+        int PairReachedNow(int passengerTiers)
+        {
+            int best = Math.Max(State.coopBestStreak, State.coopFriendStreak), n = 0;
+            while (n < CoopStreaks.Length && n < passengerTiers && best >= CoopStreaks[n]) n++;
+            return n;
+        }
+
+        /// <summary>A flight left: on time it lengthens your run, late it ends it.</summary>
+        void CountCoopStreak(bool onTime)
+        {
+            RollCoop();
+            State.coopStreak = onTime ? State.coopStreak + 1 : 0;
+            State.coopBestStreak = Math.Max(State.coopBestStreak, State.coopStreak);
+            NoteCoop();
+        }
+
+        /// <summary>Your run of on-time departures now, and your longest this week.</summary>
+        public int CoopStreak { get { RollCoop(); return State.coopStreak; } }
+        public int CoopMyBest { get { RollCoop(); return State.coopBestStreak; } }
+        /// <summary>The longest run in the group this week.</summary>
+        public int CoopBestStreak { get { RollCoop(); return Math.Max(State.coopBestStreak, State.coopFriendStreak); } }
+        /// <summary>The friend who holds it ("" when it is yours).</summary>
+        public string CoopStreakBy { get { RollCoop(); return State.coopFriendStreak > State.coopBestStreak ? State.coopStreakBy ?? "" : ""; } }
+        /// <summary>The friend who handled the most passengers this week ("" with none), and how many.</summary>
+        public string CoopTopFriend { get { RollCoop(); return State.coopTopName ?? ""; } }
+        public long CoopTopPassengers { get { RollCoop(); return State.coopTopPassengers; } }
+
+        /// <summary>Joint tiers reached this week (kept once reached), and claimed.</summary>
+        public int CoopPairReached { get { RollCoop(); return Math.Max(State.coopPairEarned, PairReachedNow(CoopReached)); } }
+        public int CoopPairClaimed { get { RollCoop(); return State.coopPairClaimed; } }
+        public int CoopPairWaiting { get { return Math.Max(0, CoopPairReached - CoopPairClaimed); } }
+
+        /// <summary>Who did each half of a joint tier, in words: "Passengers: you and Sam. The run of 25: Sam's airport."</summary>
+        public string CoopHelpers(int tier)
+        {
+            string run = CoopStreakBy, top = CoopTopFriend;
+            string pax = top == "" ? "you" : CoopMine >= CoopTopPassengers ? "you, with " + top : top + ", with you";
+            return "Passengers: " + pax + ". The run of " + CoopStreaks[Math.Max(0, Math.Min(CoopStreaks.Length - 1, tier))] + ": " + (run == "" ? "your airport" : run + "'s airport") + ".";
+        }
+
+        /// <summary>Claims the next joint tier reached; its gems, or 0.</summary>
+        public int ClaimCoopPair()
+        {
+            if (CoopPairWaiting <= 0) return 0;
+            int gems = CoopPairGems[State.coopPairClaimed];
+            State.coopPairClaimed++;
+            State.gems += gems;
+            Changed?.Invoke();
+            return gems;
+        }
 
         void CountCoop(long passengers)
         {
@@ -114,10 +183,19 @@ namespace Crosswind.Core
         /// as it holds it, and the members counted. A reply for another week (Monday came while it was on its way) is
         /// ignored. The friends' part is kept, so the group total moves with your own flights between reports.
         /// </summary>
-        public bool SetCoopGroup(int week, long total, long mine, int members)
+        public bool SetCoopGroup(int week, long total, long mine, int members) { return SetCoopGroup(week, total, mine, members, 0, 0, "", "", 0); }
+
+        /// <summary>The same with the week's second half: your longest run as the server holds it, the longest among your
+        /// friends and whose it is, and the friend who handled the most passengers.</summary>
+        public bool SetCoopGroup(int week, long total, long mine, int members, int myStreak, int friendStreak, string streakBy, string topName, long topPassengers)
         {
             RollCoop();
             if (week != Week) return false;
+            State.coopBestStreak = Math.Max(State.coopBestStreak, Math.Max(0, myStreak));
+            State.coopFriendStreak = Math.Max(0, friendStreak);
+            State.coopStreakBy = friendStreak > 0 ? streakBy ?? "" : "";
+            State.coopTopName = topPassengers > 0 ? topName ?? "" : "";
+            State.coopTopPassengers = Math.Max(0, topPassengers);
             mine = Math.Max(0, mine);
             // The server may hold more of yours than this save does (another device, or a save restored from earlier in
             // the week): the higher count is yours. The friends' part is what the total holds beyond the server's.

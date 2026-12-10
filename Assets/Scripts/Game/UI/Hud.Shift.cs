@@ -24,9 +24,44 @@ namespace Crosswind.Game
         Text _shiftGoText;
         readonly Image[] _pips = new Image[12];
         string _shiftKey;
+        // Where the panel can't be (OPS, placing in the terminal), a running shift keeps a chip with its clock in view.
+        RectTransform _shiftMini; Text _shiftMiniText; Image _shiftMiniFill;
+
+        /// <summary>A running shift's clock stops while photo mode is up: the HUD is hidden, so it can't be watched.</summary>
+        public bool HoldsTime { get { return PhotoMode && _sim != null && _sim.ShiftOn; } }
+
+        void BuildShiftMini()
+        {
+            _shiftMini = Ui.ArtImg("ShiftMini", _safe, "panel", Color.white).rectTransform;
+            _shiftMini.Place(new Vector2(0, 1), new Vector2(0, 1), new Vector2(944, -118), new Vector2(280, 64));
+            var bar = Ui.Img("Bar", _shiftMini, new Color(0, 0, 0, 0.45f), true).rectTransform;
+            bar.anchorMin = new Vector2(0, 0); bar.anchorMax = new Vector2(1, 0); bar.offsetMin = new Vector2(16, 8); bar.offsetMax = new Vector2(-16, 14);
+            _shiftMiniFill = Ui.Img("Fill", bar, ShiftTint, true);
+            _shiftMiniFill.rectTransform.anchorMin = Vector2.zero; _shiftMiniFill.rectTransform.anchorMax = Vector2.one; _shiftMiniFill.rectTransform.offsetMin = _shiftMiniFill.rectTransform.offsetMax = Vector2.zero;
+            _shiftMiniText = Ui.Label("T", _shiftMini, "", 28, Color.white);
+            _shiftMiniText.rectTransform.Fill(); _shiftMiniText.rectTransform.offsetMin = new Vector2(12, 14);
+            _shiftMini.gameObject.SetActive(false);
+        }
+
+        void UpdateShiftMini(ShiftState s, bool panelShown)
+        {
+            bool show = s != null && s.stage == Sim.ShiftRunning && !panelShown && !PhotoMode && TutStep == Tut.Done;
+            if (_shiftMini.gameObject.activeSelf != show) _shiftMini.gameObject.SetActive(show);
+            if (!show) return;
+            _shiftMini.SetAsLastSibling();
+            // Under the clock, except in OPS, whose header runs across the top: there it sits at the foot of the screen.
+            if (_tab == OpsTab) _shiftMini.Place(new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(60, 20), new Vector2(280, 64));
+            else _shiftMini.Place(new Vector2(0, 1), new Vector2(0, 1), new Vector2(944, -118), new Vector2(280, 64));
+            float left = _sim.ShiftLeft;
+            string tint = left < 20 ? "#FF6A5A" : ShiftHex;
+            _shiftMiniText.text = "<color=" + tint + ">SHIFT " + Clock(left) + "</color>  " + s.done + "/" + s.target + " AWAY";
+            _shiftMiniFill.rectTransform.anchorMax = new Vector2(Mathf.Clamp01(left / Mathf.Max(1, (float)s.seconds)), 1);
+            _shiftMiniFill.color = left < 20 ? Ui.Red : ShiftTint;
+        }
 
         void BuildShift()
         {
+            BuildShiftMini();
             _shift = Ui.ArtImg("Shift", _safe, "panel", Color.white).rectTransform;
             _shift.Place(new Vector2(0, 1), new Vector2(0, 1), new Vector2(152, -292), new Vector2(660, ShiftH));
             _shift.GetComponent<Image>().raycastTarget = true;
@@ -109,6 +144,7 @@ namespace Crosswind.Game
             var s = _sim.Shift;
             bool show = s != null && TutStep == Tut.Done && !PhotoMode && _placing == null && _tab != OpsTab && (s.stage != Sim.ShiftOffered || !CameraRig.Inside);
             if (_shift.gameObject.activeSelf != show) _shift.gameObject.SetActive(show);
+            UpdateShiftMini(s, show);
             if (!show) return;
             // Under the guide card, whatever its height (it folds).
             float y = _goal.gameObject.activeSelf ? _goal.anchoredPosition.y - _goal.sizeDelta.y - 8 : -152;

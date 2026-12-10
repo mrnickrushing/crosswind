@@ -75,6 +75,23 @@ namespace Crosswind.Tests
         }
 
         [Test]
+        public void TheSameTimeAwayIsNeverSettledTwice()
+        {
+            // Resume, the save fails, the app goes away and comes back: the same savedAt is handed in again.
+            double clock = 1_800_000_000;
+            var s = Managed(() => clock);
+            double savedAt = clock; clock += 3600;
+            double once = s.SettleAway(savedAt, clock);
+            Assert.AreEqual(once, s.SettleAway(savedAt, clock), "the same span again adds nothing");
+            clock += 600;
+            double more = s.SettleAway(savedAt, clock);
+            Assert.AreEqual(once + s.OfflineEarnings(600), more, 1e-6, "only the ten minutes not yet counted");
+            Assert.AreEqual(4200, s.AwayFor, 1e-6);
+            s.CollectAway();
+            Assert.AreEqual(0, s.SettleAway(savedAt, clock), "collected, and that span is not paid again");
+        }
+
+        [Test]
         public void ABoostRunningNowDoesNotChangeWhatTheTimeAwayEarned()
         {
             double clock = 1_800_000_000;

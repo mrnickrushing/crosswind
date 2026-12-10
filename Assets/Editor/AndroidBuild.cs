@@ -45,7 +45,13 @@ namespace Crosswind.EditorTools
                 var scenes = EditorBuildSettings.scenes.Where(s => s.enabled).Select(s => s.path).ToArray();
                 if (scenes.Length == 0) scenes = new[] { "Assets/Scenes/SampleScene.unity" };
                 System.IO.Directory.CreateDirectory("android");
-                var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions { scenes = scenes, locationPathName = Bundle, target = BuildTarget.Android, targetGroup = BuildTargetGroup.Android, options = BuildOptions.None });
+                // A test bundle (internal and closed testing, the default) shows Google's test adverts and marks its
+                // statistics test: a Play test install can't be told from a store one on the device. Only
+                // ANDROID_DISTRIBUTION=production builds the bundle that serves live adverts.
+                bool production = Env("ANDROID_DISTRIBUTION") == "production";
+                var report = BuildPipeline.BuildPlayer(new BuildPlayerOptions { scenes = scenes, locationPathName = Bundle, target = BuildTarget.Android, targetGroup = BuildTargetGroup.Android, options = BuildOptions.None,
+                    extraScriptingDefines = production ? new string[0] : new[] { "CW_TEST_DISTRIBUTION" } });
+                Debug.Log("[Crosswind] Android distribution: " + (production ? "production (live adverts)" : "test (test adverts, test statistics)"));
                 Debug.Log("[Crosswind] Android build " + report.summary.result + " in " + report.summary.totalTime + ", " + report.summary.totalErrors + " errors, " + (report.summary.totalSize / 1048576) + " MB, version "
                     + PlayerSettings.bundleVersion + " (" + version + ")");
                 code = report.summary.result == BuildResult.Succeeded ? 0 : 1;

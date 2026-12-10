@@ -114,6 +114,7 @@ namespace Crosswind.Game
                 m.SetVertices(kv.Value.V); m.SetUVs(0, kv.Value.Uv); m.SetColors(kv.Value.C); m.SetTriangles(kv.Value.T, 0);
                 m.RecalculateNormals(); m.RecalculateTangents(); m.RecalculateBounds();
                 go.AddComponent<MeshFilter>().sharedMesh = m;
+                go.AddComponent<OwnedMesh>().Mesh = m;     // freed when the airport is rebuilt
                 var mr = go.AddComponent<MeshRenderer>();
                 mr.sharedMaterial = Materials.Surface(kv.Value.Surface, kv.Value.Tint);
                 mr.shadowCastingMode = UnityEngine.Rendering.ShadowCastingMode.Off;

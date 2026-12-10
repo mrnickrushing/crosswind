@@ -122,6 +122,53 @@ namespace Crosswind.Tests
         }
 
         [Test]
+        public void AutoPlanNeverTakesAContractOffTheSchedule()
+        {
+            var s = Airport();
+            for (int i = 0; i < 4; i++) s.Upgrade("tower");
+            while (s.State.bookings.Count < s.BookingCap && s.State.market.Any(b => s.SignContractBlocked(b.id) == null)) SignOne(s);
+            Assert.GreaterOrEqual(s.State.bookings.Count, 4);
+            // The player's own arrangement, crowded into one day-part, smallest first (the opposite of AUTO PLAN's order).
+            var part = s.State.bookings[0].part;
+            foreach (var b in s.State.bookings) { b.part = part; b.stand = -1; b.hour = -1; }
+            int mine = 0;
+            foreach (var b in s.State.bookings.OrderBy(x => Sim.BlockHours((AircraftClass)x.plane)))
+            {
+                bool done = false;
+                for (int hour = Sim.PartStart(part); hour <= Sim.LastHour(b) && !done; hour++)
+                    for (int stand = 0; stand < s.StandCount && !done; stand++)
+                        if (s.PlanBlocked(b.id, stand, hour) == null) done = s.Plan(b.id, stand, hour);
+                if (done) mine++;
+            }
+            var had = s.State.bookings.Where(b => b.stand >= 0).Select(b => b.id).ToList();
+            int placed = s.AutoPlanContracts();
+            Assert.GreaterOrEqual(placed, mine, "never fewer than the player had");
+            foreach (var id in had) Assert.GreaterOrEqual(s.Booking(id).stand, 0, "contract " + id + " kept a place");
+            var spots = s.State.bookings.Where(b => b.stand >= 0).Select(b => b.stand * 100 + b.hour).ToList();
+            Assert.AreEqual(spots.Count, spots.Distinct().Count(), "and no two share a stand and an hour");
+        }
+
+        [Test]
+        public void AContractHourThatPassesWithNoFlightIsRecorded()
+        {
+            var s = Airport();
+            var b = s.Booking(SignOne(s));
+            Assert.GreaterOrEqual(b.stand, 0, "signed and planned");
+            b.plannedAt = 0;
+            // The day moves past its hour without the flight being sent (as when the tower has no room).
+            double dayStart = s.State.time - s.State.time % Sim.DayLength;
+            double after = dayStart + Sim.SecondsInto(b.hour) + Sim.DayLength / 24 + 1;
+            if (after <= s.State.time) after += Sim.DayLength;
+            s.State.time = after - 0.05;
+            s.Tick(0.1f);
+            Assert.AreEqual(1, b.missed, "the miss is on the contract");
+            Assert.AreSame(b, s.Booking(b.id), "and the contract is still in the book");
+            Assert.GreaterOrEqual(b.hour, 0, "with its hour");
+            s.Tick(0.1f);
+            Assert.AreEqual(1, b.missed, "counted once a day");
+        }
+
+        [Test]
         public void AContractFliesOnceADayAtItsHourAndIsMarked()
         {
             var s = Airport();
@@ -226,8 +273,11 @@ namespace Crosswind.Tests
             var s = Airport();
             s.Sign("sunhop_bay");
             Assert.IsNull(s.PauseBlocked("sunhop"));
+            double demand = s.PassengerDemand;
             Assert.IsTrue(s.SetActive("sunhop", false));
             Assert.IsFalse(s.Active("sunhop"));
+            Assert.Less(s.PassengerDemand, demand, "its passengers leave the terminal's demand too");
+            Assert.Greater(s.PassengerDemand, 0);
             Run(s, 300);
             Assert.IsFalse(s.State.flights.Any(f => Content.Routes[f.route].Airline == "sunhop"));
             Assert.IsFalse(s.State.market.Any(b => b.airline == "sunhop") && s.SignContractBlocked(s.State.market.First(b => b.airline == "sunhop").id) == null);

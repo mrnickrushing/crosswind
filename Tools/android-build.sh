@@ -24,6 +24,9 @@ EDITOR_VERSION="$(sed -n 's/^m_EditorVersion: //p' "$HERE/ProjectSettings/Projec
 UNITY_BIN="${UNITY:-$HOME/Unity/Hub/Editor/$EDITOR_VERSION/Editor/Unity}"
 read_key() { sed -n "s/^$1=//p" "$KEY_FILE" | head -1; }
 export ANDROID_KEYSTORE="$(read_key keystore)" ANDROID_KEY_ALIAS="$(read_key alias)" ANDROID_KEYSTORE_PASSWORD="$(read_key password)"
+# Test bundles (the default) show test adverts and mark statistics test; ANDROID_DISTRIBUTION=production for the store.
+export ANDROID_DISTRIBUTION="${ANDROID_DISTRIBUTION:-test}"
+echo "distribution: $ANDROID_DISTRIBUTION"
 export ANDROID_VERSION_CODE="${ANDROID_VERSION_CODE:-$(git -C "$HERE" rev-list --count HEAD)}"
 mkdir -p "$HERE/android"
 LOG="$HERE/android/build.log"

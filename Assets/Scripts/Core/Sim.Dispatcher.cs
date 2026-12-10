@@ -74,8 +74,7 @@ namespace Crosswind.Core
         public float TimeLeft(FlightState f)
         {
             var r = Content.Routes[f.route];
-            var contract = State.contracts.Find(c => c.route == f.route);
-            float allowed = OnTimeTarget(r) * TermsPatience(contract != null ? contract.terms : 0);
+            float allowed = OnTimeTarget(r) * TermsPatience(FlightTerms(f));
             if (f.phase < Phase.Deplane) return allowed;
             return allowed - (float)(State.time - f.parkedAt - f.held);
         }

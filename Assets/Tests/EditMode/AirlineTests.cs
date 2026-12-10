@@ -60,6 +60,26 @@ namespace Crosswind.Tests
         }
 
         [Test]
+        public void NewTermsNeverMoveAFlightAlreadyOnItsWay()
+        {
+            var s = Fresh();
+            s.State.money = 1e6;
+            FlightState f = null;
+            for (int i = 0; i < 4000 && f == null; i++) { s.Tick(0.25f); f = s.State.flights.FirstOrDefault(x => x.route == "puffin_isles" && x.phase == Phase.Service); }
+            Assert.IsNotNull(f, "a flight on the ground");
+            float left = s.TimeLeft(f);
+            Assert.IsTrue(s.SetTerms("puffin_isles", 2));
+            Assert.AreEqual(left, s.TimeLeft(f), 1e-4, "its deadline stays as it was sent in");
+            Assert.AreEqual(0, s.FlightTerms(f), "and so does its fare");
+            Assert.IsTrue(s.SetTerms("puffin_isles", 0));
+            Assert.IsTrue(s.SetTerms("puffin_isles", 1));
+            FlightState next = null;
+            for (int i = 0; i < 8000 && next == null; i++) { s.Tick(0.25f); next = s.State.flights.FirstOrDefault(x => x.route == "puffin_isles" && x.id > f.id); }
+            Assert.IsNotNull(next);
+            Assert.AreEqual(1, s.FlightTerms(next), "the next flight flies the new terms");
+        }
+
+        [Test]
         public void YourOwnAircraftFlyYourRouteAndPayMore()
         {
             var s = Fresh();

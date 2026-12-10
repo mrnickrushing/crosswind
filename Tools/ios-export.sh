@@ -58,5 +58,10 @@ python3 -c "import json,sys; json.dump(dict(commit=sys.argv[1], version=sys.argv
 cat "$STAMP"; echo
 gh release view ios-latest >/dev/null 2>&1 || gh release create ios-latest --prerelease --title "iOS Xcode export" --notes "Exported Xcode project for Codemagic (Tools/ios-export.sh), with its stamp ios-export.json."
 gh release upload ios-latest "$ZIP" "$STAMP" --clobber
+# The same pair under the commit's own tag: an EAS build fetches the export of the commit it was started from, never
+# whatever ios-latest holds by the time it runs.
+PINNED="ios-${COMMIT:0:12}"
+gh release view "$PINNED" >/dev/null 2>&1 || gh release create "$PINNED" --prerelease --title "iOS Xcode export ${COMMIT:0:12}" --notes "Exported Xcode project of $COMMIT (Tools/ios-export.sh)." >/dev/null
+gh release upload "$PINNED" "$ZIP" "$STAMP" --clobber
 gh release edit ios-latest --notes "Exported Xcode project for Codemagic (Tools/ios-export.sh). Commit $COMMIT, version $VERSION, run $RUN, ios-xcode.zip SHA-256 $SHA." >/dev/null
 echo "uploaded $COMMIT; start crosswind-testflight in Codemagic (train app, branch codemagic/crosswind) with EXPECT_COMMIT=$COMMIT"

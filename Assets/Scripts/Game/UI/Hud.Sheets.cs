@@ -669,7 +669,11 @@ namespace Crosswind.Game
             rays.gameObject.AddComponent<Spin>().Speed = 14;
             var coin = Ui.ArtImg("Coin", box, "coin", Color.white, 0).rectTransform;
             coin.Place(new Vector2(0.5f, 0.5f), new Vector2(1, 0.5f), new Vector2(-150, 16), new Vector2(120, 120));
-            var m = Ui.Label("M", box, "+" + Format.Money(earned), 120, Ui.Gold, TextAnchor.MiddleLeft);
+            // What COLLECT puts in the bank account: with a loan out, the bank's share is shown, not paid out as if it were the airport's.
+            double bank = _sim.BankShare(earned);
+            var m = Ui.Label("M", box, "+" + Format.Money(earned - bank), 120, Ui.Gold, TextAnchor.MiddleLeft);
+            if (bank >= 1) Ui.Label("Bank", box, "after " + Format.Money(bank) + " to the bank toward your loan", 28, Ui.Dim)
+                .rectTransform.Place(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, -100), new Vector2(800, 40));
             m.rectTransform.Place(new Vector2(0.5f, 0.5f), new Vector2(0, 0.5f), new Vector2(-130, 16), new Vector2(560, 150));
             Outline(m);
             var ok = Ui.Button("Collect", box, "COLLECT", Ui.Green, () =>

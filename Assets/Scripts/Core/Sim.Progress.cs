@@ -184,7 +184,7 @@ namespace Crosswind.Core
             "runwayWear", "runwayClosedUntil", "dayIndex", "dayFlights", "dayOnTime", "dayDry", "dayIncome", "dayWait",
             "dayLateCrew", "dayLateQueue", "dayBuilt", "reachSet", "reachGraceUntil", "pinnedAmbition", "classesHere", "report",
             "gradeStreak", "fleetHours", "fuelWarned", "deals", "partner", "market", "marketAt", "bookings", "record",
-            "rep", "paused", "ledger", "today", "dayOpenMoney", "awayOwed", "awayFor", "photo", "photoNote", "firstJet", "charterDebrief", "charterChoice", "shift", "openingShift", "specialism", "specialismAt", "specialismChanges",
+            "rep", "paused", "ledger", "today", "dayOpenMoney", "awayOwed", "awayFor", "awaySettledTo", "photo", "photoNote", "firstJet", "charterDebrief", "charterChoice", "shift", "openingShift", "specialism", "specialismAt", "specialismChanges",
         };
 
         /// <summary>The save's fields that are the player's, kept through a sale (see <see cref="AirportFields"/>).</summary>

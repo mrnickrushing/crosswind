@@ -79,6 +79,16 @@ namespace Crosswind.Game
             ((RectTransform)share.transform).Place(new Vector2(0, 0), new Vector2(0, 0), new Vector2(16, 14), new Vector2(240, 80));
             var close = Ui.Button("Close", _photoDone, "OK", Ui.Off, () => _photoDone.gameObject.SetActive(false), 30);
             ((RectTransform)close.transform).Place(new Vector2(1, 0), new Vector2(1, 0), new Vector2(-16, 14), new Vector2(170, 80));
+#if UNITY_ANDROID && !UNITY_EDITOR
+            // Android's share sheet has no "save to gallery" of its own: SAVE is a button of its own, between the two.
+            if (AndroidShare(s => s.CallStatic<bool>("canSave")))
+            {
+                ((RectTransform)share.transform).sizeDelta = new Vector2(150, 80);
+                ((RectTransform)close.transform).sizeDelta = new Vector2(120, 80);
+                var save = Ui.Button("Save", _photoDone, "SAVE", Ui.Blue, SavePhoto, 30);
+                ((RectTransform)save.transform).Place(new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(15, 14), new Vector2(140, 80));
+            }
+#endif
             _photoDone.gameObject.SetActive(false);
             _photo.gameObject.SetActive(false);
         }
@@ -164,12 +174,8 @@ namespace Crosswind.Game
 #if UNITY_IOS && !UNITY_EDITOR
             CWShareImage(file, "My airport in Crosswind");
 #elif UNITY_ANDROID && !UNITY_EDITOR
-            // Android's share sheet; on Android 10 and later the picture is first put in Pictures/Crosswind, where
-            // other apps can read it (older phones share the words only).
-            using (var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
-            using (var activity = player.GetStatic<AndroidJavaObject>("currentActivity"))
-            using (var share = new AndroidJavaClass("com.rushingtech.crosswind.CrosswindShare"))
-                if (share.CallStatic<bool>("share", activity, file, "My airport in Crosswind")) Toast("Saved to Pictures / Crosswind");
+            // Android's share sheet, given a read-only link to a copy of the picture (nothing goes in the gallery).
+            if (!AndroidShare(s => s.CallStatic<bool>("share", Activity(), file, "My airport in Crosswind"))) Toast("Couldn't share the photo. Try again.");
 #else
             Toast("Saved: " + file);
 #endif
@@ -177,6 +183,28 @@ namespace Crosswind.Game
 
 #if UNITY_IOS && !UNITY_EDITOR
         [System.Runtime.InteropServices.DllImport("__Internal")] static extern void CWShareImage(string path, string text);
+#endif
+#if UNITY_ANDROID && !UNITY_EDITOR
+        void SavePhoto()
+        {
+            string file = LastPhoto;
+            if (string.IsNullOrEmpty(file) || !File.Exists(file)) { Toast("The photo is gone: take another"); return; }
+            Toast(AndroidShare(s => s.CallStatic<bool>("save", Activity(), file)) ? "Saved to Pictures / Crosswind" : "Couldn't save the photo to your gallery");
+        }
+
+        static AndroidJavaObject _activity;
+        static AndroidJavaObject Activity()
+        {
+            if (_activity == null) using (var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer")) _activity = player.GetStatic<AndroidJavaObject>("currentActivity");
+            return _activity;
+        }
+
+        /// <summary>Calls the share plugin (Plugins/Android/CrosswindShare.java); false if the call itself failed.</summary>
+        static bool AndroidShare(System.Func<AndroidJavaClass, bool> call)
+        {
+            try { using (var share = new AndroidJavaClass("com.rushingtech.crosswind.CrosswindShare")) return call(share); }
+            catch (System.Exception e) { Debug.LogWarning("[Crosswind] share: " + e.Message); return false; }
+        }
 #endif
     }
 }

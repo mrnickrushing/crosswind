@@ -83,8 +83,15 @@ namespace Crosswind.Game
             var sim = GameRoot.Sim;
             if (p.Once && sim.Owns(p.Id)) { done(false, "You already own this"); return; }
             string attempt = sim.BeginPurchase(p.Id);
+            // The attempt must be on disk before anyone can be charged: if the app then dies mid-purchase, the receipt
+            // that turns up later is matched to it. A save that fails ends the attempt before the App Store opens.
+            if (!GameRoot.Instance.Save(true))
+            {
+                sim.EndAttempt(attempt);
+                done(false, "Couldn't save your airport, so nothing was bought. Free some space on this device and try again.");
+                return;
+            }
             _buying = attempt; _buyingAt = Time.realtimeSinceStartup;
-            GameRoot.Instance.Save();
             Current.Purchase(p.Id, (outcome, txOrMessage) =>
             {
                 if (_buying == attempt) _buying = null;

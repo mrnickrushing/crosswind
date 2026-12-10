@@ -308,7 +308,7 @@ namespace Crosswind.Core
                 // Never more waiting than the tower can watch: a full pattern sends the next one round again.
                 if (State.flights.Count >= TowerSlots) { c.nextArrival = State.time + Math.Min(gap, 5); continue; }
                 c.nextArrival = State.time + gap * (0.85 + Rand() * 0.3);
-                var f = new FlightState { id = State.nextFlightId++, route = r.Id, phase = Phase.Approach, arrivedAt = State.time, slot = c.slot };
+                var f = new FlightState { id = State.nextFlightId++, route = r.Id, phase = Phase.Approach, arrivedAt = State.time, slot = c.slot, termsAt = c.terms + 1 };
                 f.number = 100 + (Hash(r.Id) % 80 * 10 + f.id % 10) % 900;
                 State.flights.Add(f);
                 FlightChanged?.Invoke(f);

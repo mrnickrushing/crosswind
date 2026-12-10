@@ -202,7 +202,13 @@ namespace Crosswind.Core
                 if (best > 0) for (int h = 0; h < 24; h++) load[h] = (float)(load[h] - rate * swell[h] + (InSlot(best, h) ? rate * SlotRate : 0));
             }
             int moved = 0;
-            for (int i = 0; i < before.Count; i++) if (before[i] != State.contracts[i].slot) moved++;
+            for (int i = 0; i < before.Count; i++)
+                if (before[i] != State.contracts[i].slot)
+                {
+                    moved++;
+                    // As SetSlot: the new schedule starts now, not when the old slot would next have sent a flight.
+                    State.contracts[i].nextArrival = Math.Min(State.contracts[i].nextArrival, State.time + 3);
+                }
             // What held it back, for the planner to say.
             if (crowded > 0 && limit != null)
                 PlanNote = crowded + (crowded == 1 ? " route would pay more in a slot, but its hours are full: " : " routes would pay more in a slot, but those hours are full: ") + limit + (limit.EndsWith("s") ? " are" : " is") + " the limit";

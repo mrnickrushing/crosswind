@@ -278,8 +278,18 @@ namespace Crosswind.Game
             }
         }
 
-/// <summary>A debug or TestFlight build: its statistics are marked test, and it shows test adverts only.</summary>
-        public static bool TestBuild { get { return Debug.isDebugBuild || IsTestFlight(); } }
+/// <summary>A debug, TestFlight or Android test-track build: its statistics are marked test, and it shows test adverts only.</summary>
+        public static bool TestBuild
+        {
+            get
+            {
+#if CW_TEST_DISTRIBUTION
+                return true;        // an Android bundle built for Play's test tracks (Editor/AndroidBuild.cs)
+#else
+                return Debug.isDebugBuild || IsTestFlight();
+#endif
+            }
+        }
 
 #if UNITY_IOS && !UNITY_EDITOR
         [DllImport("__Internal")] static extern bool CWIsTestFlight();

@@ -387,3 +387,10 @@ Tools/unity-test.sh                          # EditMode tests in the Editor, or 
   each map has a landmark beyond the north end of the runway and its own tower roof; photo mode's APPROACH angle
   looks up the centre line at it. The first jet to park raises a card (`Sim.Moment`, `State.firstJet`), and the sale
   card has LAST PHOTO; either picture's note (`State.photoNote`) goes into the hall of fame with the photo.
+- **Android / Google Play** (`docs/ANDROID.md`): `Tools/android-build.sh` builds `android/crosswind.aab` in batch
+  mode from the `../crosswind-android` checkout (`Editor/AndroidBuild.cs`). Android branches: `Ads`, `Reminders`,
+  `Store` (`GoogleKey`), `Hud.Back`, `Hud.Photo` share (`Plugins/Android/CrosswindShare.java`), `Device.Android` for
+  wording. No cloud save, Game Center or friends on Android yet.
+- **TestFlight builds go through Expo** (`.eas/build/ios-unity.yml`, `eas.json`, `app.json`; `docs/STORE.md`):
+  `Tools/ios-export.sh`, then `eas build -p ios --profile production --non-interactive --no-wait`. `app.json`'s
+  version must equal the game's. Ask before starting a build. Codemagic is the fallback.

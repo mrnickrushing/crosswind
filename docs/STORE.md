@@ -40,6 +40,14 @@ JSON, run `gc_badges.py`, run the setup job again.
 
 ## Setting App Store Connect up
 
+**TestFlight builds go through Expo** (since 2026-12-10; Codemagic's queue was holding builds for an hour or more):
+`Tools/ios-export.sh` from clean main, then `eas build -p ios --profile production --non-interactive --no-wait`
+(project @rushingtechnologies/crosswind, `npm install` once). `.eas/build/ios-unity.yml` fetches the stamped export,
+runs `Tools/check-export.py`, signs with the project's iOS credentials and uploads to TestFlight with altool
+(account-wide EAS secrets `ASC_API_KEY_P8`, `ASC_API_ISSUER_ID`). `app.json`'s version must equal the game's; the build
+number is EAS's own counter (`eas build:version:set -p ios` after a build made any other way: it must stay above the
+latest on App Store Connect). The Codemagic jobs below stay as the fallback and for the setup scripts.
+
 The App Store Connect API key lives only in the Codemagic app **train** (variable group `ios_credentials`), so the
 jobs run there from the train repo's branch `codemagic/crosswind`, reading this (public) repo:
 

@@ -356,8 +356,14 @@ Tools/unity-test.sh                          # EditMode tests in the Editor, or 
   builds (test adverts, test statistics, define `CW_TEST_DISTRIBUTION`) unless `ANDROID_DISTRIBUTION=production`.
   Version codes must keep rising: pass `ANDROID_VERSION_CODE` above the last uploaded (169 after this audit).
   Android SHARE sends a read-only content link (`CrosswindShare$Provider`), SAVE writes to Pictures/Crosswind; the
-  app opts out of auto-backup. Not done yet: a drawn second runway for tower level 8 (`RunwayLanes` = 2 lets two
-  aircraft use the one runway drawn).
+  app opts out of auto-backup.
+- **Parallel runway** (tower level 8, `RunwayLanes` = 2): arrivals land on a second runway `Layout.ParallelGap` west of
+  the first (`Layout.ArrivalX`), departures leave from the first; one of each at a time (`Sim.RunwayFree`). The view
+  draws both (`AirportView` `Strip`), a lit link between them at the exit, and moves the west fence and scenery edge
+  to `Layout.WestX`.
+- **Co-op week rollover**: `/v1/coop/report` also returns `last` (the week before, final: totals, head count, runs).
+  `RollCoop` keeps what the old week was credited with (`coopPrev*`); `Sim.SettleCoopWeek` adds any tier a friend's
+  late report reached to `coopCarryGems`, once.
 
 ## Running the airport (after 1.0)
 

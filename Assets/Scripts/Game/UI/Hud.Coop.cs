@@ -22,7 +22,11 @@ namespace Crosswind.Game
             if (Time.unscaledTime - _coopSent < every) return;
             _coopSent = Time.unscaledTime;
             var s = _sim;
-            FriendsClient.Run(FriendsClient.ReportCoop(s.Week, s.CoopMine, s.CoopMyBest, g => { if (s.SetCoopGroup(g.Week, g.Total, g.Mine, g.Members, g.Streak, g.FriendStreak, g.StreakBy, g.TopName, g.TopPassengers)) _dirty = true; }));
+            FriendsClient.Run(FriendsClient.ReportCoop(s.Week, s.CoopMine, s.CoopMyBest, g =>
+            {
+                if (s.SetCoopGroup(g.Week, g.Total, g.Mine, g.Members, g.Streak, g.FriendStreak, g.StreakBy, g.TopName, g.TopPassengers)) _dirty = true;
+                if (g.LastWeek >= 0 && s.SettleCoopWeek(g.LastWeek, g.LastTotal, g.LastMine, g.LastMembers, g.LastStreak, g.LastFriendStreak) > 0) { _dirty = true; GameRoot.Instance.Save(); }
+            }));
         }
 
         void CoopSection()

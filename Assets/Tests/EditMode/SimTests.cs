@@ -149,6 +149,28 @@ namespace Crosswind.Tests
         }
 
         [Test]
+        public void WithTheParallelRunwayArrivalsAndDeparturesEachHaveTheirOwn()
+        {
+            var s = Fresh();
+            s.State.money = 1e12; s.State.ratingXp = Content.StarXp[7];
+            for (int i = 0; i < 8; i++) s.Upgrade("tower");
+            for (int i = 0; i < 5; i++) { s.Upgrade("stands"); s.Upgrade("runway"); }
+            foreach (var d in Content.Departments) { s.Upgrade(d); s.Upgrade(d); s.Hire(d); }
+            foreach (var r in s.Offers.Where(r => r.Airline != "own").ToList()) s.Sign(r.Id);
+            Assert.AreEqual(2, s.RunwayLanes, "tower level 8");
+            bool both = false;
+            for (int i = 0; i < 6000; i++)
+            {
+                s.Tick(0.25f);
+                int landing = s.State.flights.Count(f => f.phase == Phase.Landing), takeoff = s.State.flights.Count(f => f.phase == Phase.Takeoff);
+                Assert.LessOrEqual(landing, 1, "one landing at a time, on the arrivals runway");
+                Assert.LessOrEqual(takeoff, 1, "one departure at a time, on the first runway");
+                both |= landing == 1 && takeoff == 1;
+            }
+            Assert.IsTrue(both, "and the two runways are used at once");
+        }
+
+        [Test]
         public void UpgradesCostMoreEachLevelAndNeedTheMoneyAndTheStars()
         {
             var s = Fresh();

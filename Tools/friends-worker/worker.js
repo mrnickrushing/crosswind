@@ -247,7 +247,13 @@ async function coopReport(req, env, body, me) {
   const passengers = clamp(body.passengers, MAX_PASSENGERS), streak = clamp(body.streak, MAX_STREAK);
   const mutual = "FROM friends f JOIN friends b ON b.player = f.friend AND b.friend = f.player " +
     "JOIN coop c ON c.player = f.friend AND c.week = ?2 JOIN players p ON p.id = f.friend WHERE f.player = ?1 ";
-  const [, , sums, best, top] = await env.DB.batch([
+  // Last week as it finally stands: a friend whose report came in after this player's last look still counts toward
+  // the tiers that week reached (the game pays any it hadn't credited, Sim.SettleCoopWeek).
+  const groupOf = w => env.DB.prepare(
+      "SELECT (SELECT passengers FROM coop WHERE player = ?1 AND week = ?2) AS mine, (SELECT streak FROM coop WHERE player = ?1 AND week = ?2) AS streak, COALESCE(SUM(c.passengers), 0) AS friends, " +
+      "COUNT(c.player) AS active, COALESCE(MAX(c.streak), 0) AS friendStreak FROM friends f JOIN friends b ON b.player = f.friend AND b.friend = f.player " +
+      "JOIN coop c ON c.player = f.friend AND c.week = ?2 AND c.passengers > 0 WHERE f.player = ?1").bind(me.id, w);
+  const [, , sums, best, top, last] = await env.DB.batch([
     env.DB.prepare("INSERT INTO coop (player, week, passengers, streak, updated) VALUES (?, ?, ?, ?, ?) " +
       "ON CONFLICT(player, week) DO UPDATE SET passengers = MAX(passengers, excluded.passengers), streak = MAX(streak, excluded.streak), updated = excluded.updated")
       .bind(me.id, week, passengers, streak, now()),
@@ -258,11 +264,15 @@ async function coopReport(req, env, body, me) {
       "JOIN coop c ON c.player = f.friend AND c.week = ?2 AND c.passengers > 0 WHERE f.player = ?1").bind(me.id, week),
     env.DB.prepare("SELECT p.name AS name, c.streak AS n " + mutual + "AND c.streak > 0 ORDER BY c.streak DESC, p.name LIMIT 1").bind(me.id, week),
     env.DB.prepare("SELECT p.name AS name, c.passengers AS n " + mutual + "AND c.passengers > 0 ORDER BY c.passengers DESC, p.name LIMIT 1").bind(me.id, week),
+    groupOf(week - 1),
   ]);
   const row = sums.results[0] || {}, b = best.results[0] || {}, t = top.results[0] || {};
   const mine = row.mine || 0, members = Math.min(COOP_MAX_MEMBERS, 1 + (row.active || 0));
+  const l = last.results[0] || {}, lastMine = l.mine || 0;
   return json({ ok: true, week, mine, total: mine + (row.friends || 0), members, tiers: coopTiers(members),
-    streak: row.streak || 0, friendStreak: b.n || 0, streakBy: b.name || "", topName: t.name || "", topPassengers: t.n || 0 });
+    streak: row.streak || 0, friendStreak: b.n || 0, streakBy: b.name || "", topName: t.name || "", topPassengers: t.n || 0,
+    last: { week: week - 1, mine: lastMine, total: lastMine + (l.friends || 0), members: Math.min(COOP_MAX_MEMBERS, 1 + (l.active || 0)),
+      streak: l.streak || 0, friendStreak: l.friendStreak || 0 } });
 }
 
 function coopTiers(members) {

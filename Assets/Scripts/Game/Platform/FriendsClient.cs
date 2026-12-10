@@ -151,7 +151,11 @@ namespace Crosswind.Game
         }
 
         /// <summary>What the server said of the co-op week (<see cref="ReportCoop"/>).</summary>
-        public sealed class CoopGroup { public int Week; public long Total, Mine; public int Members; public int Streak, FriendStreak; public string StreakBy, TopName; public long TopPassengers; }
+        public sealed class CoopGroup
+        {
+            public int Week; public long Total, Mine; public int Members; public int Streak, FriendStreak; public string StreakBy, TopName; public long TopPassengers;
+            public int LastWeek = -1; public long LastTotal, LastMine; public int LastMembers, LastStreak, LastFriendStreak;     // last week, final (Sim.SettleCoopWeek)
+        }
 
         /// <summary>
         /// Sends this week's passenger count for the co-op goal and gets back the group's total over this player and
@@ -166,6 +170,11 @@ namespace Crosswind.Game
             if (error != null || reply == null || !reply.ok || done == null) yield break;
             var g = new CoopGroup { Week = reply.week, Total = Math.Max(0, reply.total), Mine = Math.Max(0, reply.mine), Members = Math.Max(1, reply.members),
                 Streak = Math.Max(0, reply.streak), FriendStreak = Math.Max(0, reply.friendStreak), StreakBy = reply.streakBy ?? "", TopName = reply.topName ?? "", TopPassengers = Math.Max(0, reply.topPassengers) };
+            if (reply.last != null && reply.last.week > 0)
+            {
+                g.LastWeek = reply.last.week; g.LastTotal = Math.Max(0, reply.last.total); g.LastMine = Math.Max(0, reply.last.mine);
+                g.LastMembers = Math.Max(1, reply.last.members); g.LastStreak = Math.Max(0, reply.last.streak); g.LastFriendStreak = Math.Max(0, reply.last.friendStreak);
+            }
             try { done(g); } catch (Exception e) { Debug.LogException(e); }
         }
 
@@ -319,7 +328,10 @@ namespace Crosswind.Game
             public FriendDto[] friends;
             public int week; public long total; public long mine; public int members;   // co-op week (the tiers are worked out by Sim.CoopTargets)
             public int streak, friendStreak; public string streakBy, topName; public long topPassengers;   // its second half, and who helped (absent from an older server: zeros)
+            public CoopLast last;           // last week's final figures (absent from an older server)
         }
+
+        [Serializable] sealed class CoopLast { public int week = -1; public long mine, total; public int members, streak, friendStreak; }
 #pragma warning restore 0649
     }
 }

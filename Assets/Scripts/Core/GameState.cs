@@ -243,6 +243,9 @@ namespace Crosswind.Core
         public string coopStreakBy = "", coopTopName = "";           // the friend who holds that run, and the friend who handled the most passengers
         public long coopTopPassengers;                               // that friend's passengers this week
         public int coopPairClaimed, coopPairEarned;                  // joint tiers claimed and reached this week
+        // Last week as credited when it turned over (Sim.SettleCoopWeek): a friend's late report can still add a tier.
+        public int coopPrevWeek = -1, coopPrevEarned, coopPrevPairs, coopPrevBest;
+        public long coopPrevMine;
 
         // Your airline's look and name (Sim.Livery): zero is the Classic look with matched trim and no emblem.
         public int liveryPattern, liveryTrim, emblem;                // indexes into Sim.LiveryPatterns, Sim.Trims, Sim.Emblems

@@ -136,6 +136,7 @@ namespace Crosswind.Game
                 Directory.CreateDirectory(dir);
                 File.WriteAllBytes(file, tex.EncodeToPNG());
                 LastPhoto = file;
+                _sim.State.photo = Path.GetFileName(file);      // this airport's photo, for its hall of fame line
             }
             catch (System.Exception e) { Debug.LogWarning("Photo not saved: " + e.Message); file = null; }
             if (_photoTex != null) Destroy(_photoTex);

@@ -105,9 +105,9 @@ namespace Crosswind.Tests
             Assert.AreEqual(Sim.CoopGems[1], s.ClaimCoop());
             Assert.AreEqual(0, s.ClaimCoop());
 
-            // More friends: the goal outgrows the total. What was claimed stays claimed, and doesn't pay again.
+            // More friends: the goal outgrows the total. Tiers reached stay reached; what was claimed doesn't pay again.
             s.SetCoopGroup(week, 60000, 2500, 40);
-            Assert.AreEqual(0, s.CoopReached);
+            Assert.AreEqual(2, s.CoopReached, "reached this week, whatever the goal does now");
             Assert.AreEqual(0, s.CoopWaiting);
             Assert.AreEqual(0, s.ClaimCoop());
             s.SetCoopGroup(week, 60000, 2500, 3);
@@ -126,6 +126,50 @@ namespace Crosswind.Tests
             Assert.AreEqual(0, s.CoopMine);
             s.State.coopPassengers = 2500;
             Assert.AreEqual(Sim.CoopGems[0], s.ClaimCoop());
+        }
+
+        [Test]
+        public void AFriendJoiningNeverTakesBackATierReached()
+        {
+            double clock = 1_800_000_000;
+            var s = Airport(() => clock);
+            int week = s.Week;
+            s.State.coopWeek = week; s.State.coopPassengers = 3000;
+            Assert.IsTrue(s.SetCoopGroup(week, 3000, 3000, 1));
+            Assert.AreEqual(1, s.CoopWaiting, "3,000 alone reaches tier one (2,500)");
+            Assert.IsTrue(s.SetCoopGroup(week, 3050, 3000, 2));       // a friend adds 50: the goal becomes 4,500
+            CollectionAssert.AreEqual(Sim.CoopTargets(2), s.CoopGoal);
+            Assert.AreEqual(1, s.CoopWaiting, "the claim is still there");
+            Assert.AreEqual(Sim.CoopGems[0], s.ClaimCoop());
+        }
+
+        [Test]
+        public void TheServersCountOfYoursWinsWhenItIsHigher()
+        {
+            double clock = 1_800_000_000;
+            var s = Airport(() => clock);
+            int week = s.Week;
+            s.State.coopWeek = week; s.State.coopPassengers = 1100;     // an older save from earlier in the week
+            Assert.IsTrue(s.SetCoopGroup(week, 4000, 4000, 1));
+            Assert.AreEqual(4000, s.CoopMine, "the 4,000 the server holds for you, not 1,100");
+            Assert.AreEqual(4000, s.CoopGroup);
+            Assert.AreEqual(1, s.CoopReached);
+        }
+
+        [Test]
+        public void TiersLeftUnclaimedAtTheWeeksEndAreKept()
+        {
+            double clock = 1_800_000_000;
+            var s = Airport(() => clock);
+            int week = s.Week, gems = s.State.gems;
+            s.State.coopWeek = week; s.State.coopPassengers = 100_000;     // every tier reached, none claimed
+            Assert.AreEqual(4, s.CoopWaiting);
+            while (s.Week == week) clock += 3600;
+            Assert.AreEqual(0, s.CoopWaiting, "a new week");
+            Assert.AreEqual(Sim.CoopGems.Sum(), s.CoopCarry, "last week's four tiers are still to claim");
+            Assert.AreEqual(Sim.CoopGems.Sum(), s.ClaimCoopCarry());
+            Assert.AreEqual(0, s.ClaimCoopCarry());
+            Assert.AreEqual(gems + Sim.CoopGems.Sum(), s.State.gems);
         }
 
         [Test]

@@ -18,6 +18,7 @@ namespace Crosswind.Core
     {
         public string product;
         public double since;            // real time it was started
+        public string attempt = "";     // this attempt's own id: a second try at the same product is a separate entry
     }
 
     /// <summary>One App Store transaction as the platform store reports it.</summary>
@@ -52,20 +53,27 @@ namespace Crosswind.Core
         public const string AdPass = "crosswind.adpass";
         public bool AdFree { get { return Owns(AdPass); } }
 
-        /// <summary>Grants a purchase (idempotent per transaction). Returns false if this transaction was already granted.
-        /// A restore (<paramref name="restored"/>) brings back what is kept for good (the crew, the doubled income) but not a
-        /// pack's gems: those were paid out with the purchase itself, so erasing the game and restoring can't mint more.</summary>
-        public bool Grant(string product, string transaction, bool restored = false)
+        /// <summary>Grants a purchase (idempotent per transaction). Returns false if it gave nothing (this transaction was
+        /// already granted, or a one-time purchase already owned with its contents paid). A restore (<paramref name="restored"/>)
+        /// brings back what is kept for good (the crew, the doubled income) but not a pack's gems: those come only with a
+        /// paid transaction, so erasing the game and restoring can't mint more. A one-time pack's gems are tracked apart from
+        /// owning it (<c>State.oncePaid</c>): a restore that arrives before its own purchase is settled still lets that
+        /// purchase pay them. <paramref name="attempt"/>: the purchase attempt this settles (null: the oldest for the product).</summary>
+        public bool Grant(string product, string transaction, bool restored = false, string attempt = null)
         {
             var p = Products.Find(x => x.Id == product);
             if (p == null) return false;
             if (!string.IsNullOrEmpty(transaction)) { if (State.transactions.Contains(transaction)) return false; State.transactions.Add(transaction); }
-            if (p.Once) { if (State.owned.Contains(product)) return false; State.owned.Add(product); }
-            if (!restored) State.gems += p.Gems;
-            if (!restored && p.WarpHours > 0) Warp(p.WarpHours * 3600);
-            EndPurchase(product);
-            Changed?.Invoke();
-            return true;
+            bool gave = false;
+            if (p.Once && !State.owned.Contains(product)) { State.owned.Add(product); gave = true; }
+            if (!restored)
+            {
+                if (!p.Once) { State.gems += p.Gems; if (p.WarpHours > 0) Warp(p.WarpHours * 3600); gave = true; }
+                else if (p.Gems > 0 && !State.oncePaid.Contains(product)) { State.gems += p.Gems; State.oncePaid.Add(product); gave = true; }
+            }
+            if (!restored) { if (attempt != null) EndAttempt(attempt); else EndPurchase(product); }
+            if (gave) Changed?.Invoke();
+            return gave;
         }
 
         /// <summary>What a time warp would do if bought now: the money it pays (after the bank's share), and what it finishes.</summary>
@@ -130,14 +138,26 @@ namespace Crosswind.Core
 
         public bool HasPendingPurchases { get { return State.pending.Count > 0; } }
 
-        /// <summary>Notes that a purchase is starting, so it can be paid out later if the app dies before the store answers.</summary>
-        public void BeginPurchase(string product)
+        /// <summary>Notes that a purchase is starting, so it can be paid out later if the app dies before the store answers.
+        /// Returns this attempt's id (null for an unknown product): settle or cancel it with <see cref="EndAttempt"/>.</summary>
+        public string BeginPurchase(string product)
         {
-            if (Product(product) == null) return;
-            State.pending.Add(new PendingPurchase { product = product, since = RealNow() });
+            if (Product(product) == null) return null;
+            string id = "a" + (++_attempts).ToString() + "-" + ((long)(RealNow() * 1000)).ToString();
+            State.pending.Add(new PendingPurchase { product = product, since = RealNow(), attempt = id });
+            return id;
+        }
+        int _attempts;
+
+        /// <summary>This attempt was cancelled or has been paid out: stop watching for it (and only it).</summary>
+        public void EndAttempt(string attempt)
+        {
+            if (string.IsNullOrEmpty(attempt)) return;
+            int i = State.pending.FindIndex(x => x.attempt == attempt);
+            if (i >= 0) State.pending.RemoveAt(i);
         }
 
-        /// <summary>The purchase was cancelled or has been paid out: stop watching for it.</summary>
+        /// <summary>The oldest attempt at this product has been settled: stop watching for it.</summary>
         public void EndPurchase(string product)
         {
             int i = State.pending.FindIndex(x => x.product == product);
@@ -155,14 +175,16 @@ namespace Crosswind.Core
             if (receipts == null) return got;
             var list = new List<StoreReceipt>(receipts);
             list.Sort((a, b) => a.At.CompareTo(b.At));
-            foreach (var pend in State.pending.ToArray())
+            var pend0 = State.pending.ToArray();
+            System.Array.Sort(pend0, (a, b) => a.since.CompareTo(b.since));     // the oldest attempt takes the oldest receipt
+            foreach (var pend in pend0)
             {
                 foreach (var r in list)
                 {
                     if (r.Product != pend.product || string.IsNullOrEmpty(r.Transaction)) continue;
                     if (State.transactions.Contains(r.Transaction) || r.At < pend.since - ClockSlack) continue;
-                    if (Grant(r.Product, r.Transaction)) got.Add(Product(r.Product).Name);
-                    else EndPurchase(r.Product);     // owned already
+                    if (Grant(r.Product, r.Transaction, attempt: pend.attempt)) got.Add(Product(r.Product).Name);
+                    else EndAttempt(pend.attempt);     // owned already, its contents paid
                     break;
                 }
             }

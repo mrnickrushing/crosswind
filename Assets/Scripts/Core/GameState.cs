@@ -107,6 +107,8 @@ namespace Crosswind.Core
         public List<string> owned = new List<string>();            // one-time purchases
         public List<string> transactions = new List<string>();     // store transactions already granted
         public List<PendingPurchase> pending = new List<PendingPurchase>();   // purchases started and not yet paid out
+        public List<string> oncePaid = new List<string>();          // one-time packs whose gems have been paid (apart from owning them)
+        public bool oncePaidSet;                                     // an older save's packs have been counted as paid (once)
         public bool tutorialDone;
         public int tutorialStep;                                     // how far the first-run tutorial has got (Hud.Tutorial)
 
@@ -137,6 +139,8 @@ namespace Crosswind.Core
         public string eventId = "";                                 // the event that week started with (Sim.Events)
         public double eventProgress;                    // the last day claimed, and days in a row
         public double sessionEarned;
+        public string photo = "";                                    // the last photo taken at this airport (a file name in the device's Photos folder)
+        public double awayOwed, awayFor;                             // the welcome-back payout worked out on return, and the time away it covers (Sim.SettleAway)
         public List<LevelEntry> crew = new List<LevelEntry>();       // the team: id and copies held
         public List<string> duty = new List<string>();               // who is on duty, in order
         public int crates = 1, cratesOpened, sinceEpic;               // unopened crates (one to start), and the count toward a sure Epic
@@ -214,6 +218,8 @@ namespace Crosswind.Core
         public long coopFriends;                                     // the friends' part of the group total, as last reported
         public int coopMembers = 1;                                  // players the group goal is set for (you and friends who flew)
         public int coopClaimed;                                      // tiers claimed this week
+        public int coopEarned;                                       // tiers reached this week (never lowered when the goal grows)
+        public int coopCarryGems;                                    // gems of earlier weeks' tiers reached and not claimed
 
         // Your airline's look and name (Sim.Livery): zero is the Classic look with matched trim and no emblem.
         public int liveryPattern, liveryTrim, emblem;                // indexes into Sim.LiveryPatterns, Sim.Trims, Sim.Emblems
@@ -222,7 +228,7 @@ namespace Crosswind.Core
 
         public static GameState New()
         {
-            var s = new GameState { money = Content.StartMoney, time = 60 };      // a new airport opens at eight in the morning
+            var s = new GameState { money = Content.StartMoney, time = 60, oncePaidSet = true };      // a new airport opens at eight in the morning
             foreach (var id in Content.FacilityOrder)
                 if (Content.Facilities[id].StartLevel > 0) s.levels.Add(new LevelEntry { id = id, level = Content.Facilities[id].StartLevel });
             s.contracts.Add(new ContractState { route = "puffin_isles", nextArrival = 62 });
@@ -259,6 +265,15 @@ namespace Crosswind.Core
             if (owned == null) owned = new List<string>();
             if (transactions == null) transactions = new List<string>();
             if (pending == null) pending = new List<PendingPurchase>();
+            pending.RemoveAll(x => x == null);
+            for (int i = 0; i < pending.Count; i++) if (string.IsNullOrEmpty(pending[i].attempt)) pending[i].attempt = "old" + i + "-" + (long)pending[i].since;
+            if (oncePaid == null) oncePaid = new List<string>();
+            if (!oncePaidSet)
+            {
+                // Before oncePaid, a one-time pack's gems were paid with ownership: count every pack owned then as paid.
+                foreach (var id in owned) if (!oncePaid.Contains(id)) oncePaid.Add(id);
+                oncePaidSet = true;
+            }
             pending.RemoveAll(x => x == null || string.IsNullOrEmpty(x.product));
             if (relations == null) relations = new List<LevelEntry>();
             if (fleet == null) fleet = new List<LevelEntry>();
@@ -325,6 +340,7 @@ namespace Crosswind.Core
             if (legacy == null) legacy = new List<LegacyRecord>();
             legacy.RemoveAll(l => l == null || string.IsNullOrEmpty(l.map));
             foreach (var l in legacy) { if (l.photo == null) l.photo = ""; if (l.bestAirline == null) l.bestAirline = ""; }
+            if (photo == null) photo = "";
             Sim.BackfillJournal(this);
             if (coopMembers < 1) coopMembers = 1;
             if (coopPassengers < 0 || coopFriends < 0 || coopClaimed < 0) { coopPassengers = 0; coopFriends = 0; coopClaimed = 0; }

@@ -223,7 +223,8 @@ namespace Crosswind.Core
             return sat[(x1 + 1) * r + z1 + 1] - sat[x0 * r + z1 + 1] - sat[(x1 + 1) * r + z0] + sat[x0 * r + z0];
         }
 
-        /// <summary>How much more of the open floor a want would cover with this item at this spot (the ghost's hint), 0..1.</summary>
+        /// <summary>How much more of the open floor a want would cover with this item at this spot (the ghost's hint):
+        /// -1..1, below zero when moving the item here would cover less than where it stands now.</summary>
         public float CoverageGain(string id, int x, int z, int rot, PlacedAmenity moving = null)
         {
             var d = AmenityById(id);
@@ -233,7 +234,7 @@ namespace Crosswind.Core
             var main = Uncovered(d.Gives, moving);
             int x0, z0, x1, z1; ReachRect(new PlacedAmenity { id = id, x = x, z = z, rot = rot, level = moving != null ? moving.level : 1 }, d.Gives, out x0, out z0, out x1, out z1);
             float after = (_covOpen - Area(main, 0, 0, FloorCols - 1, FloorRows - 1) + Area(main, x0, z0, x1, z1)) / (float)_covOpen;
-            return Math.Max(0, after - Coverage(d.Gives));
+            return after - Coverage(d.Gives);
         }
     }
 }

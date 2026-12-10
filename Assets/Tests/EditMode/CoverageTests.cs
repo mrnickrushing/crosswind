@@ -77,6 +77,19 @@ namespace Crosswind.Tests
         }
 
         [Test]
+        public void MovingSomethingToAWorseSpotShowsTheLoss()
+        {
+            var s = Airport();
+            var best = s.BestSpot("toilets");
+            Assert.IsTrue(s.Place("toilets", best.x, best.z, best.rot));
+            var placed = s.State.terminal.Last();
+            Assert.AreEqual(0, s.CoverageGain("toilets", placed.x, placed.z, placed.rot, placed), 1e-6, "where it stands: no change");
+            float worst = 0;
+            for (int x = 0; x < s.FloorCols; x++) for (int z = 0; z < s.FloorRows; z++) worst = System.Math.Min(worst, s.CoverageGain("toilets", x, z, 0, placed));
+            Assert.Less(worst, -0.005f, "a corner covers less than the best spot, and the preview says so");
+        }
+
+        [Test]
         public void TheGameSuggestsTheSpotThatReachesMost()
         {
             var s = Airport();

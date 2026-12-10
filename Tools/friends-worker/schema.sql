@@ -2,8 +2,8 @@
 -- emails, no raw account ids: `account` and `token` are SHA-256 hashes. The only free text is the display name.
 CREATE TABLE IF NOT EXISTS players (
   id        INTEGER PRIMARY KEY AUTOINCREMENT,
-  account   TEXT NOT NULL UNIQUE,       -- SHA-256 of the opaque account id the game sent
-  token     TEXT NOT NULL UNIQUE,       -- SHA-256 of the bearer token (rotated at every register)
+  account   TEXT NOT NULL UNIQUE,       -- SHA-256 of the Apple user id (the verified identity token's subject)
+  token     TEXT NOT NULL UNIQUE,       -- SHA-256 of the first session's token (sessions holds every device's)
   code      TEXT NOT NULL UNIQUE,       -- 6-character friend code
   name      TEXT NOT NULL,              -- display name, cleaned by the worker
   map       TEXT NOT NULL DEFAULT '',   -- the airport (map id)
@@ -47,3 +47,12 @@ CREATE TABLE IF NOT EXISTS coop (
   updated    INTEGER NOT NULL,          -- unix seconds
   PRIMARY KEY (player, week)
 ) WITHOUT ROWID;
+
+-- One session per signed-in device: the bearer token's SHA-256 (see migrations/0002_sessions.sql).
+CREATE TABLE IF NOT EXISTS sessions (
+  token     TEXT PRIMARY KEY,           -- SHA-256 of the bearer token
+  player    INTEGER NOT NULL,           -- players.id
+  created   INTEGER NOT NULL,           -- unix seconds
+  last_used INTEGER NOT NULL            -- unix seconds
+);
+CREATE INDEX IF NOT EXISTS sessions_player ON sessions(player);

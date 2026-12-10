@@ -35,16 +35,35 @@ namespace Crosswind.Core
             return t;
         }
 
+        /// <summary>A new week: tiers reached last week and not claimed are kept to claim (<see cref="CoopCarry"/>), then
+        /// the count starts again.</summary>
         void RollCoop()
         {
             if (State.coopWeek == Week) return;
-            State.coopWeek = Week; State.coopPassengers = 0; State.coopFriends = 0; State.coopMembers = 1; State.coopClaimed = 0;
+            if (State.coopWeek >= 0)
+            {
+                int earned = Math.Max(State.coopEarned, ReachedNow());
+                for (int i = Math.Max(0, State.coopClaimed); i < earned && i < CoopGems.Length; i++) State.coopCarryGems += CoopGems[i];
+            }
+            State.coopWeek = Week; State.coopPassengers = 0; State.coopFriends = 0; State.coopMembers = 1; State.coopClaimed = 0; State.coopEarned = 0;
         }
+
+        /// <summary>Tiers the group's count reaches against this week's goal as it stands (without the new-week check).</summary>
+        int ReachedNow()
+        {
+            long g = State.coopPassengers + State.coopFriends; int n = 0;
+            foreach (var t in CoopTargets(State.coopMembers)) if (g >= t) n++;
+            return n;
+        }
+
+        /// <summary>Keeps the tiers reached: a goal that grows later (a friend joined) never takes back one already reached.</summary>
+        void NoteCoop() { State.coopEarned = Math.Max(State.coopEarned, ReachedNow()); }
 
         void CountCoop(long passengers)
         {
             RollCoop();
             State.coopPassengers += Math.Max(0, passengers);
+            NoteCoop();
         }
 
         /// <summary>Passengers this airport has handled this week.</summary>
@@ -56,10 +75,22 @@ namespace Crosswind.Core
         /// <summary>Your part of the group's passengers, 0..1 (1 alone).</summary>
         public double CoopShareOfGroup { get { long g = CoopGroup; return g > 0 ? (double)CoopMine / g : 1; } }
 
-        /// <summary>Tiers the group has reached this week (0..4).</summary>
-        public int CoopReached
+        /// <summary>Tiers the group has reached this week (0..4): the most it has reached at any point, so a tier reached
+        /// stays reached when the goal grows with a friend joining.</summary>
+        public int CoopReached { get { RollCoop(); return Math.Max(State.coopEarned, ReachedNow()); } }
+
+        /// <summary>Gems from earlier weeks' tiers that were reached and never claimed, waiting for <see cref="ClaimCoopCarry"/>.</summary>
+        public int CoopCarry { get { RollCoop(); return State.coopCarryGems; } }
+
+        /// <summary>Claims what earlier weeks' unclaimed tiers paid; the gems, or 0.</summary>
+        public int ClaimCoopCarry()
         {
-            get { long g = CoopGroup; int n = 0; foreach (var t in CoopGoal) if (g >= t) n++; return n; }
+            int gems = CoopCarry;
+            if (gems <= 0) return 0;
+            State.coopCarryGems = 0;
+            State.gems += gems;
+            Changed?.Invoke();
+            return gems;
         }
 
         public int CoopClaimed { get { RollCoop(); return State.coopClaimed; } }
@@ -87,8 +118,13 @@ namespace Crosswind.Core
         {
             RollCoop();
             if (week != Week) return false;
-            State.coopFriends = Math.Max(0, total - Math.Max(0, mine));
+            mine = Math.Max(0, mine);
+            // The server may hold more of yours than this save does (another device, or a save restored from earlier in
+            // the week): the higher count is yours. The friends' part is what the total holds beyond the server's.
+            State.coopPassengers = Math.Max(State.coopPassengers, mine);
+            State.coopFriends = Math.Max(0, total - mine);
             State.coopMembers = Math.Max(1, Math.Min(CoopMaxMembers, members));
+            NoteCoop();
             Changed?.Invoke();
             return true;
         }

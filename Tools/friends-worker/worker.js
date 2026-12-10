@@ -1,10 +1,16 @@
-// Crosswind friends: sign in with an opaque account id, get a short friend code, add friends by code and see their
-// airports (Game/Platform/FriendsClient.cs; rules shared with Core/Friends.cs). Stored in D1 (schema.sql). The account
-// id and the bearer token are kept only as SHA-256 hashes; no IPs, emails or other request details are stored or
+// Crosswind friends: sign in with Apple, get a short friend code, add friends by code and see their airports
+// (Game/Platform/FriendsClient.cs; rules shared with Core/Friends.cs). Stored in D1 (schema.sql). Registering needs an
+// Apple identity token, checked here against Apple's published keys (issuer, audience = the app's bundle id, expiry):
+// the account is the token's subject, never an id the caller names. Each device gets its own session token
+// (sessions), revoked by signing out there or by deleting the account. The account id and the session tokens are kept
+// only as SHA-256 hashes; no IPs, emails or other request details are stored or
 // logged. The only free text is the display name, cleaned and screened by cleanName; players can block and report
 // one another (blocks, reports). The co-op week (coop): each player's passengers this week, summed over them and their
 // mutual friends (Core/Sim.Coop.cs claims the tiers). See README.md.
 
+const APPLE_ISSUER = "https://appleid.apple.com", APPLE_KEYS = "https://appleid.apple.com/auth/keys";
+const APP_IDS = ["com.rushingtech.crosswind"];   // the audience an identity token must be for
+const MAX_SESSIONS = 10;                          // devices signed in at once; the oldest goes when an eleventh signs in
 const MAX_BODY = 4 * 1024, MAX_FRIENDS = 50, NAME_MAX = 20, MAP_MAX = 24;
 const MAX_STARS = 99, MAX_FLIGHTS = 2_000_000_000, MAX_PASSENGERS = 2_000_000_000;
 // The co-op week's tiers for one player; each other member adds four fifths. Keep in step with Sim.CoopBase and
@@ -52,7 +58,7 @@ async function route(req, env) {
     return listFriends(env, me);
   }
 
-  const handler = { "/v1/register": register, "/v1/profile": profile, "/v1/friends/add": add,
+  const handler = { "/v1/register": register, "/v1/signout": signout, "/v1/profile": profile, "/v1/friends/add": add,
     "/v1/friends/remove": remove, "/v1/friends/block": block, "/v1/friends/report": report, "/v1/coop/report": coopReport, "/v1/delete": del }[path];
   if (!handler) return fail(404, "Not found");
   if (req.method !== "POST") return fail(405, "POST only");
@@ -73,26 +79,84 @@ async function route(req, env) {
 
 async function register(req, env, body) {
   if (await limited(req, "register")) return fail(429, "Too many tries, wait a few minutes");
-  const account = body.account;
-  if (typeof account !== "string" || account.length < 8 || account.length > 256) return fail(422, "Bad account");
-  const accountHash = await sha256("account:" + account);
+  // The account is whoever Apple says signed in. A game too old to send a token is asked to update.
+  if (typeof body.identityToken !== "string") return fail(426, "Update Crosswind to sign in to Friends");
+  const account = await appleSubject(body.identityToken);
+  if (!account) return fail(401, "Sign in with Apple again");
+  const accountHash = await sha256("account:" + account);   // as before: the Apple user id is the token's subject
   const token = randomHex(32), tokenHash = await sha256(token);
   const p = cleanProfile(body), t = now();
 
   for (let tries = 0; tries < 8; tries++) {
     try {
-      // An account that exists keeps its code and gets a new token (the old one stops working).
+      // An account that exists keeps its code; this device gets a session of its own and every other device keeps its.
+      // (players.token is the first session's hash, kept only because the column is NOT NULL UNIQUE.)
       const row = await env.DB.prepare(
         "INSERT INTO players (account, token, code, name, map, stars, flights, created, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) " +
-        "ON CONFLICT(account) DO UPDATE SET token = excluded.token, name = excluded.name, map = excluded.map, " +
-        "stars = excluded.stars, flights = excluded.flights, last_seen = excluded.last_seen RETURNING code")
+        "ON CONFLICT(account) DO UPDATE SET name = excluded.name, map = excluded.map, " +
+        "stars = excluded.stars, flights = excluded.flights, last_seen = excluded.last_seen RETURNING id, code")
         .bind(accountHash, tokenHash, newCode(), p.name, p.map, p.stars, p.flights, t, t).first();
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO sessions (token, player, created, last_used) VALUES (?, ?, ?, ?)").bind(tokenHash, row.id, t, t),
+        env.DB.prepare("DELETE FROM sessions WHERE player = ?1 AND token NOT IN (SELECT token FROM sessions WHERE player = ?1 ORDER BY created DESC, rowid DESC LIMIT ?2)")
+          .bind(row.id, MAX_SESSIONS),
+      ]);
       return json({ code: row.code, token });
     } catch (e) {
       if (!String(e && e.message).includes("UNIQUE")) throw e;   // the new code was taken: draw another
     }
   }
   return fail(503, "Try again");
+}
+
+// Ends this device's session only (signing out here); other devices stay signed in.
+async function signout(req, env) {
+  const m = /^Bearer ([0-9a-f]{64})$/.exec(req.headers.get("Authorization") || "");
+  if (m) await env.DB.prepare("DELETE FROM sessions WHERE token = ?").bind(await sha256(m[1])).run();
+  return json({ ok: true });
+}
+
+// ---- Sign in with Apple: the identity token (a JWT signed RS256 by one of Apple's published keys) ----
+
+let appleKeys = null, appleKeysAt = 0;
+
+async function appleKey(kid, again) {
+  if (!appleKeys || again || Date.now() - appleKeysAt > 3600_000) {
+    const res = await fetch(APPLE_KEYS);
+    if (!res.ok) return null;
+    const set = await res.json();
+    appleKeys = new Map((set.keys || []).map(k => [k.kid, k])); appleKeysAt = Date.now();
+  }
+  return appleKeys.get(kid) || null;
+}
+
+function b64url(s) {
+  const bin = atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4));
+  return Uint8Array.from(bin, c => c.charCodeAt(0));
+}
+
+// The Apple user id (the token's subject) when the token is genuine, unexpired and issued for this app; else null.
+async function appleSubject(jwt) {
+  if (jwt.length > 3000) return null;
+  const parts = jwt.split(".");
+  if (parts.length !== 3) return null;
+  let head, claims;
+  try { head = JSON.parse(new TextDecoder().decode(b64url(parts[0]))); claims = JSON.parse(new TextDecoder().decode(b64url(parts[1]))); }
+  catch { return null; }
+  if (!head || head.alg !== "RS256" || typeof head.kid !== "string" || !claims || typeof claims !== "object") return null;
+  let jwk = await appleKey(head.kid, false);
+  if (!jwk) jwk = await appleKey(head.kid, true);   // Apple rotates keys: one not seen yet means fetch the set again
+  if (!jwk) return null;
+  const key = await crypto.subtle.importKey("jwk", { kty: jwk.kty, n: jwk.n, e: jwk.e, alg: "RS256", ext: true },
+    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
+  const ok = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, b64url(parts[2]), new TextEncoder().encode(parts[0] + "." + parts[1]));
+  if (!ok) return null;
+  const t = now(), aud = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
+  if (claims.iss !== APPLE_ISSUER || !aud.some(a => APP_IDS.includes(a))) return null;
+  if (typeof claims.exp !== "number" || claims.exp < t - 60) return null;
+  if (typeof claims.iat === "number" && claims.iat > t + 300) return null;
+  if (typeof claims.sub !== "string" || claims.sub.length < 8 || claims.sub.length > 256) return null;
+  return claims.sub;
 }
 
 async function profile(_req, env, body, me) {
@@ -208,6 +272,7 @@ async function del(_req, env, _body, me) {
     env.DB.prepare("DELETE FROM friends WHERE player = ?1 OR friend = ?1").bind(me.id),
     env.DB.prepare("DELETE FROM blocks WHERE player = ?1 OR blocked = ?1").bind(me.id),
     env.DB.prepare("DELETE FROM reports WHERE reporter = ?1 OR reported = ?1").bind(me.id),
+    env.DB.prepare("DELETE FROM sessions WHERE player = ?").bind(me.id),
     env.DB.prepare("DELETE FROM players WHERE id = ?").bind(me.id),
   ]);
   return json({ ok: true });
@@ -218,7 +283,10 @@ async function del(_req, env, _body, me) {
 async function auth(req, env) {
   const m = /^Bearer ([0-9a-f]{64})$/.exec(req.headers.get("Authorization") || "");
   if (!m) return null;
-  return env.DB.prepare("SELECT id, code FROM players WHERE token = ?").bind(await sha256(m[1])).first();
+  const hash = await sha256(m[1]);
+  const me = await env.DB.prepare("SELECT p.id, p.code FROM sessions s JOIN players p ON p.id = s.player WHERE s.token = ?").bind(hash).first();
+  if (me) await env.DB.prepare("UPDATE sessions SET last_used = ? WHERE token = ?").bind(now(), hash).run();
+  return me;
 }
 
 function publicRow(r) {

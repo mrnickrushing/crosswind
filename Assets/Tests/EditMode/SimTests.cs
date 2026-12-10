@@ -43,6 +43,56 @@ namespace Crosswind.Tests
             Assert.AreEqual(0, s.IdleRate(), "and nothing is earned while away");
         }
 
+        static Sim Managed(System.Func<double> clock)
+        {
+            var s = new Sim(GameState.New()) { BuildTimeScale = 0, RealNow = clock };
+            s.State.money = 1e6;
+            Assert.IsTrue(s.Hire("fuel"));
+            Play(s, 120, tap: false);
+            Assert.Greater(s.IdleRate(), 0);
+            return s;
+        }
+
+        [Test]
+        public void TheAwayPayoutIsWorkedOutOnceAndKeptUntilCollected()
+        {
+            double clock = 1_800_000_000;
+            var s = Managed(() => clock);
+            double savedAt = clock; clock += 3600;
+            double owed = s.SettleAway(savedAt, clock);
+            Assert.AreEqual(s.OfflineEarnings(3600), owed, "an hour away, at the plain rate");
+            Assert.AreEqual(3600, s.AwayFor);
+            // The app autosaves (and could be closed) while the card is up: the payout waits in the save.
+            var copy = new Sim(s.State) { BuildTimeScale = 0, RealNow = () => clock };
+            Assert.AreEqual(owed, copy.AwayOwed, "a reload still has it");
+            clock += 20;
+            copy.SettleAway(clock - 20, clock);                 // a quick switch away and back adds to it
+            Assert.AreEqual(owed + copy.OfflineEarnings(20), copy.AwayOwed, 1e-6);
+            double before = copy.State.money, expect = copy.AwayOwed;
+            Assert.AreEqual(expect, copy.CollectAway());
+            Assert.AreEqual(before + expect, copy.State.money, 1e-6);
+            Assert.AreEqual(0, copy.AwayOwed); Assert.AreEqual(0, copy.CollectAway(), "paid once");
+        }
+
+        [Test]
+        public void ABoostRunningNowDoesNotChangeWhatTheTimeAwayEarned()
+        {
+            double clock = 1_800_000_000;
+            var plain = Managed(() => clock);
+            double owed = plain.SettleAway(clock - 3600, clock);
+
+            var boosted = Managed(() => clock);
+            Assert.AreEqual(owed, boosted.SettleAway(clock - 3600, clock), "the hour away, at the plain rate");
+            boosted.State.boostUntil = clock + 1800;          // a boost bought after coming back, with the card still up
+            Assert.AreEqual(owed, boosted.CollectAway(), "COLLECT pays what the card showed, not twice over");
+
+            var half = Managed(() => clock);
+            half.State.boostUntil = clock - 1800;             // a boost that ran for the first half hour away
+            double h = half.SettleAway(clock - 3600, clock);
+            Assert.Greater(h, owed, "the boosted half hour pays more");
+            Assert.Less(h, owed * Content.BoostScale, "but not the whole hour");
+        }
+
         [Test]
         public void AManagerRunsTheDepartmentAndEarnsOffline()
         {

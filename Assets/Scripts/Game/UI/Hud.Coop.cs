@@ -45,12 +45,23 @@ namespace Crosswind.Game
                 Format.Money(group) + (all ? "" : " / " + Format.Money(goal[next])),
                 body, null, null, null);
 
+            if (s.CoopCarry > 0)
+                Ico("gift", TintGold).Entry("Last week's tiers", null, "Your group reached tiers last week that weren't claimed before the week turned. They're still yours.",
+                    "CLAIM\n+" + Gems(s.CoopCarry), null, () =>
+                    {
+                        int got = s.ClaimCoopCarry();
+                        if (got <= 0) return;
+                        Reward(0, got); Sfx.Play("claim"); Toast("Last week's co-op tiers: +" + Gems(got));
+                        GameRoot.Instance.Save();
+                    }, Ui.Gold);
+
             for (int i = 0; i < goal.Length; i++)
             {
                 int gems = Sim.CoopGems[i];
-                bool done = i < claimed, ready = i == claimed && group >= goal[i];
-                string blocked = ready ? null : group >= goal[i] ? "Claim tier " + (claimed + 1) + " first" : Format.Money(goal[i] - group) + " to go";
-                Ico(done ? "medal" : "target", done ? TintPlain : group >= goal[i] ? TintGold : TintSocial).Entry("Tier " + (i + 1), done ? "CLAIMED" : Format.Money(goal[i]) + " passengers",
+                bool hit = i < reached;      // reached this week: stays reached when the goal grows
+                bool done = i < claimed, ready = i == claimed && hit;
+                string blocked = ready ? null : hit ? "Claim tier " + (claimed + 1) + " first" : Format.Money(System.Math.Max(0, goal[i] - group)) + " to go";
+                Ico(done ? "medal" : "target", done ? TintPlain : hit ? TintGold : TintSocial).Entry("Tier " + (i + 1), done ? "CLAIMED" : Format.Money(goal[i]) + " passengers",
                     "Together, " + Format.Money(goal[i]) + " passengers this week: " + Gems(gems) + " for you, once a week.",
                     done ? null : "CLAIM\n+" + Gems(gems), blocked, () =>
                     {

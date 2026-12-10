@@ -120,6 +120,54 @@ namespace Crosswind.Tests
         }
 
         [Test]
+        public void CancellingASecondTryLeavesTheFirstToArrive()
+        {
+            var s = Airport(); int gems = s.State.gems;
+            string first = s.BeginPurchase("crosswind.gems.medium");      // the App Store never answers this one
+            _clock += 60;
+            string second = s.BeginPurchase("crosswind.gems.medium");     // tried again, then cancelled
+            Assert.AreNotEqual(first, second);
+            s.EndAttempt(second);
+            Assert.IsTrue(s.HasPendingPurchases, "the first attempt is still watched");
+            _clock += 600;
+            var got = s.ReconcilePurchases(new[] { new StoreReceipt("crosswind.gems.medium", "late-tx", _clock - 640) });
+            Assert.AreEqual(1, got.Count, "its late receipt pays");
+            Assert.AreEqual(gems + 500, s.State.gems);
+            Assert.IsFalse(s.HasPendingPurchases);
+        }
+
+        [Test]
+        public void APackRestoredBeforeItsPurchaseSettlesStillPaysItsGems()
+        {
+            var s = Airport(); int gems = s.State.gems;
+            s.BeginPurchase("crosswind.starter");
+            _clock += 30;
+            Assert.AreEqual(1, s.RestoreOwned(new[] { "crosswind.starter" }), "the account shows it owned before the purchase is settled");
+            Assert.IsTrue(s.Owns("crosswind.starter"));
+            Assert.AreEqual(gems, s.State.gems);
+            var got = s.ReconcilePurchases(new[] { new StoreReceipt("crosswind.starter", "pack-tx", _clock - 10) });
+            Assert.AreEqual(1, got.Count);
+            Assert.AreEqual(gems + 300, s.State.gems, "the paid purchase still brings its 300 gems");
+            Assert.IsFalse(s.HasPendingPurchases);
+            Assert.IsFalse(s.Grant("crosswind.starter", "pack-tx-2"), "and never twice");
+            Assert.AreEqual(gems + 300, s.State.gems);
+        }
+
+        [Test]
+        public void AnOlderSavesPacksCountAsPaid()
+        {
+            var st = GameState.New(); st.oncePaidSet = false; st.owned.Add("crosswind.starter");
+            st.pending.Add(new PendingPurchase { product = "crosswind.gems.small", since = 1_800_000_000 });
+            var s = new Sim(st) { BuildTimeScale = 0 }; _clock = 1_800_000_000; s.RealNow = () => _clock;
+            st.Repair();
+            Assert.Contains("crosswind.starter", st.oncePaid, "its gems came with it back then");
+            Assert.IsFalse(string.IsNullOrEmpty(st.pending[0].attempt), "an older pending purchase gets an attempt id");
+            int gems = st.gems;
+            Assert.IsFalse(s.Grant("crosswind.starter", "again"));
+            Assert.AreEqual(gems, st.gems);
+        }
+
+        [Test]
         public void OneTimePurchasesComeBackOnANewPhone()
         {
             var s = Airport(); int gems = s.State.gems;

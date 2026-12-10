@@ -133,7 +133,17 @@ namespace Crosswind.Game
         }
 
 
-        public void Save(bool now = false) { SaveSystem.Save(Sim.State); if (PendingCloud == null) CloudSave.Push(Sim.State, Sim.Stars, now); }
+        float _warnedAt = -999f;
+        public void Save(bool now = false)
+        {
+            if (SaveSystem.Save(Sim.State)) { if (PendingCloud == null) CloudSave.Push(Sim.State, Sim.Stars, now); return; }
+            // Said at most every five minutes: a full device fails every save until space is freed.
+            if (Hud.Instance != null && Time.unscaledTime - _warnedAt > 300f)
+            {
+                _warnedAt = Time.unscaledTime;
+                Hud.Instance.Toast("Couldn't save your airport. Free some space on this device.");
+            }
+        }
 
         /// <summary>A newer save from another device, waiting for the player's choice (null: none).</summary>
         public GameState PendingCloud { get; private set; }
@@ -163,6 +173,9 @@ namespace Crosswind.Game
         /// <summary>Starts over (Editor and Settings): deletes the save and rebuilds everything.</summary>
         public void Restart()
         {
+            // A save from another device that was waiting for the player's answer goes too: kept, it would stop every
+            // push to iCloud and could still bring the erased airport back from the offer card.
+            PendingCloud = null; PendingMeta = null;
             SaveSystem.Delete();
             CloudSave.Erase();
             Rebuild(GameState.New());

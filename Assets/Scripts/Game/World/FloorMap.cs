@@ -18,6 +18,12 @@ namespace Crosswind.Game
         MeshFilter _mf;
         MeshRenderer _mr;
         Mesh _mesh;
+
+        void OnDestroy()
+        {
+            if (_mesh != null) Destroy(_mesh);
+            if (_mr != null && _mr.sharedMaterial != null) Destroy(_mr.sharedMaterial);    // made for this map alone
+        }
         int _key = int.MinValue;
 
         static readonly Color Reached = new Color(0.25f, 0.85f, 0.45f, 0.42f), Missing = new Color(0.95f, 0.3f, 0.25f, 0.5f), Gained = new Color(1f, 0.82f, 0.25f, 0.7f);

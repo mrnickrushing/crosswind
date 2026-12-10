@@ -35,14 +35,28 @@ namespace Crosswind.Game
             catch (Exception e) { Debug.LogWarning("[Crosswind] save unreadable: " + e.Message); return null; }
         }
 
-        public static void Save(GameState s)
+        /// <summary>When the last save reached the disk (0: none this session).</summary>
+        public static double LastSaved { get; private set; }
+
+        /// <summary>Writes the save; false when it failed. A failed write leaves `savedAt` at the last save that
+        /// reached the disk, so time away is never counted from a save that doesn't exist and iCloud is never told
+        /// of one.</summary>
+        public static bool Save(GameState s)
         {
+            double before = s.savedAt;
             try
             {
                 s.savedAt = Now;
                 SaveFiles.Write(Path, JsonUtility.ToJson(s));
+                LastSaved = s.savedAt;
+                return true;
             }
-            catch (Exception e) { Debug.LogWarning("[Crosswind] save failed: " + e.Message); }
+            catch (Exception e)
+            {
+                s.savedAt = before;
+                Debug.LogWarning("[Crosswind] save failed: " + e.Message);
+                return false;
+            }
         }
 
         public static void Delete() { SaveFiles.Delete(Path); }

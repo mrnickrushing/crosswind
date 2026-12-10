@@ -120,6 +120,31 @@ namespace Crosswind.Tests
         }
 
         [Test]
+        public void ALateShiftFlightEndsTheCoopRun()
+        {
+            // Nobody sends the shift's crews: it is lost, and its aircraft leave long after they should have.
+            var s = Airport(3);
+            var shift = Offer(s, "backlog");
+            Assert.IsTrue(s.StartShift());
+            Play(s, (float)shift.seconds + 5, hands: false);
+            Assert.AreEqual(Sim.ShiftLost, s.Shift.stage);
+            int late = 0, onTime = 0;
+            for (int i = 0; i < 1200 && s.State.flights.Exists(f => f.shift); i++)
+            {
+                // Judged as Pay judges it, a tick before it leaves (the airport's routes here have plain terms).
+                var lateNow = s.State.flights.Where(f => f.shift)
+                    .ToDictionary(f => f.id, f => s.State.time + 0.25 - f.parkedAt - f.held > s.OnTimeTarget(Content.Routes[f.route]));
+                s.State.coopStreak = 5;
+                s.Tick(0.25f);
+                var gone = lateNow.Keys.Where(id => !s.State.flights.Exists(f => f.id == id)).ToList();
+                if (gone.Count != 1) continue;     // one at a time, so the run says what that one did
+                if (lateNow[gone[0]]) { late++; Assert.AreEqual(0, s.State.coopStreak, "a late departure ends the run, shift or not"); }
+                else { onTime++; Assert.Greater(s.State.coopStreak, 5, "an on-time one lengthens it"); }
+            }
+            Assert.Greater(late, 0, "some of the shift's aircraft left late: " + onTime + " on time");
+        }
+
+        [Test]
         public void AVipShiftHasOneTugAndTheVipMustBeOnTime()
         {
             var s = Airport(4);

@@ -172,7 +172,7 @@ namespace Crosswind.Game
         /// <summary>RevenueCat, project Crosswind, API keys: the Apple App Store public SDK key (made to ship in the app).</summary>
         public const string ApiKey = "appl_OHyIQYGESuVukxcactrmtOmAnjx"; // public by design (ships in the app)
         /// <summary>The same project's Google Play public SDK key, for the Android app.</summary>
-        public const string GoogleKey = "goog_REPLACE";
+        public const string GoogleKey = "goog_jPvXbDhjCjdFoenZzPoXUyqYAME"; // public by design (ships in the app)
 #if UNITY_ANDROID
         public static bool Configured { get { return GoogleKey.StartsWith("goog_") && !GoogleKey.Contains("REPLACE"); } }
 #else

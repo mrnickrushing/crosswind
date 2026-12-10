@@ -8,10 +8,11 @@ namespace Crosswind.Core
     {
         /// <summary>One thing passengers want, how well the airport answers it (0..1), and what would help.</summary>
 
-        /// <summary>Passengers a minute the signed routes bring through the terminal (both ways).</summary>
+        /// <summary>Passengers a minute the signed routes bring through the terminal (both ways). A paused airline's
+        /// routes bring none, as they send no flights (the traffic forecast already leaves them out).</summary>
         public double PassengerDemand
         {
-            get { return State.contracts.Sum(c => { var r = Content.Routes[c.route]; return Content.Aircraft[r.Class].Seats * 2 * r.FlightsPerHour * TermsFlights(c.terms) / 60.0; }) / 10.0; }
+            get { return State.contracts.Sum(c => { var r = Content.Routes[c.route]; return Active(r.Airline) ? Content.Aircraft[r.Class].Seats * 2 * r.FlightsPerHour * TermsFlights(c.terms) / 60.0 : 0; }) / 10.0; }
         }
 
         /// <summary>The longest an on-time visit takes for this route at this airport, parked to gone.</summary>
@@ -61,8 +62,7 @@ namespace Crosswind.Core
         void Pay(FlightState f)
         {
             var r = Content.Routes[f.route];
-            var contract = State.contracts.Find(c => c.route == f.route);
-            int terms = contract != null ? contract.terms : 0;
+            int terms = FlightTerms(f);
             bool onTime = State.time - f.parkedAt - f.held <= OnTimeTarget(r) * TermsPatience(terms);
             var parts = new double[5];
             double value = FlightValue(r, onTime, parts);
@@ -184,10 +184,14 @@ namespace Crosswind.Core
         /// </summary>
         public double SettleAway(double savedAt, double now)
         {
-            if (savedAt <= 0 || now <= savedAt) return State.awayOwed;
-            double away = now - savedAt;
+            // From where the last settlement stopped, if that is later than the save: a resume whose save then failed
+            // hands the same savedAt back, and that span is already in awayOwed.
+            double from = Math.Max(savedAt, State.awaySettledTo);
+            if (savedAt <= 0 || now <= from) return State.awayOwed;
+            double away = now - from;
+            State.awaySettledTo = now;
             double counted = Math.Min(away, Math.Max(0, OfflineCapSeconds - State.awayFor));
-            double boosted = Math.Max(0, Math.Min(counted, State.boostUntil - savedAt));     // a boost can only have been running from the start
+            double boosted = Math.Max(0, Math.Min(counted, State.boostUntil - from));     // a boost can only have been running from the start
             double eff = Math.Min(1.0, Content.OfflineEfficiency + Fx(Effect.OfflineEfficiency));
             double plain, fast;
             try { _boostAs = -1; plain = IdleRate(); _boostAs = 1; fast = IdleRate(); }
@@ -200,15 +204,19 @@ namespace Crosswind.Core
         public double AwayOwed { get { return State.awayOwed; } }
         public double AwayFor { get { return State.awayFor; } }
 
+        /// <summary>The bank's share of a payment of this size while a loan is out (what <c>AfterLoan</c> will take).</summary>
+        public double BankShare(double income) { return InDebt && income > 0 ? Math.Min(State.loanOwed, income * LoanShare) : 0; }
+
         /// <summary>Pays the settled away earnings (times <paramref name="multiplier"/>, for the doubled offer) and returns them.</summary>
         public double CollectAway(double multiplier = 1)
         {
             double got = Math.Floor(State.awayOwed * Math.Max(1, multiplier));
             State.awayOwed = 0; State.awayFor = 0;
             if (got <= 0) return 0;
-            Earn(AfterLoan(got), false);
+            double net = AfterLoan(got);       // what reaches the airport: with a loan, the bank's share comes off first
+            Earn(net, false);
             Changed?.Invoke();
-            return got;
+            return net;
         }
 
         /// <summary>Pays the offline earnings for a span worked out now (older callers; the game uses SettleAway) and returns them.</summary>

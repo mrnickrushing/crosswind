@@ -274,7 +274,7 @@ namespace Crosswind.Game
                 CellText(row, 0.33f, 0.46f, plane.Name, 30, Color.white);
                 if (b.hour >= 0) CellText(row, 0.46f, 0.6f, "STAND " + (b.stand + 1) + "  ·  " + Hh(b.hour) + "\n<size=22><color=#FFFFFF90>" + Sim.SlotName[b.part].ToLower() + (b.airborne ? ", here now" : b.lastDay == s.FuelDay ? ", flown today" : "") + "</color></size>", 30, Color.white);
                 else CellText(row, 0.46f, 0.6f, "NOT PLANNED", 30, Ui.Red);
-                CellText(row, 0.6f, 0.74f, b.flown + " of " + b.flights, 28, Color.white, TextAnchor.UpperCenter);
+                CellText(row, 0.6f, 0.74f, b.flown + " of " + b.flights + (b.missed > 0 ? "\n<color=#F0A040><size=20>" + b.missed + " MISSED</size></color>" : ""), 28, Color.white, TextAnchor.UpperCenter);
                 Meter(row, 0.6f, 0.74f, b.flown / (float)b.flights, Ui.Green, 14, -16);
                 CellText(row, 0.74f, 0.84f, "<color=#FFC83D>" + Format.Money(b.reward) + "</color>\n<size=22>+" + b.rep + " rep at full marks</size>", 30, Color.white);
                 var plan = Ui.Button("Plan", row, "PLAN", b.hour < 0 ? Ui.Gold : Ui.Blue, () => { _opsPage = 1; _opsPick = id; _dirty = true; Sfx.Play("open", 0.4f); }, 30);
@@ -594,7 +594,7 @@ namespace Crosswind.Game
                 CellText(row, 0f, 0.13f, s.FlightNo(b), 32, Color.white);
                 Plate(row, 0.13f, 0.31f, b.airline);
                 CellText(row, 0.31f, 0.47f, plane.Name + "\n<size=22><color=#FFFFFF90>" + Sim.KindName(b).ToLower() + ", needs grade " + (b.grade >= 4 ? "any" : Sim.Grades[b.grade]) + "</color></size>", 28, Color.white);
-                CellText(row, 0.47f, 0.59f, b.flown + " of " + b.flights, 28, Color.white, TextAnchor.UpperCenter);
+                CellText(row, 0.47f, 0.59f, b.flown + " of " + b.flights + (b.missed > 0 ? "\n<color=#F0A040><size=20>" + b.missed + " MISSED</size></color>" : ""), 28, Color.white, TextAnchor.UpperCenter);
                 Meter(row, 0.47f, 0.59f, b.flown / (float)b.flights, Ui.Green, 14, -16);
                 Mark(row, 0.59f, 0.69f, b.flown == 0 ? 0 : punctual ? 1 : -1, b.onTime + "/" + b.flown);
                 Mark(row, 0.69f, 0.79f, b.flown == 0 ? 0 : serviced ? 1 : -1, b.served + "/" + b.flown);

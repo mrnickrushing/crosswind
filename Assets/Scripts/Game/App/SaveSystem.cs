@@ -18,7 +18,8 @@ namespace Crosswind.Game
             var t = json.TrimEnd();
             if (!t.StartsWith("{") || !t.EndsWith("}")) return null;
             var s = JsonUtility.FromJson<GameState>(t);
-            if (s == null || s.version <= 0) return null;
+            var problem = GameState.SaveProblem(t, s, Now);
+            if (problem != null) { Debug.LogWarning("[Crosswind] passing over a save copy: " + problem); return null; }
             return s.savedAt;
         }
 

@@ -27,6 +27,9 @@ namespace Crosswind.Core
         public int stand = -1, hour = -1;       // where and when it is planned (-1: not yet)
         public int flown, onTime, served, pleased;
         public int lastDay = -1;        // the airport day its last flight came in
+        public int missed;              // days its hour passed with no flight (the tower was full, or it was planned too late)
+        public int missedDay = -1;      // the airport day of the last miss, so each is counted once
+        public double plannedAt = -1;   // game time it was last given its hour: an hour that had already gone is no miss
         public bool airborne;           // one of its flights is here now
         public bool first;              // the first charter: planned by hand, and explained afterwards (Sim.FirstCharter)
         public int tag;                 // a follow-up to the first charter: 1 the peak one, 2 the quiet one
@@ -362,7 +365,7 @@ namespace Crosswind.Core
             if (PlanBlocked(id, stand, hour) != null) return false;
             var b = Booking(id);
             if (b.stand == stand && b.hour == hour) return false;
-            b.stand = stand; b.hour = hour;
+            b.stand = stand; b.hour = hour; b.plannedAt = State.time;
             State.plansMade++;
             Changed?.Invoke();
             return true;
@@ -419,20 +422,35 @@ namespace Crosswind.Core
                 }
             }
             if (bestStand < 0) return false;
+            if (b.stand != bestStand || b.hour != bestHour) b.plannedAt = State.time;
             b.stand = bestStand; b.hour = bestHour;
             return true;
         }
 
-        /// <summary>Plans every contract again, the longest first. Returns how many found a place.</summary>
+        /// <summary>
+        /// Plans every contract again: those that need a wide-body stand first, then the longest. A fresh plan is kept
+        /// only if every contract that had a place still has one; otherwise the plan the player had stays and only the
+        /// contracts without a place are fitted round it, so AUTO PLAN never takes a signed contract off the schedule.
+        /// Returns how many have a place.
+        /// </summary>
         public int AutoPlanContracts()
         {
+            var before = State.bookings.ToDictionary(b => b.id, b => (b.stand, b.hour));
+            bool Had(Booking b) { var p = before[b.id]; return p.stand >= 0 && p.hour >= 0 && p.hour < 24; }
             foreach (var b in State.bookings) { b.stand = -1; b.hour = -1; }
-            int placed = 0;
-            foreach (var b in State.bookings.OrderByDescending(x => BlockHours((AircraftClass)x.plane)).ThenByDescending(x => x.reward))
-                if (AutoPlace(b)) placed++;
+            foreach (var b in State.bookings.OrderByDescending(x => Heavy((AircraftClass)x.plane))
+                         .ThenByDescending(x => BlockHours((AircraftClass)x.plane)).ThenByDescending(x => x.reward))
+                AutoPlace(b);
+            if (State.bookings.Any(b => Had(b) && b.stand < 0))
+            {
+                foreach (var b in State.bookings) { var p = before[b.id]; b.stand = p.stand; b.hour = p.hour; }
+                foreach (var b in State.bookings.Where(b => !Had(b)).OrderByDescending(x => Heavy((AircraftClass)x.plane))
+                             .ThenByDescending(x => BlockHours((AircraftClass)x.plane)).ToList())
+                    AutoPlace(b);
+            }
             State.plansMade++;
             Changed?.Invoke();
-            return placed;
+            return State.bookings.Count(b => b.stand >= 0 && b.hour >= 0 && b.hour < 24);
         }
 
         // ------------------------------------------------------------------ flying them
@@ -464,6 +482,19 @@ namespace Crosswind.Core
             return FreeStand(c);
         }
 
+        /// <summary>A contract's hour went by today with no flight: kept on the contract (<c>missed</c>), said once, and the
+        /// airline notices. Not when it was given that hour after the hour had begun.</summary>
+        void NoteMissed(Booking b, int today, float at)
+        {
+            if (b.missedDay == today) return;
+            double dayStart = State.time - State.time % DayLength;
+            if (b.plannedAt > dayStart + at) return;
+            b.missedDay = today; b.missed++;
+            Relate(b.airline, -2);
+            Toast?.Invoke(FlightNo(b) + " missed its " + b.hour.ToString("00") + ":00 slot today: the tower had no room. It comes again tomorrow");
+            Changed?.Invoke();
+        }
+
         /// <summary>Sends in each contract's flight of the day when the clock reaches its hour.</summary>
         void ContractArrivals()
         {
@@ -474,7 +505,8 @@ namespace Crosswind.Core
             {
                 if (b.hour < 0 || b.airborne || b.lastDay == today || b.flown >= b.flights || !Active(b.airline)) continue;
                 float at = SecondsInto(b.hour);
-                if (into < at || into >= at + DayLength / 24) continue;
+                if (into >= at + DayLength / 24) { NoteMissed(b, today, at); continue; }
+                if (into < at) continue;
                 if (State.flights.Count >= TowerSlots + 1) continue;       // the tower squeezes a booked flight in, but only one
                 var r = RouteOf(b);
                 var f = new FlightState { id = State.nextFlightId++, route = r.Id, phase = Phase.Approach, arrivedAt = State.time, slot = b.part, contract = b.id, number = b.number };
@@ -526,7 +558,8 @@ namespace Crosswind.Core
             State.bookings.Remove(b);
             State.contractsDone++;
             if (marks == 3) State.fullMarks++;
-            Earn(AfterLoan(paid), false);
+            double banked = AfterLoan(paid);
+            Earn(banked, false);
             AddRep(b.airline, rep);
             Relate(b.airline, marks * 2 - 2);
             AddRating(3 * b.flights * Math.Pow(2.2, b.plane));
@@ -537,7 +570,7 @@ namespace Crosswind.Core
             };
             Keep(rec);
             if (b.first && State.firstCharter == CharterSigned) DebriefFirst(b, rec);
-            else Toast?.Invoke(FlightNo(b) + " contract done, " + marks + " of 3 marks: +" + Format.Money(paid) + ", +" + rep + " reputation with " + Content.Airlines[b.airline].Name);
+            else Toast?.Invoke(FlightNo(b) + " contract done, " + marks + " of 3 marks: +" + Format.Money(banked) + (banked < paid ? " (" + Format.Money(paid - banked) + " to the bank)" : "") + ", +" + rep + " reputation with " + Content.Airlines[b.airline].Name);
             ContractDone?.Invoke(rec);
             Changed?.Invoke();
         }

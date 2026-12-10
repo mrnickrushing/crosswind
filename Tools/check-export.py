@@ -4,7 +4,7 @@
   * the stamp names a whole commit, a version and a run;
   * that commit is on crosswind's main;
   * the unzipped project's Info.plist carries the stamped version;
-  * when EXPECT_COMMIT is set (a full or abbreviated hash), the stamp is that commit.
+  * EXPECT_COMMIT (a full or abbreviated hash) is required, and the stamp must be that commit.
 Usage: check-export.py <ios-xcode.zip> <ios-export.json> <folder the zip was unpacked in>"""
 import hashlib, json, os, plistlib, re, subprocess, sys, tempfile
 
@@ -50,7 +50,9 @@ def main():
     if got != want:
         refuse("ios-xcode.zip is %s, its stamp says %s: the zip was replaced or the upload broke" % (got, want))
     expect = os.environ.get("EXPECT_COMMIT", "").strip().lower()
-    if expect and not (len(expect) >= 7 and commit.startswith(expect)):
+    if not expect:
+        refuse("EXPECT_COMMIT is not set: a signing job must say which commit it is building")
+    if not (len(expect) >= 7 and commit.startswith(expect)):
         refuse("this build was started for %s, the export is of %s" % (expect, commit))
     with open(os.path.join(root, "ios", "Info.plist"), "rb") as f:
         plist_version = plistlib.load(f).get("CFBundleShortVersionString")

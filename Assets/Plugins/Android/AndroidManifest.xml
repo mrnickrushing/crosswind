@@ -9,7 +9,8 @@
     <uses-permission android:name="android.permission.ACCESS_ADSERVICES_AD_ID" tools:node="remove" />
     <uses-permission android:name="android.permission.ACCESS_ADSERVICES_ATTRIBUTION" tools:node="remove" />
     <uses-permission android:name="android.permission.ACCESS_ADSERVICES_TOPICS" tools:node="remove" />
-    <application>
+    <!-- The save stays on the device, as the privacy policy says: no automatic backup to Google Drive. -->
+    <application android:allowBackup="false" android:fullBackupContent="false" tools:replace="android:allowBackup">
         <activity android:name="com.unity3d.player.UnityPlayerActivity" android:theme="@style/UnityThemeSelector" android:exported="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
@@ -17,5 +18,8 @@
             </intent-filter>
             <meta-data android:name="unityplayer.UnityActivity" android:value="true" />
         </activity>
+        <!-- Photo mode's SHARE: a read-only link to the one picture being shared (CrosswindShare.java). -->
+        <provider android:name="com.rushingtech.crosswind.CrosswindShare$Provider" android:authorities="com.rushingtech.crosswind.share"
+            android:exported="false" android:grantUriPermissions="true" />
     </application>
 </manifest>

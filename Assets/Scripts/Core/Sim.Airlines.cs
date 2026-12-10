@@ -131,6 +131,15 @@ namespace Crosswind.Core
             DealDone?.Invoke(r.Airline, met, bonus);
         }
 
+        /// <summary>The terms a flight flies under: those of its route when it was sent in, so changing them later never
+        /// moves the deadline or the fare of an aircraft already on its way or on the ground.</summary>
+        public int FlightTerms(FlightState f)
+        {
+            if (f.termsAt > 0) return f.termsAt - 1;
+            var c = State.contracts.Find(x => x.route == f.route);
+            return c != null ? c.terms : 0;
+        }
+
         /// <summary>Changes a signed route's terms (free, any time: the next flight follows the new schedule).</summary>
         public bool SetTerms(string route, int terms)
         {

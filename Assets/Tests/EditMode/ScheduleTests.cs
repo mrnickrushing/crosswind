@@ -91,5 +91,20 @@ namespace Crosswind.Tests
                 for (int h = 0; h < 24; h++) if (Sim.InSlot(c.slot, h)) Assert.LessOrEqual(load[h], cap * 1.0001f, "hour " + h);
             Assert.AreEqual(0, s.AutoPlan(), "planning twice changes nothing");
         }
+
+        [Test]
+        public void ARouteAutoPlanMovesStartsItsNewScheduleNow()
+        {
+            var s = Fresh(8);
+            foreach (var f in Content.Facilities.Keys.ToList()) for (int i = 0; i < 6; i++) s.Upgrade(f);
+            foreach (var r in Content.Routes.Values.Where(r => r.Airline != "own")) s.Sign(r.Id);
+            s.AutoPlan();
+            // Every route put by hand into the night, waiting out the day for it; AUTO PLAN then moves them back.
+            foreach (var c in s.State.contracts) { c.slot = c.slot == 4 ? 1 : 4; c.nextArrival = s.State.time + 900; }
+            var before = s.State.contracts.ToDictionary(c => c.route, c => c.slot);
+            Assert.Greater(s.AutoPlan(), 0, "some routes move");
+            foreach (var c in s.State.contracts.Where(c => c.slot != before[c.route]))
+                Assert.LessOrEqual(c.nextArrival, s.State.time + 3, c.route + " is not left on its old slot's timer");
+        }
     }
 }

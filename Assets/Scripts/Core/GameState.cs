@@ -26,6 +26,7 @@ namespace Crosswind.Core
         public Phase phase;
         public float timer;             // seconds left in the current timed phase
         public int stand = -1;
+        public int termsAt;             // the route's terms + 1 when this flight was sent in (0: an older save, read the route's now)
         public int slot;                // the planner slot it was scheduled in (its pay follows it)
         public double arrivedAt;        // game time it joined the approach
         public double parkedAt;         // game time it reached the stand
@@ -145,6 +146,7 @@ namespace Crosswind.Core
         public bool momentsKept;                                     // moments are kept from here on (false: a save from before them)
         public string photoNote = "";                                // what this airport's photo shows ("": nothing special)
         public string photo = "";                                    // the last photo taken at this airport (a file name in the device's Photos folder)
+        public double awaySettledTo;                                 // real time up to which time away is already in awayOwed (each span is paid once)
         public double awayOwed, awayFor;                             // the welcome-back payout worked out on return, and the time away it covers (Sim.SettleAway)
         public List<LevelEntry> crew = new List<LevelEntry>();       // the team: id and copies held
         public List<string> duty = new List<string>();               // who is on duty, in order
@@ -246,6 +248,30 @@ namespace Crosswind.Core
         public int liveryPattern, liveryTrim, emblem;                // indexes into Sim.LiveryPatterns, Sim.Trims, Sim.Emblems
         public int fleetBest;                                        // the most aircraft owned at once, at any airport (opens livery items)
         public string airlineName = "";                              // empty: "Your airline"
+
+        /// <summary>The save format this build writes; a save from a newer build is never loaded over a backup it can read.</summary>
+        public const int SaveVersion = 1;
+
+        /// <summary>Fields every whole save writes: a copy missing any of them was not written by the game.</summary>
+        public static readonly string[] SaveKeys = { "version", "time", "savedAt", "money", "levels", "flights" };
+
+        /// <summary>
+        /// Why a copy of the save can't be trusted (null when it can): <paramref name="json"/> is the text,
+        /// <paramref name="s"/> what it parsed to, <paramref name="now"/> real time. A parseable object with a fresh
+        /// timestamp is not enough: a copy also needs every field the game writes, a version this build knows, a
+        /// time it could have been saved and sane numbers, or it loses to an older copy that has them.
+        /// </summary>
+        public static string SaveProblem(string json, GameState s, double now)
+        {
+            if (s == null) return "not a save";
+            foreach (var k in SaveKeys) if (json.IndexOf("\"" + k + "\":", StringComparison.Ordinal) < 0) return "no " + k;
+            if (s.version < 1 || s.version > SaveVersion) return "version " + s.version;
+            if (!(s.savedAt > 0) || double.IsInfinity(s.savedAt) || s.savedAt > now + 2 * 86400) return "saved at " + s.savedAt;
+            if (double.IsNaN(s.money) || double.IsInfinity(s.money)) return "money " + s.money;
+            if (!(s.time >= 0) || double.IsInfinity(s.time)) return "time " + s.time;
+            if (s.levels == null || s.levels.Count == 0) return "no facilities";
+            return null;
+        }
 
         public static GameState New()
         {

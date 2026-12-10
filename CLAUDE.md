@@ -341,6 +341,24 @@ Tools/unity-test.sh                          # EditMode tests in the Editor, or 
   airline's goodwill count a departure only when it was actually on time; a late shift flight still costs no goodwill
   and no day grade.
 
+- **Third audit** (2026-12-10): a save copy is trusted only if `GameState.SaveProblem` finds nothing (every field
+  in `SaveKeys`, a version up to `SaveVersion`, a sane `savedAt`); otherwise an older whole copy wins. `Store.Buy`
+  refuses to open the store when the attempt can't be saved (`GameRoot.Save` returns bool). `SettleAway` pays from
+  `awaySettledTo`, so a span away is paid once. A flight keeps the terms it was sent in under (`termsAt`,
+  `FlightTerms`). Route AUTO PLAN restarts a moved route's arrivals; contract AUTO PLAN keeps the player's plan if a
+  fresh one would unplace anything. A contract hour that passes with no flight is `missed` (toast, BOOK column).
+  `PassengerDemand` leaves paused airlines out. `PlacedAmenity.paid` caps a sale at half the price paid. COLLECT and
+  the contract toast give what reaches the airport after the loan's share (`BankShare`). Ground meshes and the rain
+  material are freed with their objects. A running shift keeps a clock chip in OPS and while placing, and photo mode
+  holds the game during a shift (`Hud.HoldsTime`).
+- **Builds after the third audit**: `Tools/ios-export.sh` also publishes `ios-<commit 12>`; the EAS recipe fetches the
+  export of `EAS_BUILD_GIT_COMMIT_HASH` and `check-export.py` requires `EXPECT_COMMIT`. Android bundles are test
+  builds (test adverts, test statistics, define `CW_TEST_DISTRIBUTION`) unless `ANDROID_DISTRIBUTION=production`.
+  Version codes must keep rising: pass `ANDROID_VERSION_CODE` above the last uploaded (169 after this audit).
+  Android SHARE sends a read-only content link (`CrosswindShare$Provider`), SAVE writes to Pictures/Crosswind; the
+  app opts out of auto-backup. Not done yet: a drawn second runway for tower level 8 (`RunwayLanes` = 2 lets two
+  aircraft use the one runway drawn).
+
 ## Running the airport (after 1.0)
 
 - **Dispatcher** (`Core/Sim.Dispatcher.cs`): after the first flight handled by hand (`DispatcherFlights`), a job whose

@@ -28,6 +28,8 @@ namespace Crosswind.Game
             }
         }
 
+        void OnDestroy() { if (_rain != null) Destroy(_rain); }     // made for this effect alone (the mist is shared)
+
         public static WeatherFx Create(Transform parent)
         {
             var go = new GameObject("Weather");

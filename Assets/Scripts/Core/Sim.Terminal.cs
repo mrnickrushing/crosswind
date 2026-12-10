@@ -19,7 +19,11 @@ namespace Crosswind.Core
         public bool Earns;              // food and shops take money from every passenger
     }
 
-    [Serializable] public sealed class PlacedAmenity { public string id; public int x, z, rot, level = 1; }
+    [Serializable] public sealed class PlacedAmenity
+    {
+        public string id; public int x, z, rot, level = 1;
+        public double paid;     // what placing it cost (0: placed before this was kept); a sale never gives back more than half
+    }
 
     /// <summary>One line of the terminal's report: a need, how well it is met (0..1), and what to do about it.</summary>
     public sealed class Need
@@ -300,7 +304,7 @@ namespace Crosswind.Core
             if (PlaceBlocked(id, x, z, rot) != null) return false;
             double cost = AmenityCost(id), xp = State.ratingXp;
             State.money -= cost;
-            var item = new PlacedAmenity { id = id, x = x, z = z, rot = rot & 3 };
+            var item = new PlacedAmenity { id = id, x = x, z = z, rot = rot & 3, paid = cost };
             State.terminal.Add(item);
             AddRating(6);
             Count("upgrade", 1);
@@ -383,8 +387,14 @@ namespace Crosswind.Core
             return true;
         }
 
-        /// <summary>Sells one back for half of what the last one cost.</summary>
-        public double SellValue(PlacedAmenity p) { return Math.Floor(AmenityById(p.id).Cost * Math.Pow(1.45, Math.Max(0, Placed(p.id) - 1)) * Map.CostScale * 0.5); }
+        /// <summary>Sells one back for half of what the last one cost, the build discount counted, and never more than
+        /// half of what this one was bought for (a blueprint piece cost half, so it gives back a quarter).</summary>
+        public double SellValue(PlacedAmenity p)
+        {
+            double half = AmenityById(p.id).Cost * Math.Pow(1.45, Math.Max(0, Placed(p.id) - 1)) * Map.CostScale * (1 - Math.Min(0.6, Fx(Effect.BuildDiscount))) * 0.5;
+            if (p.paid > 0) half = Math.Min(half, p.paid * 0.5);
+            return Math.Floor(half);
+        }
 
         public bool SellAmenity(PlacedAmenity p)
         {

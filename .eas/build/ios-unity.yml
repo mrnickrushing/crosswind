@@ -16,7 +16,12 @@ build:
         name: Fetch and check the exported Xcode project
         command: |
           set -euo pipefail
-          BASE="https://github.com/mrnickrushing/crosswind/releases/download/ios-latest"
+          # The export of exactly the commit this build was started from (Tools/ios-export.sh publishes it under
+          # ios-<first 12 of the commit>), and check-export.py refuses any other.
+          COMMIT="${EAS_BUILD_GIT_COMMIT_HASH:-$(git rev-parse HEAD 2>/dev/null || true)}"
+          if ! [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]; then echo "no commit to build (got '$COMMIT')"; exit 1; fi
+          export EXPECT_COMMIT="$COMMIT"
+          BASE="https://github.com/mrnickrushing/crosswind/releases/download/ios-${COMMIT:0:12}"
           curl -fL --retry 3 -o /tmp/ios-xcode.zip "$BASE/ios-xcode.zip"
           curl -fL --retry 3 -o /tmp/ios-export.json "$BASE/ios-export.json"
           rm -rf ios && unzip -q /tmp/ios-xcode.zip -d .

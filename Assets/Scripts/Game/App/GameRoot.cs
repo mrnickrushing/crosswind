@@ -111,7 +111,8 @@ namespace Crosswind.Game
         {
             AppleAccount.Update();
             if (!_ready) return;
-            Sim.Tick(Time.deltaTime * Speed);
+            // Photo mode hides the HUD: a running shift waits for the player rather than running out unseen.
+            Sim.Tick(Hud.Instance != null && Hud.Instance.HoldsTime ? 0 : Time.deltaTime * Speed);
             GameCenter.Sync(Sim);
             if (Sim.State.tutorialDone) Ads.Start();      // no advert SDK during the first-run tutorial
             Ads.Tick();
@@ -134,15 +135,17 @@ namespace Crosswind.Game
 
 
         float _warnedAt = -999f;
-        public void Save(bool now = false)
+        /// <summary>Saves; false when the write failed (the player is told, at most every five minutes).</summary>
+        public bool Save(bool now = false)
         {
-            if (SaveSystem.Save(Sim.State)) { if (PendingCloud == null) CloudSave.Push(Sim.State, Sim.Stars, now); return; }
+            if (SaveSystem.Save(Sim.State)) { if (PendingCloud == null) CloudSave.Push(Sim.State, Sim.Stars, now); return true; }
             // Said at most every five minutes: a full device fails every save until space is freed.
             if (Hud.Instance != null && Time.unscaledTime - _warnedAt > 300f)
             {
                 _warnedAt = Time.unscaledTime;
                 Hud.Instance.Toast("Couldn't save your airport. Free some space on this device.");
             }
+            return false;
         }
 
         /// <summary>A newer save from another device, waiting for the player's choice (null: none).</summary>

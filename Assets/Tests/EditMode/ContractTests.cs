@@ -17,6 +17,7 @@ namespace Crosswind.Tests
             s.RealNow = () => _clock;
             s.State.money = 1e9;
             s.State.ratingXp = Content.StarXp[2];
+            s.State.firstCharter = Sim.CharterOver;     // these are about the ordinary market (the first charter: FirstCharterTests)
             for (int i = 0; i < 2; i++) s.Upgrade("stands");
             s.Upgrade("baggage"); s.Upgrade("runway"); s.Upgrade("runway");
             // A terminal that keeps up with fifty seats, so flights are judged on the ground crews.

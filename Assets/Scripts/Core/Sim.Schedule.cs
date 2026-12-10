@@ -120,11 +120,16 @@ namespace Crosswind.Core
             return d;
         }
 
-        /// <summary>Flights an hour the runway and the stands can turn around with the routes signed now.</summary>
-        public float HourlyCapacity()
+        /// <summary>Flights an hour the runway, the stands and the service crews can turn around with the routes signed now.</summary>
+        public float HourlyCapacity() { string limit; return HourlyCapacity(out limit); }
+
+        /// <summary>The same, and what sets it: "the runway", "the stands", "the wide-body stands" or a service's crews.</summary>
+        public float HourlyCapacity(out string limit)
         {
+            limit = null;
             if (State.contracts.Count == 0) return 0;
             double weight = 0, runway = 0, ground = 0, heavy = 0;
+            var crew = new double[Content.Departments.Length];
             foreach (var c in State.contracts)
             {
                 var r = Content.Routes[c.route]; var plane = Content.Aircraft[r.Class];
@@ -133,11 +138,21 @@ namespace Crosswind.Core
                 runway += w * 2 * plane.RunwaySeconds / RunwaySpeed;
                 ground += w * GroundSeconds(r);
                 if (Heavy(r.Class)) heavy += w * GroundSeconds(r);
+                foreach (var n in r.Needs) crew[(int)n] += w * plane.ServiceSeconds * Content.ServiceShare(n) / Math.Max(0.1f, CrewSpeed(n));
             }
             if (weight <= 0) return 0;
-            double byRunway = RunwayLanes * 3600.0 / (runway / weight), byStands = StandCount * 3600.0 / (ground / weight);
-            if (heavy > 0) byStands = Math.Min(byStands, HeavyStands * 3600.0 / (heavy / weight));
-            return (float)Math.Min(byRunway, byStands);
+            double cap = RunwayLanes * 3600.0 / (runway / weight); limit = "the runway";
+            double byStands = StandCount * 3600.0 / (ground / weight);
+            if (byStands < cap) { cap = byStands; limit = "the stands"; }
+            if (heavy > 0) { double byHeavy = HeavyStands * 3600.0 / (heavy / weight); if (byHeavy < cap) { cap = byHeavy; limit = "the wide-body stands"; } }
+            // A crew can only be at one aircraft: each service's crews turn round so many an hour.
+            for (int i = 0; i < crew.Length; i++)
+            {
+                if (crew[i] <= 0) continue;
+                double byCrew = Crews((Service)i) * 3600.0 / (crew[i] / weight);
+                if (byCrew < cap) { cap = byCrew; limit = "the " + Content.Facilities[Content.ServiceFacility((Service)i)].Name.ToLower() + " crews"; }
+            }
+            return (float)cap;
         }
 
         /// <summary>The hour that is most over capacity (-1: the day fits). Judged on <see cref="HourlyTraffic"/>, the
@@ -150,17 +165,22 @@ namespace Crosswind.Core
             return worst;
         }
 
+        /// <summary>After <see cref="AutoPlan"/>: why routes were left flying all day (null: every route got the slot it wanted).</summary>
+        public string PlanNote { get; private set; }
+
         /// <summary>
         /// Plans the day for you: the best-paying routes take the slots that pay them most, as long as the slot still
         /// fits under what the airport can handle; whatever doesn't fit stays all day. Returns how many routes moved.
         /// </summary>
         public int AutoPlan()
         {
+            PlanNote = null;
             if (!PlannerOpen) return 0;
             State.plansMade++;
+            int crowded = 0; string limit;
             var before = State.contracts.Select(c => c.slot).ToList();
             foreach (var c in State.contracts) c.slot = 0;
-            float cap = HourlyCapacity();
+            float cap = HourlyCapacity(out limit);
             // The forecast with every route flying all day, then kept up to date as each route takes its slot (the same
             // sums as HourlyTraffic, without adding the whole day up again for every slot tried).
             var swell = Swell(); var load = HourlyTraffic();
@@ -178,10 +198,16 @@ namespace Crosswind.Core
                     if (fits) { best = slot; bestPay = SlotPay(r, slot); }
                 }
                 c.slot = best;
+                if (best == 0 && Enumerable.Range(1, 4).Any(sl => (sl != 4 || NightOps) && SlotPay(r, sl) > 1f / 0.75f)) crowded++;      // a slot would have paid, none had room
                 if (best > 0) for (int h = 0; h < 24; h++) load[h] = (float)(load[h] - rate * swell[h] + (InSlot(best, h) ? rate * SlotRate : 0));
             }
             int moved = 0;
             for (int i = 0; i < before.Count; i++) if (before[i] != State.contracts[i].slot) moved++;
+            // What held it back, for the planner to say.
+            if (crowded > 0 && limit != null)
+                PlanNote = crowded + (crowded == 1 ? " route would pay more in a slot, but its hours are full: " : " routes would pay more in a slot, but those hours are full: ") + limit + (limit.EndsWith("s") ? " are" : " is") + " the limit";
+            else if (State.contracts.Count > 0 && !State.contracts.Exists(c => c.slot > 0))
+                PlanNote = "No route here pays more in a slot than it does flying all day";
             Changed?.Invoke();
             return moved;
         }

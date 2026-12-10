@@ -341,7 +341,7 @@ namespace Crosswind.Core
                     foreach (var j in f.jobs)
                     {
                         if (j.done) continue;
-                        if (!j.dispatched) { if (Automated(j.service) && CrewFree(j.service)) j.dispatched = true; else { Waited(f, j.service, dt); continue; } }
+                        if (!j.dispatched) { if (Sends(f, j)) j.dispatched = true; else { Waited(f, j.service, dt); continue; } }
                         j.left -= dt * CrewSpeed(j.service);
                         if (j.left <= 0) { j.done = true; Changed?.Invoke(); }
                     }
@@ -355,6 +355,9 @@ namespace Crosswind.Core
                         // Doors closed. In snow it is sprayed first (with a pad to do it); a jet then needs its tug.
                         if (Weather == Weather.Snow && Crews(Service.Deice) > 0) f.jobs.Add(new ServiceJob { service = Service.Deice, left = plane.ServiceSeconds * Content.ServiceShare(Service.Deice) });
                         if (r.Needs.Contains(Service.Pushback)) f.jobs.Add(new ServiceJob { service = Service.Pushback, left = plane.ServiceSeconds * Content.ServiceShare(Service.Pushback) });
+                        // An order given ahead for something it turns out not to need (the snow stopped) comes off the list.
+                        int wanted = 0; foreach (var j in f.jobs) if (!j.done) wanted |= Bit(j.service);
+                        f.orders &= wanted;
                         FlightChanged?.Invoke(f);
                         Changed?.Invoke();
                     }
@@ -363,7 +366,7 @@ namespace Crosswind.Core
                     if (next != null)
                     {
                         if (next.service == Service.Deice) f.held += dt;      // the weather's delay, not the airport's
-                        if (!next.dispatched) { if (Automated(next.service) && CrewFree(next.service)) next.dispatched = true; else { if (next.service != Service.Deice) Waited(f, next.service, dt); return; } }
+                        if (!next.dispatched) { if (Sends(f, next)) next.dispatched = true; else { if (next.service != Service.Deice) Waited(f, next.service, dt); return; } }
                         next.left -= dt * CrewSpeed(next.service);
                         if (next.left <= 0) { next.done = true; Changed?.Invoke(); }
                         return;
@@ -450,12 +453,13 @@ namespace Crosswind.Core
             get
             {
                 foreach (var f in State.flights)
-                    if (f.phase == Phase.Service) { foreach (var j in f.jobs) if (!j.dispatched && !j.done) yield return (f, j); }
-                    else if (f.phase == Phase.Board && f.boarded) { var j = f.jobs.Find(x => !x.done); if (j != null && !j.dispatched) yield return (f, j); }
+                    if (f.phase == Phase.Service) { foreach (var j in f.jobs) if (!j.dispatched && !j.done && !Ordered(f, j.service)) yield return (f, j); }
+                    else if (f.phase == Phase.Board && f.boarded) { var j = f.jobs.Find(x => !x.done); if (j != null && !j.dispatched && !Ordered(f, j.service)) yield return (f, j); }
             }
         }
 
-        /// <summary>The player sends a crew: false when every crew of that service is busy.</summary>
+        /// <summary>The player sends a crew. With every crew of that service busy, the dispatcher holds the order
+        /// (<see cref="Ordered"/>: the crew goes when one is free); false when it can't, or before there is a dispatcher.</summary>
         public bool Dispatch(int flightId, Service s)
         {
             var f = State.flights.Find(x => x.id == flightId);
@@ -463,7 +467,14 @@ namespace Crosswind.Core
             var j = f.jobs.Find(x => x.service == s && !x.dispatched && !x.done);
             if (j == null) return false;
             if (f.phase == Phase.Board && f.jobs.Find(x => !x.done) != j) return false;      // the spray comes before the tug
-            if (!CrewFree(s)) { Toast?.Invoke("Every " + Content.Facilities[Content.ServiceFacility(s)].Name.ToLower() + " crew is busy"); return false; }
+            if (Ordered(f, s)) return false;      // already on the list
+            if (!CrewFree(s))
+            {
+                if (Order(flightId, s)) return true;
+                string why = DispatcherOpen ? OrderBlocked(flightId, s) : null;
+                Toast?.Invoke("Every " + Content.Facilities[Content.ServiceFacility(s)].Name.ToLower() + " crew is busy" + (why != null ? ". " + why : ""));
+                return false;
+            }
             j.dispatched = true;
             Changed?.Invoke();
             return true;

@@ -37,6 +37,17 @@ namespace Crosswind.Core
             return (landing + pax + fuel + retail + cargo) * IncomeScale * SpecClassPay(r.Class);
         }
 
+        /// <summary>
+        /// What multiplies a flight's value on this route, the same for a flight flown and for the estimate of what
+        /// the airport earns unwatched: its terms, its slot, and for your own airline its aircraft's upkeep, for
+        /// another's the relationship, your fees, the partnership and your reputation with it. (A rush hour and a
+        /// dry tank belong to the moment, not to the route.)
+        /// </summary>
+        public double RoutePay(RouteDef r, int terms, int slot)
+        {
+            return TermsPay(terms) * SlotPay(r, slot) * (r.Airline == "own" ? OwnPay * MaintenancePay(r.Class) : RelationPay(r.Airline) * FeePay * PartnerPay(r.Airline) * RepPay(r.Airline));
+        }
+
         /// <summary>The least a flight on this route spends at its stand with every crew to hand: off, serviced, on, pushed back, taxiing.</summary>
         public double GroundSeconds(RouteDef r)
         {
@@ -58,7 +69,7 @@ namespace Crosswind.Core
             // Dry tanks: an outside supplier fuels the aircraft and keeps most of the margin.
             bool dry = !DrawFuel(r);
             if (dry) { value -= parts[2] * (1 - DryMargin) * IncomeScale; parts[2] *= DryMargin; }
-            double paid = value * (State.time < State.rushUntil ? 2 : 1) * TermsPay(terms) * SlotPay(r, f.slot) * (r.Airline == "own" ? OwnPay * MaintenancePay(r.Class) : RelationPay(r.Airline) * FeePay * PartnerPay(r.Airline) * RepPay(r.Airline));
+            double paid = value * (State.time < State.rushUntil ? 2 : 1) * RoutePay(r, terms, f.slot);
             if (r.Airline == "own") FleetFlew(r.Class);
             if (r.Airline != "own") Relate(r.Airline, (onTime ? 0.4f : -2.5f) + FeeMoodPerFlight + SpecMood(r.Airline));
             if (r.Airline != "own") CountDeal(r, onTime, paid);
@@ -140,7 +151,7 @@ namespace Crosswind.Core
                 standLoad += perSec * ground;
                 if (Heavy(r.Class)) heavyLoad += perSec * ground;
                 foreach (var n in r.Needs) crewLoad[(int)n] += perSec * plane.ServiceSeconds * Content.ServiceShare(n) / Math.Max(0.1f, CrewSpeed(n));
-                perSecond += perSec * FlightValue(r, true) * TermsPay(c.terms) * SlotPay(r, c.slot) * (r.Airline == "own" ? 1 : FeePay);
+                perSecond += perSec * FlightValue(r, true) * RoutePay(r, c.terms, c.slot);
             }
             if (perSecond <= 0) return ParkingRate;
             // The tightest bottleneck scales everything down.

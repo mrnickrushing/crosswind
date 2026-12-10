@@ -28,6 +28,11 @@ namespace Crosswind.Core
         public int flown, onTime, served, pleased;
         public int lastDay = -1;        // the airport day its last flight came in
         public bool airborne;           // one of its flights is here now
+        public bool first;              // the first charter: planned by hand, and explained afterwards (Sim.FirstCharter)
+        public int tag;                 // a follow-up to the first charter: 1 the peak one, 2 the quiet one
+        // Its last flight, for the card that explains the marks.
+        public float used, allowed, waitedFor;
+        public int gradeGot;
     }
 
     /// <summary>A finished contract, as the track record keeps it.</summary>
@@ -197,15 +202,17 @@ namespace Crosswind.Core
         void Market()
         {
             if (ContractsOpen && RealNow() >= State.marketAt) RollMarket();
+            FirstCharterTick();
         }
 
         /// <summary>Puts a new set of offers on the market: more of them, and longer ones, as the airport and its name grow.</summary>
         public void RollMarket()
         {
+            var keep = State.firstCharter == CharterOffered ? OfferById(State.firstCharterId) : null;
             State.market.Clear();
             State.marketAt = RealNow() + MarketSeconds;
             var lines = KnownAirlines.Where(Active).ToList();
-            if (lines.Count == 0) { Changed?.Invoke(); return; }
+            if (lines.Count == 0) { KeepFirstCharter(keep); Changed?.Invoke(); return; }
             int want = Math.Min(8, 3 + Stars / 2);
             var top = MaxClass;
             for (int tries = 0; tries < 40 && State.market.Count < want; tries++)
@@ -236,6 +243,7 @@ namespace Crosswind.Core
                 b.rep = (int)Math.Round((b.flights == 1 ? 12 + 6 * b.plane : b.flights * (4 + 2 * b.plane)) * (b.kind == Vip ? 2 : b.kind == Freight ? 1.3 : 1));
                 State.market.Add(b);
             }
+            KeepFirstCharter(keep);
             Changed?.Invoke();
         }
 
@@ -269,7 +277,9 @@ namespace Crosswind.Core
             State.market.Remove(b);
             State.bookings.Add(b);
             State.contractsSigned++;
-            if (!AutoPlace(b)) Toast?.Invoke(FlightNo(b) + " has no free stand in its hours: plan it in OPS");
+            // The first charter is the player's to plan: its stand and its hour are the lesson.
+            if (b.first) State.firstCharter = CharterSigned;
+            else if (!AutoPlace(b)) Toast?.Invoke(FlightNo(b) + " has no free stand in its hours: plan it in OPS");
             AddRating(4 * (b.plane + 1));
             Changed?.Invoke();
             return true;
@@ -281,6 +291,7 @@ namespace Crosswind.Core
             var b = Booking(id);
             if (b == null) return false;
             State.bookings.Remove(b);
+            if (b.first) State.firstCharter = CharterOver;
             foreach (var f in State.flights) if (f.contract == id) f.contract = 0;
             int lost = Math.Max(1, b.rep / 4);
             AddRep(b.airline, -lost);
@@ -441,6 +452,7 @@ namespace Crosswind.Core
             if (onTime) b.onTime++;
             if (!dry) b.served++;
             if (GradeIndex(Satisfaction) <= b.grade) b.pleased++;
+            b.used = (float)(State.time - f.parkedAt - f.held); b.allowed = OnTimeTarget(Content.Routes[f.route]); b.waitedFor = f.waited; b.gradeGot = GradeIndex(Satisfaction);
             if (b.flown >= b.flights) Finish(b);
         }
 
@@ -481,7 +493,8 @@ namespace Crosswind.Core
                 onTime = b.onTime, served = b.served, pleased = b.pleased, punctual = punctual, serviced = serviced, standards = standards, rep = rep, paid = paid,
             };
             Keep(rec);
-            Toast?.Invoke(FlightNo(b) + " contract done, " + marks + " of 3 marks: +" + Format.Money(paid) + ", +" + rep + " reputation with " + Content.Airlines[b.airline].Name);
+            if (b.first && State.firstCharter == CharterSigned) DebriefFirst(b, rec);
+            else Toast?.Invoke(FlightNo(b) + " contract done, " + marks + " of 3 marks: +" + Format.Money(paid) + ", +" + rep + " reputation with " + Content.Airlines[b.airline].Name);
             ContractDone?.Invoke(rec);
             Changed?.Invoke();
         }

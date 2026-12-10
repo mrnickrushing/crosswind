@@ -333,3 +333,24 @@ Tools/unity-test.sh                          # EditMode tests in the Editor, or 
 - **iOS export** (`Tools/ios-export.sh`, `Tools/check-export.py`): publishes only a committed state on main, with
   `ios-export.json` (commit, version, run, zip SHA-256). The Codemagic job (train repo, branch `codemagic/crosswind`)
   runs `check-export.py` before signing; start it with `EXPECT_COMMIT=<sha>`.
+
+## Running the airport (after 1.0)
+
+- **Dispatcher** (`Core/Sim.Dispatcher.cs`): after the first flight handled by hand (`DispatcherFlights`), a job whose
+  crew is busy, or that isn't wanted yet, can be queued (`Order`, `FlightState.orders`, `DispatcherSlots` = 2 + tower / 2);
+  the crew goes the moment it is free and the aircraft is ready (`Sends`). Managed services are never queued (their
+  manager sends them). `Dispatch` on a busy crew queues instead of refusing.
+- **Flight board** (`Hud.Board.cs`): a dispatch queue. Urgent rows (`QueueRank`) carry the stand, the next job as a
+  button (`JobFor`: SEND / QUEUE / QUEUED / BUSY) and the time left (`Sim.TimeLeft`); a tap anywhere else on the row
+  centres the aircraft and opens its card with the same button (`OpenFlight`, `Hud.Guide.cs`). The compact view stays.
+  Service bubbles show the same clock and a QUEUED state.
+- **First charter** (`Core/Sim.FirstCharter.cs`, `Hud.Charter.cs`; `State.firstCharter` is its stage): when contracts
+  open, one charter from an airline already flying here stays at the top of the market until signed. It is **not**
+  auto-placed: the player picks its stand and hour in the planner. When it has left, a card gives the three marks and
+  the decision behind each (`DebriefWhy`), then the airline offers two follow-ups (`CharterChoice`: the busiest part of
+  the day at `PeakPay`, or the quietest). Airports that already flew contracts skip it. Tests about the ordinary market
+  set `firstCharter = CharterOver`.
+- **Forecasts**: `RoutePay(route, terms, slot)` is the one multiplier both a landed flight (`Pay`) and the away
+  estimate (`IdleRate`) use. `HourlyCapacity(out limit)` counts service crews and names what limits the hour;
+  `PlanNote` says why AUTO PLAN left a route where it was. The AIRLINES sheet says on each route whether it flies
+  while away (`AwayNote`).

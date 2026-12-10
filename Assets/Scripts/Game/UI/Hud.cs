@@ -28,7 +28,7 @@ namespace Crosswind.Game
         float _refreshIn, _toastT, _bannerT;
         double _shownMoney;
 
-        sealed class ServiceButton { public RectTransform Rt; public Image Bg, Tail, Icon; public Text Label; public int Flight; public Service Service; }
+        sealed class ServiceButton { public RectTransform Rt; public Image Bg, Tail, Icon; public Text Label, Clock; public int Flight; public Service Service; }
         sealed class Pop { public RectTransform Rt; public CanvasGroup Group; public Vector3 World; public Vector2 At, Drift; public bool Screen; public float Age, Life = 1.7f; }
 
         static readonly string[] TabNames = { "BUILD", "AIRLINES", "STAFF", "RESEARCH", "EMPIRE", "FRIENDS", "OPS" };
@@ -349,6 +349,7 @@ namespace Crosswind.Game
             UpdateFeedback();
             UpdateRate();
             UpdateCoop();
+            UpdateCharter();
         }
 
         static void Outline(Text t) { var o = t.gameObject.AddComponent<Outline>(); o.effectColor = new Color(0, 0, 0, 0.75f); o.effectDistance = new Vector2(2, -2); }
@@ -389,9 +390,16 @@ namespace Crosswind.Game
                         if (c.z < 0) { k++; continue; }
                         var b = ButtonAt(used++);
                         b.Flight = f.id; b.Service = j.service;
-                        b.Bg.color = _sim.CrewFree(j.service) ? ServiceColor(j.service) : Ui.Off;
+                        // Held by the dispatcher: a quiet bubble (tap to take the order back). A busy crew: grey, and with a
+                        // dispatcher a tap queues it.
+                        bool ordered = _sim.Ordered(f, j.service);
+                        b.Bg.color = ordered ? QueuedTint : _sim.CrewFree(j.service) ? ServiceColor(j.service) : Ui.Off;
                         b.Tail.color = b.Bg.color;
-                        b.Label.text = ServiceWord(j.service);
+                        b.Label.text = ordered ? "QUEUED" : ServiceWord(j.service);
+                        // From the second flight on, the time it has left to leave on time rides on the bubble.
+                        bool clock = _sim.DispatcherOpen && k == 0;
+                        if (b.Clock.gameObject.activeSelf != clock) b.Clock.gameObject.SetActive(clock);
+                        if (clock) { Color tc; b.Clock.text = TimeLeftText(f, out tc); b.Clock.color = tc; }
                         b.Icon.sprite = Ui.Art(ServiceIcon(j.service));
                         b.Rt.anchoredPosition = new Vector2(c.x + (k - (waiting - 1) / 2f) * 150, c.y + 20 + Mathf.Sin(Time.unscaledTime * 5 + f.id) * 6);
                         k++;
@@ -418,7 +426,14 @@ namespace Crosswind.Game
                 sb.Label.transform.SetParent(sb.Bg.transform, false); sb.Label.transform.SetAsLastSibling();
                 sb.Label.rectTransform.Place(new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 16), new Vector2(140, 34));
                 sb.Label.fontSize = 28; Outline(sb.Label);
-                b.onClick.AddListener(() => { if (_sim.Dispatch(sb.Flight, sb.Service)) { _dirty = true; Sfx.Play("dispatch", 0.7f); TutorialDispatched(); } else Sfx.Play("error", 0.5f); });
+                sb.Clock = Ui.Label("Clock", sb.Rt, "", 30, Amber, TextAnchor.MiddleCenter); sb.Clock.raycastTarget = false;
+                sb.Clock.rectTransform.Place(new Vector2(0.5f, 1), new Vector2(0.5f, 0), new Vector2(0, 2), new Vector2(150, 36));
+                Outline(sb.Clock);
+                b.onClick.AddListener(() =>
+                {
+                    var fl = _sim.State.flights.Find(x => x.id == sb.Flight);
+                    DoJob(sb.Flight, _sim.Ordered(fl, sb.Service) ? Job.Queued : Job.Send, sb.Service);
+                });
                 _serviceButtons.Add(sb);
             }
             _serviceButtons[i].Rt.gameObject.SetActive(true);

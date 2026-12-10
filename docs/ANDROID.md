@@ -20,9 +20,9 @@ Upload: `play-publish upload com.rushingtech.crosswind android/crosswind.aab --t
 ## What differs from the iPhone game
 
 - **Purchases**: RevenueCat, Play Store app in the Crosswind project (`RevenueCatStore.GoogleKey`). Play has only
-  "one-time products": in RevenueCat set `crosswind.starter`, `crosswind.double` and `crosswind.adpass` to
-  Non-consumable so Restore brings them back. RevenueCat needs the Play service-account JSON uploaded on the app's page
-  (owner: it is a credential) before it can check a purchase; until then buying fails safely.
+  "one-time products", so their kind is set in RevenueCat. The Play service-account JSON
+  (`~/.android-keys/revenuecat-play.json`) is uploaded and valid; the seven products are imported (starter, double and
+  adpass non-consumable, the rest consumable).
 - **Adverts**: AdMob app "Crosswind Android" `ca-app-pub-2509790196257770~3512660474`, rewarded unit
   `.../5895281230` (`Ads.cs`); debug builds use Google's Android test unit. The manifest removes the advertising-ID
   permissions (non-personalised adverts): Play Console's "uses an advertising ID" is **No**.
@@ -41,7 +41,9 @@ Upload: `play-publish upload com.rushingtech.crosswind android/crosswind.aab --t
 A personal developer account must run a closed test with 12 testers for 14 days before production opens. App
 content was declared on 2026-12-10: privacy policy `https://mrnickrushing.github.io/crosswind/privacy.html`,
 adverts yes, no sign-in, advertising ID no, target audience 13 and over, not a government, financial or health app,
-data safety from `~/Documents/google-play/data-safety/crosswind.csv`. The content rating questionnaire (IARC terms,
-contact email) and the store contact details are the owner's. Data safety: purchase history and an app user
+data safety from `~/Documents/google-play/data-safety/crosswind.csv`. Content rating (IARC, contact admin@rushingtechnologies.com):
+game; alcohol referenced rarely (bar and lounge props); digital purchases including random items (team crates can be
+bought with gems); nothing else. Store settings: Game > Simulation, contact admin@rushingtechnologies.com, website
+https://mrnickrushing.github.io/crosswind/. 1.0 (167) is rolled out on the internal track (testers only). Data safety: purchase history and an app user
 id (RevenueCat), anonymous play statistics (can be turned off), AdMob's data for rewarded adverts; nothing sold, no
 tracking, encrypted in transit, deletion through Settings > Erase everything.

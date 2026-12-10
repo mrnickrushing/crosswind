@@ -59,7 +59,7 @@ namespace Crosswind.Game
                 {
                     // A holding pattern south of the field, stacked by flight.
                     _holdAngle += Time.deltaTime * GameRoot.Speed * 0.35f;
-                    var c = new Vector3(Layout.RunwayX - 18, 22 + (Flight.id % 4) * 4, -half - 75);
+                    var c = new Vector3(Layout.ArrivalX(_sim) - 18, 22 + (Flight.id % 4) * 4, -half - 75);
                     pos = c + new Vector3(Mathf.Cos(_holdAngle), 0, Mathf.Sin(_holdAngle)) * 26;
                     dir = new Vector3(-Mathf.Sin(_holdAngle), 0, Mathf.Cos(_holdAngle));
                     break;
@@ -68,8 +68,9 @@ namespace Crosswind.Game
                 {
                     float z0 = -half - 60, zTouch = -half + 14, zEnd = Layout.ExitZ(_sim);
                     float flare = 0.42f;
-                    if (p < flare) { float q = p / flare; pos = new Vector3(Layout.RunwayX, Mathf.Lerp(16, 0, q * q * (3 - 2 * q)), Mathf.Lerp(z0, zTouch, q)); }
-                    else { float q = (p - flare) / (1 - flare); pos = new Vector3(Layout.RunwayX, 0, Mathf.Lerp(zTouch, zEnd, 1 - (1 - q) * (1 - q))); }
+                    float ax = Layout.ArrivalX(_sim);       // the parallel runway once there is one: arrivals land there
+                    if (p < flare) { float q = p / flare; pos = new Vector3(ax, Mathf.Lerp(16, 0, q * q * (3 - 2 * q)), Mathf.Lerp(z0, zTouch, q)); }
+                    else { float q = (p - flare) / (1 - flare); pos = new Vector3(ax, 0, Mathf.Lerp(zTouch, zEnd, 1 - (1 - q) * (1 - q))); }
                     dir = Vector3.forward;
                     break;
                 }

@@ -55,6 +55,9 @@ namespace Crosswind.Core
                 for (int i = Math.Max(0, State.coopClaimed); i < earned && i < CoopGems.Length; i++) State.coopCarryGems += CoopGems[i];
                 int pairs = Math.Max(State.coopPairEarned, PairReachedNow(earned));
                 for (int i = Math.Max(0, State.coopPairClaimed); i < pairs && i < CoopPairGems.Length; i++) State.coopCarryGems += CoopPairGems[i];
+                // What the week was credited with, for when the server's final figures for it come in.
+                State.coopPrevWeek = State.coopWeek; State.coopPrevMine = State.coopPassengers;
+                State.coopPrevEarned = earned; State.coopPrevPairs = pairs; State.coopPrevBest = State.coopBestStreak;
             }
             State.coopWeek = Week; State.coopPassengers = 0; State.coopFriends = 0; State.coopMembers = 1; State.coopClaimed = 0; State.coopEarned = 0;
             State.coopStreak = 0; State.coopBestStreak = 0; State.coopFriendStreak = 0; State.coopStreakBy = ""; State.coopTopName = ""; State.coopTopPassengers = 0;
@@ -184,6 +187,37 @@ namespace Crosswind.Core
         /// ignored. The friends' part is kept, so the group total moves with your own flights between reports.
         /// </summary>
         public bool SetCoopGroup(int week, long total, long mine, int members) { return SetCoopGroup(week, total, mine, members, 0, 0, "", "", 0); }
+
+        /// <summary>
+        /// Last week's final figures from the server (the group's total, yours, the head count, your run and the
+        /// longest of your friends'). The week was credited from what this device last heard before it turned over, so
+        /// a friend who reported after that could have taken the group over another tier: those tiers are added to the
+        /// gems waiting to be claimed (<see cref="CoopCarry"/>), once. Returns the gems added.
+        /// </summary>
+        public int SettleCoopWeek(int week, long total, long mine, int members, int myStreak, int friendStreak)
+        {
+            RollCoop();
+            if (week < 0 || week != State.coopPrevWeek) return 0;
+            long friends = Math.Max(0, total - Math.Max(0, mine));
+            long group = Math.Max(State.coopPrevMine, mine) + friends;
+            int m = Math.Max(1, Math.Min(CoopMaxMembers, members)), earned = 0;
+            foreach (var t in CoopTargets(m)) if (group >= t) earned++;
+            earned = Math.Max(earned, State.coopPrevEarned);
+            int best = Math.Max(State.coopPrevBest, Math.Max(myStreak, friendStreak)), pairs = 0;
+            while (pairs < CoopStreaks.Length && pairs < earned && best >= CoopStreaks[pairs]) pairs++;
+            pairs = Math.Max(pairs, State.coopPrevPairs);
+            int gems = 0;
+            for (int i = State.coopPrevEarned; i < earned && i < CoopGems.Length; i++) gems += CoopGems[i];
+            for (int i = State.coopPrevPairs; i < pairs && i < CoopPairGems.Length; i++) gems += CoopPairGems[i];
+            State.coopPrevEarned = earned; State.coopPrevPairs = pairs; State.coopPrevBest = best;
+            if (gems > 0)
+            {
+                State.coopCarryGems += gems;
+                Toast?.Invoke("Last week's co-op goal finished higher than it looked: +" + gems + " gems to claim");
+                Changed?.Invoke();
+            }
+            return gems;
+        }
 
         /// <summary>The same with the week's second half: your longest run as the server holds it, the longest among your
         /// friends and whose it is, and the friend who handled the most passengers.</summary>

@@ -23,6 +23,28 @@ namespace Crosswind.Tests
         }
 
         [Test]
+        public void AFriendsLateReportStillPaysLastWeeksTier()
+        {
+            double clock = 1_800_000_000;
+            var s = Airport(() => clock);
+            int week = s.Week;
+            // This device last heard 4,000 of 4,500 (two of you): no tier yet when the week turns.
+            Assert.IsTrue(s.SetCoopGroup(week, 4000, 1000, 2));
+            s.State.coopPassengers = 1000;
+            Assert.AreEqual(0, s.CoopReached);
+            clock += 7 * 86400;
+            Assert.AreEqual(week + 1, s.Week);
+            Assert.AreEqual(0, s.CoopCarry, "nothing reached as far as this device knew");
+            // The friend's last report of that week arrived later: the server's final total is 5,000.
+            Assert.AreEqual(Sim.CoopGems[0], s.SettleCoopWeek(week, 5000, 1000, 2, 0, 0));
+            Assert.AreEqual(Sim.CoopGems[0], s.CoopCarry, "the tier waits to be claimed");
+            Assert.AreEqual(0, s.SettleCoopWeek(week, 5000, 1000, 2, 0, 0), "paid once");
+            Assert.AreEqual(0, s.SettleCoopWeek(week - 1, 99999, 0, 1, 0, 0), "only the week that just ended");
+            Assert.AreEqual(0, s.SettleCoopWeek(week, 100, 100, 1, 0, 0), "a lower total never takes one back");
+            Assert.AreEqual(Sim.CoopGems[0], s.CoopCarry);
+        }
+
+        [Test]
         public void TheGoalGrowsWithTheGroup()
         {
             CollectionAssert.AreEqual(new long[] { 2500, 10000, 30000, 80000 }, Sim.CoopTargets(1), "alone");

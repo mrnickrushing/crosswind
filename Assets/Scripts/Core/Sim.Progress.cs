@@ -198,7 +198,7 @@ namespace Crosswind.Core
             "ambitionsClaimed", "ambitionsSet", "cheapFills", "checksDone", "plansMade", "ordersGiven", "firstCharter", "firstCharterId", "shiftNextAt", "shiftTurn", "shiftsWon", "shiftGemDay", "perk", "perkArg", "blueprint", "freeCrateAt", "marketSeed",
             "nextBookingId", "contractsSigned", "contractsDone", "fullMarks", "recruitTokens", "wanted", "wantedMissed",
             "boardWeek", "board", "boardHired", "momentsKept", "journal", "journalPaid", "journalSet", "legacy", "trophies", "coopWeek",
-            "coopPassengers", "coopFriends", "coopMembers", "coopClaimed", "coopEarned", "coopCarryGems", "coopStreak", "coopBestStreak", "coopFriendStreak", "coopStreakBy", "coopTopName", "coopTopPassengers", "coopPairClaimed", "coopPairEarned", "liveryPattern", "liveryTrim", "emblem", "fleetBest",
+            "coopPassengers", "coopFriends", "coopMembers", "coopClaimed", "coopEarned", "coopCarryGems", "coopStreak", "coopBestStreak", "coopFriendStreak", "coopStreakBy", "coopTopName", "coopTopPassengers", "coopPairClaimed", "coopPairEarned", "coopPrevWeek", "coopPrevEarned", "coopPrevPairs", "coopPrevBest", "coopPrevMine", "liveryPattern", "liveryTrim", "emblem", "fleetBest",
             "airlineName", "daysAtA",
         };
 

@@ -60,7 +60,8 @@ test("the group total is you plus your mutual friends this week, and the goal gr
   let r = await report(a, 1000);
   assert.equal(r.status, 200);
   assert.deepEqual(r.body, { ok: true, week, mine: 1000, total: 1000, members: 1, tiers: [2500, 10000, 30000, 80000],
-    streak: 0, friendStreak: 0, streakBy: "", topName: "", topPassengers: 0 });
+    streak: 0, friendStreak: 0, streakBy: "", topName: "", topPassengers: 0,
+    last: { week: week - 1, mine: 0, total: 0, members: 1, streak: 0, friendStreak: 0 } });
 
   assert.equal((await call("/v1/friends/add", { code: b.code }, a.token)).status, 200);
   assert.equal((await call("/v1/friends/add", { code: c.code }, a.token)).status, 200);
@@ -105,6 +106,18 @@ test("the group total is you plus your mutual friends this week, and the goal gr
   assert.equal(env.DB.db.prepare("SELECT COUNT(*) AS n FROM coop WHERE player = ? AND week < ?").get(a.id, week - 2).n, 0);
   assert.equal((await call("/v1/delete", "", a.token)).status, 200);
   assert.equal(env.DB.db.prepare("SELECT COUNT(*) AS n FROM coop WHERE player = ?").get(a.id).n, 0);
+});
+
+test("last week's final figures come back, a friend's report after the turn of the week included", async () => {
+  const a = await player("Lima"), b = await player("Mike");
+  assert.equal((await call("/v1/friends/add", { code: b.code }, a.token)).status, 200);
+  await call("/v1/coop/report", { week: week - 1, passengers: 2000, streak: 9 }, a.token);
+  // Echo's game turned the week over here; Foxtrot's last report of the old week arrives afterwards.
+  await call("/v1/coop/report", { week: week - 1, passengers: 3000, streak: 4 }, b.token);
+  const r = await call("/v1/coop/report", { week, passengers: 10, streak: 1 }, a.token);
+  assert.equal(r.status, 200);
+  assert.deepEqual(r.body.last, { week: week - 1, mine: 2000, total: 5000, members: 2, streak: 9, friendStreak: 4 });
+  assert.equal(r.body.total, 10, "this week's own count is unchanged");
 });
 
 test("the reply names who helped: the friend with the longest streak and the one who carried the most", async () => {

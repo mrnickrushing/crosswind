@@ -284,12 +284,15 @@ namespace Crosswind.Core
             TickReach();
             Live(dt);
             Arrivals();
-            int runwayBusy = State.flights.Count(f => f.phase == Phase.Landing || f.phase == Phase.Takeoff);
+            // Runway use: one movement at a time on one runway; with the parallel runway (RunwayLanes 2) arrivals land on
+            // it and departures leave from the first, one of each at a time, so no two ever share a runway.
+            var runways = new int[2];
+            foreach (var f in State.flights) if (f.phase == Phase.Landing) runways[1]++; else if (f.phase == Phase.Takeoff) runways[0]++;
             // Departures go before arrivals: clearing the ground is what frees a stand.
             // (A shift's aircraft are brought in ahead of the pattern: the tower clears the stack first.)
             bool shiftOn = ShiftOn;
             foreach (var f in State.flights.OrderBy(f => f.phase == Phase.TaxiOut ? 0 : 1).ThenBy(f => shiftOn && f.shift ? 0 : 1).ThenBy(f => f.id).ToList())
-                Advance(f, dt, ref runwayBusy);
+                Advance(f, dt, runways);
             State.flights.RemoveAll(f => f.phase == Phase.Gone);
             State.incomeRate *= Math.Pow(0.5, dt / 60.0);       // the rate forgets with a one-minute half-life
         }
@@ -315,18 +318,26 @@ namespace Crosswind.Core
             }
         }
 
-        void Advance(FlightState f, float dt, ref int runwayBusy)
+        /// <summary>Whether a landing (or a take-off) can have the runway now, given what is on the runways.</summary>
+        bool RunwayFree(int[] runways, bool landing)
+        {
+            if (RunwayClosed) return false;
+            if (RunwayLanes >= 2) return runways[landing ? 1 : 0] == 0;
+            return runways[0] + runways[1] == 0;
+        }
+
+        void Advance(FlightState f, float dt, int[] runways)
         {
             var r = Content.Routes[f.route];
             var plane = Content.Aircraft[r.Class];
             switch (f.phase)
             {
                 case Phase.Approach:
-                    if (runwayBusy >= RunwayLanes || RunwayClosed) return;
+                    if (!RunwayFree(runways, true)) return;
                     int stand = f.contract != 0 ? BookedStand(f, r.Class) : FreeStand(r.Class);
                     if (stand < 0) return;
                     f.stand = stand;
-                    runwayBusy++;
+                    runways[1]++;
                     Enter(f, Phase.Landing, plane.RunwaySeconds / RunwaySpeed);
                     WearRunway(r.Class);
                     NoteLanding(r.Class);
@@ -389,8 +400,8 @@ namespace Crosswind.Core
                     return;
                 case Phase.TaxiOut:
                     if (f.timer > 0) { f.timer -= dt; return; }
-                    if (runwayBusy >= RunwayLanes || RunwayClosed) return;         // holding short
-                    runwayBusy++;
+                    if (!RunwayFree(runways, false)) return;                         // holding short
+                    runways[0]++;
                     f.stand = -1;
                     Enter(f, Phase.Takeoff, plane.RunwaySeconds / RunwaySpeed);
                     WearRunway(r.Class);

@@ -39,7 +39,9 @@ Upload: `play-publish upload com.rushingtech.crosswind android/crosswind.aab --t
 ## Before production
 
 A personal developer account must run a closed test with 12 testers for 14 days before production opens. App
-content (privacy policy `https://mrnickrushing.github.io/crosswind/privacy.html`, adverts: yes, content rating,
-target audience, data safety) is declared in Play Console by the owner. Data safety: purchase history and an app user
+content was declared on 2026-12-10: privacy policy `https://mrnickrushing.github.io/crosswind/privacy.html`,
+adverts yes, no sign-in, advertising ID no, target audience 13 and over, not a government, financial or health app,
+data safety from `~/Documents/google-play/data-safety/crosswind.csv`. The content rating questionnaire (IARC terms,
+contact email) and the store contact details are the owner's. Data safety: purchase history and an app user
 id (RevenueCat), anonymous play statistics (can be turned off), AdMob's data for rewarded adverts; nothing sold, no
 tracking, encrypted in transit, deletion through Settings > Erase everything.

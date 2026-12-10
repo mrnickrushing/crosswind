@@ -188,6 +188,15 @@ namespace Crosswind.Game
             var sh = l.gameObject.AddComponent<Shadow>(); sh.effectColor = new Color(0, 0, 0, 0.4f); sh.effectDistance = new Vector2(0, -2);
         }
 
+        /// <summary>Whether a route keeps flying with the app closed, and if not, the service that still needs a manager.</summary>
+        string AwayNote(RouteDef r)
+        {
+            if (!_sim.Active(r.Airline)) return "";
+            foreach (var n in r.Needs)
+                if (!_sim.Automated(n)) return "\n<color=#FFC83D>Stops while you're away: " + Content.Facilities[Content.ServiceFacility(n)].Name.ToLower() + " has no manager</color>";
+            return "\n<color=#7CE08A>Flies while you're away, at this pay</color>";
+        }
+
         void RefreshSheet()
         {
             if (_tab < 0) return;
@@ -285,11 +294,11 @@ namespace Crosswind.Game
                 foreach (var c in s.State.contracts.ToList())
                 {
                     var r = Content.Routes[c.route]; var plane = Content.Aircraft[r.Class];
-                    if (r.Airline == "own") { Ico("stands", Palette.Hex(Sim.LiveryHex[Mathf.Clamp(s.State.livery, 0, Sim.LiveryHex.Length - 1)])).Entry(r.Destination, "YOUR AIRLINE", plane.Name + "  ·  " + s.Owned(r.Class) + " aircraft  ·  " + Format.Money(s.FlightValue(r) * Sim.OwnPay) + " a flight on time", null, null, null); continue; }
+                    if (r.Airline == "own") { Ico("stands", Palette.Hex(Sim.LiveryHex[Mathf.Clamp(s.State.livery, 0, Sim.LiveryHex.Length - 1)])).Entry(r.Destination, "YOUR AIRLINE", plane.Name + "  ·  " + s.Owned(r.Class) + " aircraft  ·  " + Format.Money(s.FlightValue(r) * s.RoutePay(r, c.terms, c.slot)) + " a flight on time" + AwayNote(r), null, null, null); continue; }
                     float mood = s.Relation(r.Airline);
                     int nextTerms = (c.terms + 1) % 3;
                     Ico("stands", Models.AirlineColor(r.Airline)).Entry(r.Destination, Content.Airlines[r.Airline].Name + " · " + Sim.Mood(mood).ToUpper(),
-                        plane.Name + "  ·  " + Mathf.RoundToInt(r.FlightsPerHour * Sim.TermsFlights(c.terms)) + " flights an hour  ·  " + Format.Money(s.FlightValue(r) * Sim.TermsPay(c.terms) * s.RelationPay(r.Airline)) + " a flight on time  ·  terms: " + Sim.TermsName[c.terms],
+                        plane.Name + "  ·  " + Mathf.RoundToInt(r.FlightsPerHour * Sim.TermsFlights(c.terms)) + " flights an hour  ·  " + Format.Money(s.FlightValue(r) * s.RoutePay(r, c.terms, c.slot)) + " a flight on time  ·  terms: " + Sim.TermsName[c.terms] + AwayNote(r),
                         "SWITCH TO\n<size=30>" + Sim.TermsName[nextTerms] + "</size>", null, () => { s.SetTerms(r.Id, nextTerms); Toast(r.Destination + ": " + Sim.TermsBlurb[nextTerms]); }, Ui.Card);
                 }
                 PlanSection();
@@ -355,7 +364,7 @@ namespace Crosswind.Game
                             "HIRE\n<size=34>" + Format.Money(s.ManagerCost(id)) + "</size>", s.HireBlocked(id), () => { if (s.Hire(id)) Toast(d.Name + " now runs itself"); }, Ui.Gold);
                 }
                 CrewSection();
-                Ico("clock", TintGold).Entry("Earning while away", null, "With every service on a route managed, that route keeps flying for up to " + Format.Time(s.OfflineCapSeconds) + " with the app closed. Right now: " + Format.Money(s.IdleRate() * 60) + " a minute.", null, null, null);
+                Ico("clock", TintGold).Entry("Earning while away", null, "With every service on a route managed, that route keeps flying for up to " + Format.Time(s.OfflineCapSeconds) + " with the app closed. Right now: " + Format.Money(s.IdleRate() * 60) + " a minute.\n<color=#FFFFFFB0>Counted while away: each route's terms and slot, your fees, the airline's relationship, partnership and reputation, your own aircraft's upkeep, and a running boost. Not counted: rush hours, weather and day-report bonuses.</color>", null, null, null);
             }
             _sheetList.sizeDelta = new Vector2(0, _rowY);
         }

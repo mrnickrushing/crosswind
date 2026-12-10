@@ -246,7 +246,13 @@ namespace Crosswind.Game
                 string blocked = s.SignContractBlocked(id);
                 var sign = Ui.Button("Sign", row, null, blocked == null ? Ui.Green : Locked, () =>
                 {
-                    if (s.SignContract(id)) { Sfx.Play("confirm"); var nb = s.Booking(id); Toast(nb != null && nb.hour >= 0 ? s.FlightNo(nb) + " signed: stand " + (nb.stand + 1) + " at " + Hh(nb.hour) + " every day" : "Signed"); }
+                    if (s.SignContract(id))
+                    {
+                        Sfx.Play("confirm"); var nb = s.Booking(id);
+                        // The first charter is planned by hand: straight to the planner with it picked up.
+                        if (nb != null && nb.first) { _opsPage = 1; _opsPick = id; Toast("Signed. Now tap a green hour on a stand to set it down"); }
+                        else Toast(nb != null && nb.hour >= 0 ? s.FlightNo(nb) + " signed: stand " + (nb.stand + 1) + " at " + Hh(nb.hour) + " every day" : "Signed");
+                    }
                     else { Toast(blocked ?? "Can't sign that"); Sfx.Play("error", 0.5f); }
                     _dirty = true;
                 }, 34);

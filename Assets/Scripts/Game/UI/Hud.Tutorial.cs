@@ -196,7 +196,7 @@ namespace Crosswind.Game
                     }
                     else
                     {
-                        say = "Nicely done. Keep tapping the crews out to each flight that parks. Turn round <color=#FFD15C>3 flights</color> and claim again.";
+                        say = "Nicely done. Keep tapping the crews out to each flight that parks. A crew that's busy? Tap anyway: your <color=#FFD15C>dispatcher</color> queues it. Turn round <color=#FFD15C>3 flights</color> and claim again.";
                         block = false; hand = false; dim = 0f;
                     }
                     break;

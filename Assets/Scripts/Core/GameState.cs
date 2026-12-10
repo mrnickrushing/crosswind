@@ -34,6 +34,7 @@ namespace Crosswind.Core
         public int contract;            // the contract this flight belongs to (0: a route's ordinary flight)
         public int number;              // its flight number (after the airline's two letters)
         public float waited;            // seconds a job of its stood waiting for a crew to be sent (the day report's "why late")
+        public int orders;              // the dispatcher's standing orders for it, as bits of Service (Sim.Dispatcher)
         public bool slowBoard;          // the terminal could not move its passengers as fast as the aircraft could take them
         public List<ServiceJob> jobs = new List<ServiceJob>();
     }
@@ -177,6 +178,10 @@ namespace Crosswind.Core
         public List<AirlineDeal> deals = new List<AirlineDeal>();    // each airline's punctuality deal in progress
         public List<LevelEntry> partner = new List<LevelEntry>();    // partner level with each airline, 0..3 (kept at this airport)
         public int plansMade;                                        // times the day was planned (by AUTO PLAN or by hand)
+        public int ordersGiven;                                      // standing orders given to the dispatcher, ever
+        public int firstCharter, firstCharterId;                     // the first charter's stage (Sim.CharterNone..CharterOver) and its contract
+        public CharterDebrief charterDebrief = new CharterDebrief(); // what happened on it, until its card is closed (no airline: none; Unity's JSON keeps no nulls)
+        public List<Booking> charterChoice = new List<Booking>();    // the two follow-ups on the table
         public double freeCrateAt;                                   // real time the next free crate is ready
 
         // Contracts, reputation and the books (Sim.Contracts, Sim.Ledger).
@@ -307,6 +312,9 @@ namespace Crosswind.Core
             if (marketSeed == 0) marketSeed = 8675309;
             if (market == null) market = new List<Booking>();
             if (bookings == null) bookings = new List<Booking>();
+            if (charterDebrief == null) charterDebrief = new CharterDebrief();
+            if (charterChoice == null) charterChoice = new List<Booking>();
+            charterChoice.RemoveAll(b => b == null || b.airline == null || !Content.Airlines.ContainsKey(b.airline) || b.plane < 0 || b.plane > 4 || b.flights < 1);
             market.RemoveAll(b => b == null || b.airline == null || !Content.Airlines.ContainsKey(b.airline) || b.plane < 0 || b.plane > 4 || b.flights < 1);
             bookings.RemoveAll(b => b == null || b.airline == null || !Content.Airlines.ContainsKey(b.airline) || b.plane < 0 || b.plane > 4 || b.flights < 1);
             foreach (var b in bookings) b.airborne = flights.Exists(f => f.contract == b.id);

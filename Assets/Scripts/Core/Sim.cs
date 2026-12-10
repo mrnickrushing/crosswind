@@ -31,6 +31,7 @@ namespace Crosswind.Core
         {
             State = state;
             State.Repair();
+            RepairMoments();
             // A save from before a service existed keeps flying the routes it signed.
             foreach (var c in State.contracts)
                 foreach (var n in Content.Routes[c.route].Needs)
@@ -337,6 +338,7 @@ namespace Crosswind.Core
                 case Phase.TaxiIn:
                     if (!Count(f, dt)) return;
                     f.parkedAt = State.time;
+                    ParkedMoment(f);
                     f.slowBoard = TerminalSlows(plane);
                     Enter(f, Phase.Deplane, BoardTime(plane));
                     return;

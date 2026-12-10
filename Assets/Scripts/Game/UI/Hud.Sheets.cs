@@ -577,10 +577,17 @@ namespace Crosswind.Game
                 }
                 Destroy(_confirm.gameObject); _confirm = null;
             }, 44);
-            ((RectTransform)yes.transform).Place(new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(230, 28), new Vector2(440, 104));
+            ((RectTransform)yes.transform).Place(new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(300, 28), new Vector2(400, 104));
             yes.GetComponentInChildren<Text>().color = Ui.Ink;
             var no = Ui.Button("No", box, "STAY", Ui.Off, () => { Destroy(_confirm.gameObject); _confirm = null; }, 44);
-            ((RectTransform)no.transform).Place(new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(-230, 28), new Vector2(440, 104));
+            ((RectTransform)no.transform).Place(new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(-330, 28), new Vector2(340, 104));
+            // One last picture for the hall of fame: the final departure, then back to this card.
+            var last = Ui.Button("Last", box, null, Ui.Blue, () => { Destroy(_confirm.gameObject); _confirm = null; OpenTab(-1); FinalPhoto(m); }, 30);
+            ((RectTransform)last.transform).Place(new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(-40, 28), new Vector2(230, 104));
+            var cam = Ui.Img("Ic", last.transform, Color.white); cam.sprite = Ui.Ic("camera"); cam.preserveAspect = true; cam.raycastTarget = false;
+            cam.rectTransform.Place(new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(18, 4), new Vector2(46, 46));
+            var lt = Ui.Label("T", last.transform, _sim.State.photoNote == "The final departure" ? "LAST PHOTO\nTAKEN" : "LAST\nPHOTO", 28, Color.white); lt.raycastTarget = false;
+            lt.rectTransform.Fill(); lt.rectTransform.offsetMin = new Vector2(66, 12); lt.rectTransform.offsetMax = new Vector2(-8, -6); lt.resizeTextForBestFit = true; lt.resizeTextMinSize = 16; lt.resizeTextMaxSize = 28;
         }
         int _perkPick;
 

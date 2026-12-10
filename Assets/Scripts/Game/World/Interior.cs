@@ -99,7 +99,7 @@ namespace Crosswind.Game
         public float Crowd => _agents.Count / 340f;
 
         /// <summary>A gate's code over its booth: A01, A02... from the left as you face the glass, a new letter every twelve.</summary>
-        public static string GateCode(int i) { return (char)('A' + i / 12) + (i % 12 + 1).ToString("00"); }
+        public static string GateCode(int i) { return Sim.GateCode(i); }
 
         void Rebuild()
         {

@@ -71,16 +71,17 @@ namespace Crosswind.Game
         {
             Chassis(mb, -1.9f, 2.1f);
             Cab(mb, -1.0f, 1.5f, White);
+            mb.Box(new Vector3(0, 1.79f, -1.5f), new Vector3(1.44f, 0.05f, 0.98f), Palette.Fuel);                // the department's colour on every roof: red is fuel
             mb.Box(new Vector3(0, 0.62f, -1.5f), new Vector3(1.52f, 0.14f, 1.0f), Palette.Fuel);                // the operator's stripe on the cab
             // The tank: an oval barrel on saddles, a catwalk and manholes along the top, the stripe along its flank.
             mb.Mat(0.7f, 0.55f);
             mb.Push().Translate(0, 1.22f, 0.5f).Scale(new Vector3(1f, 0.82f, 1f));
-            mb.Cylinder(new Vector3(0, 0, -1.35f), new Vector3(0, 0, 1.35f), 0.78f, 0.78f, 16, Palette.Hex(0xD8DCE0));
-            mb.Sphere(new Vector3(0, 0, -1.35f), new Vector3(0.78f, 0.78f, 0.2f), 12, Palette.Hex(0xD8DCE0));
-            mb.Sphere(new Vector3(0, 0, 1.35f), new Vector3(0.78f, 0.78f, 0.2f), 12, Palette.Hex(0xD8DCE0));
+            mb.Cylinder(new Vector3(0, 0, -1.35f), new Vector3(0, 0, 1.35f), 0.78f, 0.78f, 16, Palette.Fuel);
+            mb.Sphere(new Vector3(0, 0, -1.35f), new Vector3(0.78f, 0.78f, 0.2f), 12, Palette.Fuel);
+            mb.Sphere(new Vector3(0, 0, 1.35f), new Vector3(0.78f, 0.78f, 0.2f), 12, Palette.Fuel);
             mb.Pop();
             mb.Mat(0.45f);
-            foreach (float e in new[] { -1f, 1f }) mb.Box(new Vector3(e * 0.775f, 1.2f, 0.5f), new Vector3(0.03f, 0.3f, 2.5f), Palette.Fuel);
+            foreach (float e in new[] { -1f, 1f }) mb.Box(new Vector3(e * 0.775f, 1.2f, 0.5f), new Vector3(0.03f, 0.3f, 2.5f), White);
             foreach (float z in new[] { -0.5f, 0.5f, 1.5f }) mb.Box(new Vector3(0, 0.56f, z), new Vector3(1.2f, 0.16f, 0.16f), Dark);
             mb.Box(new Vector3(0, 1.9f, 0.5f), new Vector3(0.5f, 0.04f, 2.6f), Steel);
             foreach (float z in new[] { -0.3f, 0.6f, 1.5f }) mb.Cylinder(new Vector3(0, 1.9f, z), new Vector3(0, 1.98f, z), 0.2f, 10, Dark);
@@ -119,7 +120,7 @@ namespace Crosswind.Game
                 mb.Box(new Vector3(0, 0.3f, z - 0.82f), new Vector3(0.05f, 0.05f, 0.4f), Dark);                       // drawbar
                 mb.Box(new Vector3(0, 0.4f, z), new Vector3(1.0f, 0.1f, 1.4f), Palette.Hex(0x4A535C));
                 foreach (float ex in new[] { -1f, 1f }) foreach (float ez in new[] { -1f, 1f }) mb.Box(new Vector3(ex * 0.47f, 0.95f, z + ez * 0.67f), new Vector3(0.05f, 1.0f, 0.05f), Steel);
-                mb.Box(new Vector3(0, 1.47f, z), new Vector3(1.04f, 0.05f, 1.44f), k == 0 ? Palette.Hex(0xD7DBDF) : c);
+                mb.Box(new Vector3(0, 1.47f, z), new Vector3(1.04f, 0.05f, 1.44f), c);
                 mb.Box(new Vector3(0.49f, 0.95f, z), new Vector3(0.02f, 0.9f, 1.3f), Palette.Hex(0x5E6A75));          // the closed side curtain
                 var rng = new System.Random(31 + k);
                 for (int b = 0; b < 7; b++)
@@ -148,7 +149,8 @@ namespace Crosswind.Game
             mb.Box(new Vector3(0, by + 0.95f, 0.55f), new Vector3(1.56f, 1.9f, 2.8f), White);
             mb.Box(new Vector3(0, by + 0.5f, 0.55f), new Vector3(1.58f, 0.34f, 2.82f), c);
             mb.Box(new Vector3(0, by + 1.5f, 0.55f), new Vector3(1.58f, 0.08f, 2.82f), c);
-            mb.Box(new Vector3(0, by + 1.92f, 0.55f), new Vector3(1.5f, 0.04f, 2.7f), Palette.Hex(0xD0D4D8));
+            mb.Box(new Vector3(0, by + 1.92f, 0.55f), new Vector3(1.5f, 0.04f, 2.7f), c);
+            mb.Box(new Vector3(0, 1.79f, -1.5f), new Vector3(1.44f, 0.05f, 0.98f), c);
             // A knife and fork on the side, in blocks of paint.
             foreach (float e in new[] { -1f, 1f })
             {
@@ -170,6 +172,7 @@ namespace Crosswind.Game
             // A panel van with the crew's stripe, a roof rack with a ladder, a side door, and a vacuum hose reel at the back.
             mb.Box(new Vector3(0, 0.95f, 0.35f), new Vector3(1.5f, 1.3f, 2.9f), White);
             mb.Box(new Vector3(0, 0.62f, -1.45f), new Vector3(1.5f, 0.64f, 0.8f), White);
+            mb.Box(new Vector3(0, 1.615f, 0.35f), new Vector3(1.46f, 0.04f, 2.86f), c);                              // the roof in the crew's green
             mb.Push().Translate(0, 1.27f, -1.23f).Rotate(Quaternion.Euler(26, 0, 0)); mb.Mat(0.92f); mb.Box(Vector3.zero, new Vector3(1.36f, 0.74f, 0.05f), Glass); mb.Mat(0.45f); mb.Pop();
             mb.Mat(0.92f); foreach (float e in new[] { -1f, 1f }) mb.Box(new Vector3(e * 0.755f, 1.25f, -0.7f), new Vector3(0.02f, 0.4f, 0.6f), Glass); mb.Mat(0.45f);
             foreach (float e in new[] { -1f, 1f })
@@ -229,6 +232,7 @@ namespace Crosswind.Game
             // The fluid tank, heater cabinet, and the boom folded up and forward with the operator's basket at its end.
             mb.Box(new Vector3(0, 1.1f, 0.6f), new Vector3(1.5f, 1.1f, 2.6f), White);
             mb.Box(new Vector3(0, 0.8f, 0.6f), new Vector3(1.52f, 0.18f, 2.62f), c);
+            mb.Box(new Vector3(0, 1.665f, 0.6f), new Vector3(1.46f, 0.04f, 2.56f), Palette.Deice);
             foreach (float e in new[] { -1f, 1f }) { mb.Box(new Vector3(e * 0.76f, 1.3f, 0.3f), new Vector3(0.02f, 0.3f, 0.3f), Palette.Deice); mb.Box(new Vector3(e * 0.76f, 1.3f, 0.3f), new Vector3(0.022f, 0.05f, 0.42f), White); mb.Box(new Vector3(e * 0.76f, 1.3f, 0.3f), new Vector3(0.022f, 0.42f, 0.05f), White); }
             mb.Box(new Vector3(0, 1.72f, 1.5f), new Vector3(1.0f, 0.14f, 0.7f), Palette.Hex(0xC9CED3));
             mb.Cylinder(new Vector3(0, 1.65f, 0.9f), new Vector3(0, 1.95f, 0.9f), 0.3f, 12, Dark);                           // turret

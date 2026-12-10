@@ -13,13 +13,14 @@ namespace Crosswind.Game
     public sealed partial class Hud
     {
         int _overlayWant = -1;
+        bool _overlayQueues;
         string _hintKey, _hint;
         Button _undo;
         Text _undoText;
 
         void NeedOverlay(Want? want)
         {
-            _overlayWant = want.HasValue ? (int)want.Value : -1;
+            _overlayWant = want.HasValue ? (int)want.Value : -1; _overlayQueues = false;
             if (want.HasValue) Telemetry.Feature("floor_map", want.Value.ToString());
         }
 
@@ -29,8 +30,11 @@ namespace Crosswind.Game
             if (n.Queue || !Sim.HasReach(n.Want) || n.Unasked || _sim.Supply(n.Want) <= 0) return "";
             float c = _sim.Coverage(n.Want);
             string col = c >= 0.85f ? "#5ED58A" : c >= 0.6f ? "#FFC83D" : "#FF7A6B";
-            return "\n<color=" + col + ">Reaches " + Mathf.RoundToInt(c * 100) + "% of the open floor</color>"
-                + (_sim.ReachGrace > 0 ? "<color=#FFFFFF90> (your older layout counts in full for a while yet)</color>" : c < 0.85f ? "<color=#FFFFFF90>: passengers far from one rate it lower</color>" : "");
+            var gates = _sim.UncoveredGates(n.Want);
+            string far = gates.Count == 0 ? "" : gates.Count <= 4 ? "<color=#FF7A6B>  ·  none in reach of gate" + (gates.Count == 1 ? " " : "s ") + string.Join(", ", gates.ToArray()) + "</color>"
+                : "<color=#FF7A6B>  ·  none in reach of " + gates.Count + " gates (" + gates[0] + " to " + gates[gates.Count - 1] + ")</color>";
+            return "\n<color=" + col + ">Reaches " + Mathf.RoundToInt(c * 100) + "% of the open floor</color>" + far
+                + (gates.Count > 0 ? "" : _sim.ReachGrace > 0 ? "<color=#FFFFFF90> (your older layout counts in full for a while yet)</color>" : c < 0.85f ? "<color=#FFFFFF90>: passengers far from one rate it lower</color>" : "");
         }
 
         void BuildUndo()
@@ -62,7 +66,9 @@ namespace Crosswind.Game
                 ghost = new PlacedAmenity { id = _placing.Id, x = _placeX, z = _placeZ, rot = _placeRot, level = _moving != null ? _moving.level : 1 };
             }
             else if (inside && _overlayWant >= 0 && _need >= 0) show = (Want)_overlayWant;
-            FloorMap.Show(show, ghost);
+            // The queues' own map: the parts of the hall, the limiting one in red.
+            System.Collections.Generic.IList<string> queues = !show.HasValue && inside && _overlayQueues && _need >= 0 && _need < _sim.Needs.Count && _sim.Needs[_need].Queue ? _sim.FlowLimiters : null;
+            FloorMap.Show(show, ghost, queues);
 
             bool cardUp = _need >= 0 || _picked != null || _bay >= 0 || _paxCard.gameObject.activeSelf;
             string label = inside && _tab < 0 && _placing == null && !cardUp && !PhotoMode ? _sim.UndoLabel : null;

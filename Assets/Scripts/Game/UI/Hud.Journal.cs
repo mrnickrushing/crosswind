@@ -89,6 +89,7 @@ namespace Crosswind.Game
                     if (!string.IsNullOrEmpty(l.bestAirline) && Content.Airlines.TryGetValue(l.bestAirline, out a))
                         body += "\nBest contract: " + a.Name + " " + a.Code + " " + l.bestNumber + ", a " + Sim.KindName(l.bestKind).ToLower() + " that earned " + l.bestRep + " reputation";
                 }
+                if (!l.before && !string.IsNullOrEmpty(l.photo) && !string.IsNullOrEmpty(l.photoNote)) body += "\n<color=#FFC83D>In the photo: " + l.photoNote + "</color>";
                 Ico("trophy", TintGold).Entry(l.name, l.before ? "SOLD" : l.stars + (l.stars == 1 ? " STAR" : " STARS"), body, null, null, null);
                 var shot = Thumb(l.photo);
                 if (shot != null) PutThumb(LastRow(), shot);

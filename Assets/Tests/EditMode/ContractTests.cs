@@ -31,6 +31,7 @@ namespace Crosswind.Tests
 
         /// <summary>The first offer that can be signed as the airport stands.</summary>
         Booking Offer(Sim s) { return s.State.market.First(b => s.SignContractBlocked(b.id) == null); }
+        int SignOne(Sim s) { var o = Offer(s); Assert.IsTrue(s.SignContract(o.id)); return o.id; }
 
         [Test]
         public void TheMarketOpensAtTwoStarsAndChangesWithTime()
@@ -302,6 +303,45 @@ namespace Crosswind.Tests
             Assert.IsFalse(Content.EnsureContractRoute("puffin_isles"));
             Assert.AreEqual(99, route.Stars, "never offered as a route");
             Assert.IsFalse(s.Offers.Any(r => Content.IsContractRoute(r.Id)));
+        }
+
+        [Test]
+        public void ThePlannerSaysWhatAMoveWouldChangeBeforeItIsMade()
+        {
+            var s = Airport();
+            var b = s.Booking(SignOne(s));
+            var other = s.Booking(SignOne(s));
+            s.AutoPlanContracts();
+            Assert.GreaterOrEqual(b.hour, 0);
+            int w = Sim.BlockHours((AircraftClass)b.plane);
+
+            int tried = 0;
+            for (int stand = 0; stand < s.StandCount; stand++)
+                for (int hour = 0; hour < 24; hour++)
+                {
+                    var c = s.PlanPreview(b.id, stand, hour);
+                    Assert.AreEqual(s.PlanBlocked(b.id, stand, hour) == null, c != null, "a preview exactly where it may go");
+                    if (c == null || (stand == b.stand && hour == b.hour)) continue;
+                    int fromStand = b.stand, fromHour = b.hour;
+                    var was = s.HourlyTraffic(); int standWas = s.StandHours(stand), leftWas = s.StandHours(fromStand);
+                    Assert.AreEqual(fromStand, c.FromStand); Assert.AreEqual(fromHour, c.FromHour); Assert.AreEqual(w, c.Hours);
+                    Assert.AreEqual(was[hour], c.Before, 1e-4); Assert.AreEqual(standWas, c.StandBefore);
+                    Assert.IsTrue(s.Plan(b.id, stand, hour));
+                    var now = s.HourlyTraffic();
+                    Assert.AreEqual(now[hour], c.After, 1e-4, "the hour it lands in");
+                    Assert.AreEqual(now[fromHour], c.FromAfter, 1e-4, "the hour it leaves");
+                    Assert.AreEqual(s.StandHours(stand), c.StandAfter, "the stand it takes");
+                    if (stand != fromStand) Assert.AreEqual(leftWas - w, s.StandHours(fromStand), "and the one it frees");
+                    Assert.AreEqual(s.HourlyCapacity() > 0 && now[hour] > s.HourlyCapacity() * 1.0001f, c.Over);
+                    tried++;
+                }
+            Assert.Greater(tried, 3);
+            Assert.IsNull(s.PlanPreview(b.id, other.stand, other.hour), "not onto another contract");
+
+            // One with no place yet leaves nowhere.
+            b.stand = -1; b.hour = -1;
+            var fresh = s.PlanPreview(b.id, 0, Sim.PartStart(b.part));
+            if (fresh != null) { Assert.AreEqual(-1, fresh.FromHour); Assert.AreEqual(fresh.Before + 1, fresh.After, 1e-4); }
         }
     }
 }

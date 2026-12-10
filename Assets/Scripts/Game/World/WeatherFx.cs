@@ -54,9 +54,12 @@ namespace Crosswind.Game
             transform.position = cam.Focus + Vector3.up * 70;
             var w = CameraRig.Inside ? Weather.Clear : GameRoot.Sim.Weather;
             if (w == _shown) return;
+            bool wasSnow = _shown == Weather.Snow;
             _shown = w;
             var main = _ps.main; var em = _ps.emission;
             bool snow = w == Weather.Snow, rain = w == Weather.Rain || w == Weather.Storm;
+            // Flakes still in the air would be drawn as rain streaks (and the other way round): start clean.
+            if (snow != wasSnow) _ps.Clear();
             em.rateOverTime = snow ? 500 : w == Weather.Storm ? 1400 : rain ? 700 : 0;
             main.startSpeed = snow ? 9 : 75;
             main.startLifetime = snow ? 8 : 1.0f;

@@ -31,6 +31,8 @@ namespace Crosswind.Game
         {
             new View { Name = "CLASSIC", Pitch = 40, Yaw = 128 }, new View { Name = "LOW", Pitch = 14, Yaw = 128 }, new View { Name = "HIGH", Pitch = 68, Yaw = 128 },
             new View { Name = "LEFT", Pitch = 30, Yaw = 96 }, new View { Name = "RIGHT", Pitch = 30, Yaw = 160 },
+            // Down the approach: from the south end looking up the runway, the airport's own country on the horizon.
+            new View { Name = "APPROACH", Pitch = 6, Yaw = 8 },
         };
         static readonly View[] Indoors =
         {
@@ -92,13 +94,14 @@ namespace Crosswind.Game
                 CameraRig.Angle = null;
                 Telemetry.Feature("photo_mode", CameraRig.Inside ? "terminal" : "airfield");
             }
-            else { CameraRig.Angle = null; _photoDone.gameObject.SetActive(false); }
+            else { CameraRig.Angle = null; _photoDone.gameObject.SetActive(false); _photoCaption = null; _photoNote = null; }
             _safe.gameObject.SetActive(!on);
             _world.gameObject.SetActive(!on);
             _photo.gameObject.SetActive(on);
             _photo.SetAsLastSibling();
             _photoAngle.text = "ANGLE: " + Views[_angle].Name;
             Sfx.Play(on ? "open" : "close", 0.5f);
+            if (!on && _afterPhoto != null) { var after = _afterPhoto; _afterPhoto = null; after(); }
         }
 
         void NextAngle()
@@ -115,7 +118,10 @@ namespace Crosswind.Game
             _shooting = true;
             var s = _sim;
             string who = string.IsNullOrEmpty(s.State.playerName) ? "" : s.State.playerName + "'s ";
-            _photoName.text = who + s.Map.Name.ToUpper();
+            // A moment's words ride above the name, on a taller plate.
+            bool moment = !string.IsNullOrEmpty(_photoCaption);
+            _photoPlate.sizeDelta = new Vector2(620, moment ? 172 : 128);
+            _photoName.text = (moment ? "<size=26><color=#FFC83D>" + _photoCaption + "</color></size>\n" : "") + who + s.Map.Name.ToUpper();
             _photoStars.text = new string('★', s.Stars) + "<color=#FFFFFF40>" + new string('★', Mathf.Max(0, Content.MaxStars - s.Stars)) + "</color>   <color=#FFFFFFB0><size=24>CROSSWIND  ·  " + Format.Money(s.State.flightsHandled) + " FLIGHTS</size></color>";
             _photoBar.gameObject.SetActive(false); _photoDone.gameObject.SetActive(false);
             // Feedback lives on the root canvas, outside what photo mode hides: a toast or a banner up now must not be in the picture.
@@ -137,6 +143,7 @@ namespace Crosswind.Game
                 File.WriteAllBytes(file, tex.EncodeToPNG());
                 LastPhoto = file;
                 _sim.State.photo = Path.GetFileName(file);      // this airport's photo, for its hall of fame line
+                _sim.NotePhoto(_photoNote);                     // and what it shows (the first jet, the final departure)
             }
             catch (System.Exception e) { Debug.LogWarning("Photo not saved: " + e.Message); file = null; }
             if (_photoTex != null) Destroy(_photoTex);

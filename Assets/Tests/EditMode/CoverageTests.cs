@@ -127,5 +127,42 @@ namespace Crosswind.Tests
             Assert.IsTrue(s.SellAmenity(p));
             Assert.AreEqual(0, s.Coverage(Want.Clean), "nothing left to reach anyone");
         }
+
+        [Test]
+        public void AGateWithNothingInReachIsNamed()
+        {
+            var s = Airport();
+            int n = s.GateLounges;
+            Assert.GreaterOrEqual(n, 2);
+            // The gates share the hall's rows between them, in order, every row belonging to one at least.
+            int last = -1;
+            for (int g = 0; g < n; g++)
+            {
+                int z0, z1; s.GateRows(g, out z0, out z1);
+                Assert.LessOrEqual(z0, z1); Assert.GreaterOrEqual(z0, 0); Assert.Less(z1, s.FloorRows);
+                Assert.LessOrEqual(z0, last + 1, "no row between two gates is left out"); Assert.GreaterOrEqual(z1, last);
+                last = z1;
+            }
+            Assert.AreEqual(s.FloorRows - 1, last);
+
+            // Nothing placed: every gate with floor open in front of it is uncovered, by its code.
+            int open = Enumerable.Range(0, n).Count(g => s.GateState(Want.Toilets, g) != Sim.GateShut);
+            Assert.Greater(open, 0);
+            Assert.AreEqual(open, s.UncoveredGates(Want.Toilets).Count);
+            Assert.AreEqual(0, s.UncoveredGates(Want.Lounge).Count, "the lounge has no reach");
+            foreach (var code in s.UncoveredGates(Want.Toilets)) StringAssert.IsMatch("^[A-B][0-9][0-9]$", code);
+
+            // Toilets by the glass at one end of the hall cover the gates there and leave the far end named.
+            int x = -1, z = -1;
+            for (int cz = 0; cz < s.FloorRows && x < 0; cz++)
+                for (int cx = s.FloorCols - 1; cx >= 0 && x < 0; cx--)
+                    if (s.PlaceBlocked("toilets", cx, cz, 0) == null) { x = cx; z = cz; }
+            Assert.GreaterOrEqual(x, 0);
+            Assert.IsTrue(s.Place("toilets", x, z, 0));
+            int near = Enumerable.Range(0, n).First(g => { int a, b; s.GateRows(g, out a, out b); return z >= a && z <= b; });
+            if (x >= s.FloorCols - 3 - Sim.Reach(Want.Toilets)) Assert.AreEqual(Sim.GateCovered, s.GateState(Want.Toilets, near));
+            Assert.Less(s.UncoveredGates(Want.Toilets).Count, open, "fewer gates are named");
+            Assert.AreEqual(open, s.UncoveredGates(Want.Food).Count, "each want has its own");
+        }
     }
 }

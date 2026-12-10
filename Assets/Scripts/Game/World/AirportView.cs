@@ -34,6 +34,7 @@ namespace Crosswind.Game
             v.Rebuild();
             Life.Create(go.transform);
             WeatherFx.Create(go.transform);
+            StandSignals.Create(go.transform);
             Interior.Create(go.transform);
             foreach (var f in v._sim.State.flights) v.OnFlight(f);
             return v;
@@ -220,6 +221,31 @@ namespace Crosswind.Game
                 for (float z = lineUp + 2; z <= Mathf.Max(exit, 46) - 2; z += 4) mb.Box(new Vector3(Layout.TaxiX, 0.09f, z), new Vector3(0.26f, 0.06f, 0.26f), Palette.Hex(0x4CFF7A));
                 foreach (float z in new[] { lineUp, exit })
                     for (float x = Layout.RunwayX + 6; x < Layout.TaxiX - 1; x += 4) mb.Box(new Vector3(x, 0.09f, z), new Vector3(0.26f, 0.06f, 0.26f), Palette.Hex(0x4CFF7A));
+                mb.Glow = false;
+            }
+
+            // The two holding points, where the links meet the runway: on a black panel so the paint reads on wet,
+            // frosted or snow-covered ground, two solid lines on the holding side and two broken ones on the runway's,
+            // a row of red stop lights in the pavement before the departure hold, and a guard-light post either side
+            // (their lamps flash: StandSignals).
+            {
+                float hw = Layout.RunwayWidth(s), hx = Layout.RunwayX + hw * 0.5f + 2.6f, span = tw - 0.3f;
+                foreach (float z in new[] { lineUp, exit })
+                {
+                    mb.Box(new Vector3(hx, 0.05f, z), new Vector3(2.3f, 0.02f, span + 0.5f), Palette.Hex(0x121417));
+                    foreach (float ox in new[] { 0.78f, 0.34f }) mb.Box(new Vector3(hx + ox, 0.062f, z), new Vector3(0.2f, 0.02f, span), Palette.PaintYellow);
+                    foreach (float ox in new[] { -0.34f, -0.78f })
+                        for (float dz = -span * 0.5f + 0.4f; dz < span * 0.5f - 0.3f; dz += 1.3f) mb.Box(new Vector3(hx + ox, 0.062f, z + dz + 0.15f), new Vector3(0.2f, 0.02f, 0.7f), Palette.PaintYellow);
+                    foreach (float side in new[] { -1f, 1f })
+                    {
+                        var gp = new Vector3(hx + 0.2f, 0, z + side * (StandSignals.HoldHalf(s) + 0.9f));
+                        mb.Box(gp + Vector3.up * 0.45f, new Vector3(0.16f, 0.9f, 0.16f), Palette.SteelDark);
+                        mb.Box(gp + Vector3.up * 1.25f, new Vector3(0.3f, 0.62f, 1.1f), Palette.Hex(0x16181B));
+                        mb.Box(gp + new Vector3(0, 1.62f, 0), new Vector3(0.5f, 0.06f, 1.2f), Palette.PaintYellow);
+                    }
+                }
+                mb.Glow = true;
+                for (float dz = -span * 0.5f + 0.3f; dz <= span * 0.5f - 0.2f; dz += 0.62f) mb.Box(new Vector3(hx + 1.3f, 0.09f, lineUp + dz), new Vector3(0.26f, 0.07f, 0.26f), Palette.Hex(0xFF3B30));
                 mb.Glow = false;
             }
 
@@ -597,11 +623,54 @@ namespace Crosswind.Game
             }
             mb.Cylinder(tp + Vector3.up * (th + 1.4f), tp + Vector3.up * (th + 1.46f), 3.66f, 3.66f, 14, Palette.Steel, false);
             mb.Cylinder(tp + Vector3.up * (th + 3.3f), tp + Vector3.up * (th + 3.36f), 3.9f, 3.9f, 14, Palette.Hex(0xC9CED3));
-            // Radar: a pedestal and a curved bar antenna (it faces down the runway).
-            mb.Cylinder(tp + new Vector3(0, th + 4.2f, 0), tp + new Vector3(0, th + 5.0f, 0), 0.14f, 6, Palette.Steel);
-            mb.Push().Translate(tp + new Vector3(0, th + 5.1f, 0)).RotateY(25);
-            mb.Box(Vector3.zero, new Vector3(3.2f, 0.5f, 0.12f), Palette.Hex(0xE8372E)); mb.Box(new Vector3(0, 0.05f, 0.2f), new Vector3(2.8f, 0.3f, 0.3f), Palette.Hex(0xD9D9D9));
-            mb.Pop();
+            // The roof is the airport's own, so the tower's outline says where you are: a radar on the meadow, a wide
+            // thatched cone on the island, a steep chalet roof in the mountains, a glass crown and spire in the capital,
+            // a radome in the Arctic, a sandstone dome with a gold finial in the desert.
+            var cap = tp + Vector3.up * (th + 3.36f);
+            switch (s.State.map)
+            {
+                case "coral":
+                    mb.Smoothness = 0.05f;
+                    mb.Cylinder(cap, cap + Vector3.up * 3.6f, 5.6f, 0.5f, 14, Palette.Hex(0xC9A45C));
+                    mb.Cylinder(cap + Vector3.up * 0.02f, cap + Vector3.up * 0.3f, 5.75f, 5.6f, 14, Palette.Hex(0x9C7A3C));
+                    mb.Cylinder(cap + Vector3.up * 3.6f, cap + Vector3.up * 4.6f, 0.5f, 0.2f, 6, Palette.Hex(0x7A5A2A));
+                    break;
+                case "alpine":
+                    mb.Smoothness = 0.1f;
+                    mb.Push().Translate(cap).RotateY(45);
+                    mb.Cylinder(Vector3.zero, Vector3.up * 6.2f, 5.6f, 0.25f, 4, Palette.Hex(0x7A3B2E));
+                    mb.Cylinder(Vector3.up * 3.3f, Vector3.up * 6.3f, 2.72f, 0.3f, 4, Palette.Hex(0xF2F5F8));            // snow on the upper half
+                    mb.Pop();
+                    mb.Cylinder(cap + Vector3.up * 6.2f, cap + Vector3.up * 8.4f, 0.08f, 4, Palette.Steel);
+                    break;
+                case "metro":
+                    mb.Smoothness = 0.9f;
+                    mb.Cylinder(cap, cap + Vector3.up * 2.2f, 3.3f, 2.2f, 10, Palette.Hex(0x4E90B8));
+                    mb.Smoothness = 0.5f;
+                    mb.Cylinder(cap + Vector3.up * 2.2f, cap + Vector3.up * 2.5f, 2.5f, 2.5f, 10, Palette.Hex(0xC9CED3));
+                    mb.Cylinder(cap + Vector3.up * 2.5f, cap + Vector3.up * 11.5f, 0.7f, 0.06f, 6, Palette.Hex(0xD9DEE3));
+                    mb.Glow = true; mb.Sphere(cap + Vector3.up * 11.6f, Vector3.one * 0.32f, 6, Palette.Hex(0xFF4A3A)); mb.Cylinder(cap + Vector3.up * 2.5f, cap + Vector3.up * 2.75f, 2.2f, 2.2f, 10, Palette.Hex(0x9FE0FF)); mb.Glow = false;
+                    break;
+                case "polar":
+                    mb.Smoothness = 0.35f;
+                    mb.Sphere(cap + Vector3.up * 2.3f, Vector3.one * 3.4f, 12, Palette.Hex(0xF4F6F8));
+                    mb.Cylinder(cap, cap + Vector3.up * 0.7f, 3.0f, 3.1f, 12, Palette.Hex(0xE8552E));
+                    mb.Cylinder(cap + Vector3.up * 2.2f, cap + Vector3.up * 2.5f, 3.42f, 3.42f, 12, Palette.Hex(0xE8552E));
+                    break;
+                case "dune":
+                    mb.Smoothness = 0.12f;
+                    mb.Cylinder(cap, cap + Vector3.up * 0.5f, 4.4f, 4.2f, 14, Palette.Hex(0xC79A62));
+                    mb.Sphere(cap + Vector3.up * 1.2f, new Vector3(3.3f, 3.0f, 3.3f), 12, Palette.Hex(0xE2BE8A));
+                    mb.Mat(0.8f, 0.9f); mb.Cylinder(cap + Vector3.up * 4.0f, cap + Vector3.up * 6.2f, 0.3f, 0.03f, 6, Palette.Hex(0xE8B93A)); mb.Sphere(cap + Vector3.up * 4.3f, Vector3.one * 0.5f, 6, Palette.Hex(0xE8B93A)); mb.Mat(0.3f);
+                    break;
+                default:
+                    // Radar: a pedestal and a curved bar antenna (it faces down the runway).
+                    mb.Cylinder(tp + new Vector3(0, th + 4.2f, 0), tp + new Vector3(0, th + 5.0f, 0), 0.14f, 6, Palette.Steel);
+                    mb.Push().Translate(tp + new Vector3(0, th + 5.1f, 0)).RotateY(25);
+                    mb.Box(Vector3.zero, new Vector3(3.2f, 0.5f, 0.12f), Palette.Hex(0xE8372E)); mb.Box(new Vector3(0, 0.05f, 0.2f), new Vector3(2.8f, 0.3f, 0.3f), Palette.Hex(0xD9D9D9));
+                    mb.Pop();
+                    break;
+            }
             mb.Smoothness = 0.3f;
 
             // A windsock by the runway: every airfield has one.

@@ -198,7 +198,7 @@ namespace Crosswind.Core
             "ambitionsClaimed", "ambitionsSet", "cheapFills", "checksDone", "plansMade", "ordersGiven", "firstCharter", "firstCharterId", "shiftNextAt", "shiftTurn", "shiftsWon", "shiftGemDay", "perk", "perkArg", "blueprint", "freeCrateAt", "marketSeed",
             "nextBookingId", "contractsSigned", "contractsDone", "fullMarks", "recruitTokens", "wanted", "wantedMissed",
             "boardWeek", "board", "boardHired", "momentsKept", "journal", "journalPaid", "journalSet", "legacy", "trophies", "coopWeek",
-            "coopPassengers", "coopFriends", "coopMembers", "coopClaimed", "coopEarned", "coopCarryGems", "coopStreak", "coopBestStreak", "coopFriendStreak", "coopStreakBy", "coopTopName", "coopTopPassengers", "coopPairClaimed", "coopPairEarned", "coopPrevWeek", "coopPrevEarned", "coopPrevPairs", "coopPrevBest", "coopPrevMine", "liveryPattern", "liveryTrim", "emblem", "fleetBest",
+            "coopPassengers", "coopFriends", "coopMembers", "coopClaimed", "coopEarned", "coopCarryGems", "coopStreak", "coopBestStreak", "coopFriendStreak", "coopStreakBy", "coopTopName", "coopTopPassengers", "coopPairClaimed", "coopPairEarned", "coopPrevWeek", "coopPrevEarned", "coopPrevPairs", "coopPrevBest", "coopPrevMine", "coopPrevOwed", "liveryPattern", "liveryTrim", "emblem", "fleetBest",
             "airlineName", "daysAtA",
         };
 
@@ -234,6 +234,7 @@ namespace Crosswind.Core
             StartAirport(old, fresh);
             old.money = Content.StartMoney * Content.Maps.Find(x => x.Id == toMap).CostScale;
             old.goalIndex = Math.Min(Goals.All.Count, 7);    // the guide runs again at each airport, without the first-minute steps
+            old.coopStreak = 0;                              // a run of on-time departures is one airport's: the week's best stays
             old.baysV2 = true;
             old.reachSet = true; old.reachGraceUntil = 0;    // an empty concourse: nothing placed before reach existed
             EnsureBays();

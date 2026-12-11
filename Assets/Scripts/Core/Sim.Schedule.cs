@@ -127,19 +127,23 @@ namespace Crosswind.Core
         public float HourlyCapacity(out string limit)
         {
             limit = null;
-            if (State.contracts.Count == 0) return 0;
             double weight = 0, runway = 0, ground = 0, heavy = 0;
             var crew = new double[Content.Departments.Length];
-            foreach (var c in State.contracts)
+            void Add(RouteDef r, double w)
             {
-                var r = Content.Routes[c.route]; var plane = Content.Aircraft[r.Class];
-                double w = ListedRate(c);
+                if (w <= 0) return;
+                var plane = Content.Aircraft[r.Class];
                 weight += w;
                 runway += w * 2 * plane.RunwaySeconds / RunwaySpeed;
                 ground += w * GroundSeconds(r);
                 if (Heavy(r.Class)) heavy += w * GroundSeconds(r);
                 foreach (var n in r.Needs) crew[(int)n] += w * plane.ServiceSeconds * Content.ServiceShare(n) / Math.Max(0.1f, CrewSpeed(n));
             }
+            foreach (var c in State.contracts) Add(Content.Routes[c.route], ListedRate(c));
+            // Booked contract flights are traffic too (one a day each): with no routes signed they are all of it, and
+            // the planner still has to say what the airport can turn round and what limits it.
+            foreach (var b in State.bookings)
+                if (b.flown < b.flights && Active(b.airline)) Add(RouteOf(b), 1.0 / 24);
             if (weight <= 0) return 0;
             double cap = RunwayLanes * 3600.0 / (runway / weight); limit = "the runway";
             double byStands = StandCount * 3600.0 / (ground / weight);

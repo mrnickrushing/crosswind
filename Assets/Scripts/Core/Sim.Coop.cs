@@ -58,6 +58,9 @@ namespace Crosswind.Core
                 // What the week was credited with, for when the server's final figures for it come in.
                 State.coopPrevWeek = State.coopWeek; State.coopPrevMine = State.coopPassengers;
                 State.coopPrevEarned = earned; State.coopPrevPairs = pairs; State.coopPrevBest = State.coopBestStreak;
+                // The server may not have heard the end of that week (a Sunday played offline): it is owed the final
+                // count, and friends' totals only include it once it has arrived.
+                State.coopPrevOwed = State.coopPassengers > 0 || State.coopBestStreak > 0;
             }
             State.coopWeek = Week; State.coopPassengers = 0; State.coopFriends = 0; State.coopMembers = 1; State.coopClaimed = 0; State.coopEarned = 0;
             State.coopStreak = 0; State.coopBestStreak = 0; State.coopFriendStreak = 0; State.coopStreakBy = ""; State.coopTopName = ""; State.coopTopPassengers = 0;
@@ -187,6 +190,26 @@ namespace Crosswind.Core
         /// ignored. The friends' part is kept, so the group total moves with your own flights between reports.
         /// </summary>
         public bool SetCoopGroup(int week, long total, long mine, int members) { return SetCoopGroup(week, total, mine, members, 0, 0, "", "", 0); }
+
+        /// <summary>Last week's own count still to be sent (false: nothing is owed). It goes with every report until the
+        /// server says it holds it (<see cref="AckCoopPrev"/>); only the week just ended can still be sent.</summary>
+        public bool CoopOwed(out int week, out long passengers, out int streak)
+        {
+            RollCoop();
+            week = State.coopPrevWeek; passengers = State.coopPrevMine; streak = State.coopPrevBest;
+            if (State.coopPrevOwed && State.coopPrevWeek != Week - 1) State.coopPrevOwed = false;     // too old for any server to take
+            return State.coopPrevOwed;
+        }
+
+        /// <summary>The server's word on last week: it holds this many of yours, and whether the week is now final.
+        /// Either one settles what was owed. Returns true if that changed.</summary>
+        public bool AckCoopPrev(int week, long held, bool final)
+        {
+            if (!State.coopPrevOwed || week != State.coopPrevWeek) return false;
+            if (!final && held < State.coopPrevMine) return false;
+            State.coopPrevOwed = false;
+            return true;
+        }
 
         /// <summary>
         /// Last week's final figures from the server (the group's total, yours, the head count, your run and the

@@ -276,5 +276,45 @@ namespace Crosswind.Tests
             Assert.AreEqual(0, s.CoopMyBest);
             Assert.GreaterOrEqual(s.CoopCarry - carry, Sim.CoopPairGems[1], "the unclaimed joint tier is kept to claim");
         }
+
+        [Test]
+        public void ASundayPlayedOfflineIsOwedToTheServerUntilItSaysItHasIt()
+        {
+            double _clock = 1_800_000_000;
+            var s = Airport(() => _clock);
+            int w, st; long pax;
+            Assert.IsFalse(s.CoopOwed(out w, out pax, out st), "nothing before a week has ended");
+            s.State.coopWeek = s.Week; s.State.coopPassengers = 3700; s.State.coopBestStreak = 12;
+            int last = s.Week;
+            _clock += 7 * 86400;                    // Monday comes with the last report never sent
+            Assert.IsTrue(s.CoopOwed(out w, out pax, out st));
+            Assert.AreEqual(last, w); Assert.AreEqual(3700, pax); Assert.AreEqual(12, st);
+            Assert.AreEqual(0, s.CoopMine, "this week starts at nothing");
+            Assert.IsFalse(s.AckCoopPrev(last, 1200, false), "the server holds less than was played: still owed");
+            Assert.IsFalse(s.AckCoopPrev(last - 1, 9999, true), "an answer about another week settles nothing");
+            Assert.IsTrue(s.CoopOwed(out w, out pax, out st));
+            Assert.IsTrue(s.AckCoopPrev(last, 3700, false), "it has all of it");
+            Assert.IsFalse(s.CoopOwed(out w, out pax, out st));
+        }
+
+        [Test]
+        public void WhatIsOwedStopsWhenTheWeekIsFinalOrTooOld()
+        {
+            double _clock = 1_800_000_000;
+            var s = Airport(() => _clock);
+            s.State.coopWeek = s.Week; s.State.coopPassengers = 500;
+            int last = s.Week;
+            _clock += 7 * 86400;
+            int w, st; long pax;
+            Assert.IsTrue(s.CoopOwed(out w, out pax, out st));
+            Assert.IsTrue(s.AckCoopPrev(last, 0, true), "the server has closed that week: nothing more to send");
+            Assert.IsFalse(s.CoopOwed(out w, out pax, out st));
+
+            var s2 = Airport(() => _clock);
+            s2.State.coopWeek = s2.Week; s2.State.coopPassengers = 500;
+            _clock += 21 * 86400;                   // three weeks away: the week it was played in is long closed
+            Assert.IsFalse(s2.CoopOwed(out w, out pax, out st));
+            Assert.IsFalse(s2.State.coopPrevOwed);
+        }
     }
 }

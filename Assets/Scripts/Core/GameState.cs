@@ -33,6 +33,7 @@ namespace Crosswind.Core
         public bool boarded;            // everyone is aboard: what is left is de-icing, the tug, and the wait for its slot
         public float held;              // seconds not counted against it: waiting at the gate by choice, and de-icing
         public int contract;            // the contract this flight belongs to (0: a route's ordinary flight)
+        public int kept;                // the stand kept for it when it was sent in, plus one (0: none, or an older save): moving the contract's plan afterwards is for its next flight
         public int number;              // its flight number (after the airline's two letters)
         public float waited;            // seconds a job of its stood waiting for a crew to be sent (the day report's "why late")
         public int orders;              // the dispatcher's standing orders for it, as bits of Service (Sim.Dispatcher)
@@ -246,6 +247,7 @@ namespace Crosswind.Core
         // Last week as credited when it turned over (Sim.SettleCoopWeek): a friend's late report can still add a tier.
         public int coopPrevWeek = -1, coopPrevEarned, coopPrevPairs, coopPrevBest;
         public long coopPrevMine;
+        public bool coopPrevOwed;                                    // last week's count has not been acknowledged by the server yet (it is sent with each report until it is)
 
         // Your airline's look and name (Sim.Livery): zero is the Classic look with matched trim and no emblem.
         public int liveryPattern, liveryTrim, emblem;                // indexes into Sim.LiveryPatterns, Sim.Trims, Sim.Emblems
@@ -317,6 +319,7 @@ namespace Crosswind.Core
             if (pending == null) pending = new List<PendingPurchase>();
             pending.RemoveAll(x => x == null);
             for (int i = 0; i < pending.Count; i++) if (string.IsNullOrEmpty(pending[i].attempt)) pending[i].attempt = "old" + i + "-" + (long)pending[i].since;
+            foreach (var x in pending) { if (x.known == null) x.known = new List<string>(); if (x.loose == null) x.loose = ""; }
             if (oncePaid == null) oncePaid = new List<string>();
             if (!oncePaidSet)
             {

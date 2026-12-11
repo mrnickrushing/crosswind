@@ -22,10 +22,15 @@ namespace Crosswind.Game
             if (Time.unscaledTime - _coopSent < every) return;
             _coopSent = Time.unscaledTime;
             var s = _sim;
-            FriendsClient.Run(FriendsClient.ReportCoop(s.Week, s.CoopMine, s.CoopMyBest, g =>
+            // Last week's own count rides along until the server has it: a Sunday played offline still reaches friends' totals.
+            int owedWeek; long owedPassengers; int owedStreak;
+            if (!s.CoopOwed(out owedWeek, out owedPassengers, out owedStreak)) owedWeek = -1;
+            FriendsClient.Run(FriendsClient.ReportCoop(s.Week, s.CoopMine, s.CoopMyBest, owedWeek, owedPassengers, owedStreak, g =>
             {
                 if (s.SetCoopGroup(g.Week, g.Total, g.Mine, g.Members, g.Streak, g.FriendStreak, g.StreakBy, g.TopName, g.TopPassengers)) _dirty = true;
-                if (g.LastWeek >= 0 && s.SettleCoopWeek(g.LastWeek, g.LastTotal, g.LastMine, g.LastMembers, g.LastStreak, g.LastFriendStreak) > 0) { _dirty = true; GameRoot.Instance.Save(); }
+                bool save = g.LastWeek >= 0 && s.AckCoopPrev(g.LastWeek, g.LastMine, g.LastFinal);
+                if (g.LastWeek >= 0 && s.SettleCoopWeek(g.LastWeek, g.LastTotal, g.LastMine, g.LastMembers, g.LastStreak, g.LastFriendStreak) > 0) { _dirty = true; save = true; }
+                if (save) GameRoot.Instance.Save();
             }));
         }
 

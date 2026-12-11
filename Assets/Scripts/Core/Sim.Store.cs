@@ -19,6 +19,13 @@ namespace Crosswind.Core
         public string product;
         public double since;            // real time it was started
         public string attempt = "";     // this attempt's own id: a second try at the same product is a separate entry
+        /// <summary>The account's transactions for this product that the store already listed when the attempt began:
+        /// none of them can be this order (<see cref="knew"/>: the list was read; false on older saves and offline).</summary>
+        public List<string> known = new List<string>();
+        public bool knew;
+        /// <summary>A receipt stamped just before the attempt began was paid out against it (see
+        /// <see cref="Sim.ReconcilePurchases"/>): the attempt stays watched in case its own receipt still turns up.</summary>
+        public string loose = "";
     }
 
     /// <summary>One App Store transaction as the platform store reports it.</summary>
@@ -138,13 +145,22 @@ namespace Crosswind.Core
 
         public bool HasPendingPurchases { get { return State.pending.Count > 0; } }
 
+        /// <summary>This transaction has been paid out here already.</summary>
+        public bool Granted(string transaction) { return !string.IsNullOrEmpty(transaction) && State.transactions.Contains(transaction); }
+
         /// <summary>Notes that a purchase is starting, so it can be paid out later if the app dies before the store answers.
+        /// <paramref name="known"/>: the account's transactions as the store lists them right now (null: couldn't be
+        /// read); whatever is in it was bought before this attempt and is never taken for it.
         /// Returns this attempt's id (null for an unknown product): settle or cancel it with <see cref="EndAttempt"/>.</summary>
-        public string BeginPurchase(string product)
+        public string BeginPurchase(string product, IEnumerable<StoreReceipt> known = null)
         {
             if (Product(product) == null) return null;
             string id = "a" + (++_attempts).ToString() + "-" + ((long)(RealNow() * 1000)).ToString();
-            State.pending.Add(new PendingPurchase { product = product, since = RealNow(), attempt = id });
+            var pend = new PendingPurchase { product = product, since = RealNow(), attempt = id, knew = known != null };
+            if (known != null)
+                foreach (var r in known)
+                    if (r.Product == product && !string.IsNullOrEmpty(r.Transaction) && !pend.known.Contains(r.Transaction)) pend.known.Add(r.Transaction);
+            State.pending.Add(pend);
             return id;
         }
         int _attempts;
@@ -164,10 +180,22 @@ namespace Crosswind.Core
             if (i >= 0) State.pending.RemoveAt(i);
         }
 
+        /// <summary>A receipt stamped this close before the attempt began is taken as made after it (clocks differ a little).</summary>
+        public const double ClockTight = 5;
+        /// <summary>How long an attempt waits for a receipt of its own before one stamped up to <see cref="ClockSlack"/>
+        /// earlier is taken for it.</summary>
+        public const double AmbiguousWait = 15 * 60;
+
         /// <summary>
         /// Pays out purchases this device started that the store charged but never reported back (a crash, a lost
-        /// connection, Ask to Buy approved later). Only transactions made after the purchase began count, so an old
-        /// gem purchase from another phone is never paid twice. Returns the names of what arrived.
+        /// connection, Ask to Buy approved later). Returns the names of what arrived.
+        /// A receipt settles an attempt when it is certainly that attempt's or a later one's: not paid out here before, not
+        /// in the store's list when the attempt began, and stamped after it began. The oldest attempt takes the oldest
+        /// such receipt. A receipt stamped up to <see cref="ClockSlack"/> BEFORE the attempt is ambiguous: this phone's clock
+        /// may run fast, or it may be an earlier order (another device, a second try). It never uses up the attempt:
+        /// it is paid only after <see cref="AmbiguousWait"/> with no receipt of the attempt's own, and the attempt then
+        /// stays watched, so the real receipt is still paid when it turns up. Anything older is another phone's history
+        /// and is never paid here.
         /// </summary>
         public List<string> ReconcilePurchases(IEnumerable<StoreReceipt> receipts)
         {
@@ -175,22 +203,44 @@ namespace Crosswind.Core
             if (receipts == null) return got;
             var list = new List<StoreReceipt>(receipts);
             list.Sort((a, b) => a.At.CompareTo(b.At));
+            double now = RealNow();
             var pend0 = State.pending.ToArray();
             System.Array.Sort(pend0, (a, b) => a.since.CompareTo(b.since));     // the oldest attempt takes the oldest receipt
-            foreach (var pend in pend0)
+            var taken = new HashSet<string>();
+            foreach (var pend in pend0)                                         // receipts that are certainly this attempt's or later
             {
                 foreach (var r in list)
                 {
-                    if (r.Product != pend.product || string.IsNullOrEmpty(r.Transaction)) continue;
-                    if (State.transactions.Contains(r.Transaction) || r.At < pend.since - ClockSlack) continue;
+                    if (!Candidate(pend, r, taken) || r.At < pend.since - ClockTight) continue;
+                    taken.Add(r.Transaction);
                     if (Grant(r.Product, r.Transaction, attempt: pend.attempt)) got.Add(Product(r.Product).Name);
                     else EndAttempt(pend.attempt);     // owned already, its contents paid
                     break;
                 }
             }
-            double now = RealNow();
+            foreach (var pend in pend0)                                         // then the ambiguous ones, for attempts that have waited
+            {
+                if (!State.pending.Contains(pend) || !string.IsNullOrEmpty(pend.loose) || now - pend.since < AmbiguousWait) continue;
+                foreach (var r in list)
+                {
+                    if (!Candidate(pend, r, taken) || r.At < pend.since - ClockSlack) continue;
+                    taken.Add(r.Transaction);
+                    pend.loose = r.Transaction;
+                    if (Grant(r.Product, r.Transaction, attempt: "")) got.Add(Product(r.Product).Name);     // "": the attempt stays watched
+                    break;
+                }
+            }
             State.pending.RemoveAll(x => now - x.since > PendingFor);
             return got;
+        }
+
+        /// <summary>This receipt could settle this attempt: the same product, not paid out before, not already in the
+        /// store's list when the attempt began, and not just used for another attempt.</summary>
+        bool Candidate(PendingPurchase pend, StoreReceipt r, HashSet<string> taken)
+        {
+            if (r.Product != pend.product || string.IsNullOrEmpty(r.Transaction)) return false;
+            if (State.transactions.Contains(r.Transaction) || taken.Contains(r.Transaction)) return false;
+            return pend.known == null || !pend.known.Contains(r.Transaction);
         }
 
         /// <summary>One-time purchases the App Store account owns come back on a new phone. Returns how many were added.</summary>

@@ -61,5 +61,15 @@ namespace Crosswind.Tests
             Assert.IsFalse(again.RunwayClosed);
             Assert.IsEmpty(again.State.bookings);
         }
+
+        [Test]
+        public void ARunOfOnTimeDeparturesStaysAtTheAirportItWasMadeAt()
+        {
+            var s = ReadyAirport(); var st = s.State;
+            st.coopWeek = s.Week; st.coopStreak = 9; st.coopBestStreak = 9;
+            Assert.IsTrue(s.SellAndMove("coral"), s.SellBlocked("coral"));
+            Assert.AreEqual(0, s.CoopStreak, "the next airport starts its own run");
+            Assert.AreEqual(9, s.CoopMyBest, "the week's best run is kept");
+        }
     }
 }

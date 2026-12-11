@@ -23,6 +23,7 @@ namespace Crosswind.Game
         Text _coachText; Button _coachNext; Text _coachNextLabel;
         TutHole _tutHole;
         Tut _tutShown = Tut.Done; string _tutSay = ""; float _tutType, _tutPop, _tutStepT;
+        const float CoachWidth = 900; float _coachH = 232; bool _coachNextShown;
         Vector4 _hole, _holeGoal; float _dimA;
         bool _dispatchedFirst, _tutPaused;
 
@@ -256,13 +257,26 @@ namespace Crosswind.Game
 
             // Priya's bubble: on the side of the screen away from the hole.
             _tutType += Time.unscaledDeltaTime * 55;
-            if (_tutSay != say) { _tutSay = say; _tutType = 0; _tutPop = 0; }
+            if (_tutSay != say || _coachNextShown != next)
+            {
+                if (_tutSay != say) { _tutType = 0; _tutPop = 0; }
+                _tutSay = say; _coachNextShown = next;
+                // The bubble is as tall as the whole line needs once wrapped (it types out, so the finished text is
+                // measured): the words end above the row the progress dots and NEXT have to themselves.
+                float foot = next ? 96 : 64;
+                _coachText.rectTransform.offsetMin = new Vector2(206, foot);
+                var set = _coachText.GetGenerationSettings(new Vector2(CoachWidth - 206 - 30, 0));
+                float words = _coachText.cachedTextGeneratorForLayout.GetPreferredHeight(say, set) / _coachText.pixelsPerUnit;
+                _coachH = Mathf.Max(232, Mathf.Ceil(words) + 58 + foot + 8);
+                _coach.sizeDelta = new Vector2(CoachWidth, _coachH);
+            }
             _coachText.text = TypeOut(say, (int)_tutType);
             float H = _tutLayer.rect.height, W = _tutLayer.rect.width;
             bool high = point.HasValue && point.Value.y > -H * 0.1f;
             float bx = point.HasValue ? Mathf.Clamp(-point.Value.x * 0.35f, -W * 0.5f + 470, W * 0.5f - 470) : 0;
             if (_tab >= 0) bx = -W * 0.5f + 600;    // a sheet is open on the right: keep to the left
-            float by = high ? -H * 0.5f + 150 : H * 0.5f - 300;
+            // Its near edge keeps its distance from the screen edge however tall it has grown.
+            float by = high ? -H * 0.5f + 34 + _coachH * 0.5f : H * 0.5f - 184 - _coachH * 0.5f;
             _coach.anchoredPosition = Vector2.Lerp(_coach.anchoredPosition, new Vector2(bx, by), _tutPop < 0.05f ? 1 : k);
             _tutPop = Mathf.Min(1, _tutPop + Time.unscaledDeltaTime * 4);
             _coach.localScale = Vector3.one * PopIn(_tutPop);

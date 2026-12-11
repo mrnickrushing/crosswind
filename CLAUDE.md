@@ -365,6 +365,21 @@ Tools/unity-test.sh                          # EditMode tests in the Editor, or 
   `RollCoop` keeps what the old week was credited with (`coopPrev*`); `Sim.SettleCoopWeek` adds any tier a friend's
   late report reached to `coopCarryGems`, once.
 
+- **Fourth audit** (2026-12-10, `fix/audit-4`): a purchase attempt remembers the transactions the store already
+  listed when it began (`PendingPurchase.known`; `Store.Buy` reads the receipts first) and recovery only takes a
+  receipt dated from the attempt on (`ClockTight`); an earlier-dated one is paid after `AmbiguousWait` with the
+  attempt left watching. A charter in the day's last hour is noted missed first thing next day. Contract AUTO PLAN
+  keeps `plannedAt` (and so a miss) for a booking it did not move; a flight on its way in keeps the stand it was
+  sent to (`FlightState.kept`). `HourlyCapacity` counts charters. Selling resets `coopStreak`. A landing keeps the
+  runway it began on (`PlaneView._landX`). The coach bubble is sized to its wrapped line with the dots' row below.
+  Android tries OpenGL ES 3 before Vulkan (the API 37 emulator ran out of memory under Vulkan; check real Adreno
+  and Mali phones before changing it back). `Tools/android-build.sh` refuses uncommitted changes, deletes the old
+  bundle first and writes `android/crosswind.aab.json` (commit, version code, SHA-256).
+- **Co-op settlement** (worker `migrations/0004_coop_settle.sql`: `former`, `coop_final`): last week is counted over
+  the friends each player had when it ended, takes late reports for `COOP_LATE` (48 h; the game sends last week's
+  count as `prev` until acknowledged, `Sim.CoopOwed` / `AckCoopPrev`), then is written once and answered from
+  `coop_final` (`last.final`). Run the migration before deploying the worker.
+
 ## Running the airport (after 1.0)
 
 - **Dispatcher** (`Core/Sim.Dispatcher.cs`): after the first flight handled by hand (`DispatcherFlights`), a job whose

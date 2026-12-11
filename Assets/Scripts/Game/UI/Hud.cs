@@ -26,6 +26,16 @@ namespace Crosswind.Game
         int _tab = -1;
         bool _dirty = true;
         float _refreshIn, _toastT, _bannerT;
+        ScrollRect _sheetScroll;
+        const int EmpireTab = 4;
+
+        /// <summary>A finger is on the screen, or the drawer's list is still coasting.</summary>
+        bool SheetInHand()
+        {
+            var p = UnityEngine.InputSystem.Pointer.current;
+            if (p != null && p.press.isPressed) return true;
+            return _sheetScroll != null && Mathf.Abs(_sheetScroll.velocity.y) > 20f;
+        }
         double _shownMoney;
 
         sealed class ServiceButton { public RectTransform Rt; public Image Bg, Tail, Icon; public Text Label, Clock; public int Flight; public Service Service; }
@@ -234,7 +244,7 @@ namespace Crosswind.Game
             _sheetList = Ui.Rect("List", view);
             _sheetList.anchorMin = new Vector2(0, 1); _sheetList.anchorMax = new Vector2(1, 1); _sheetList.pivot = new Vector2(0.5f, 1);
             _sheetList.offsetMin = Vector2.zero; _sheetList.offsetMax = Vector2.zero;
-            var scroll = view.gameObject.AddComponent<ScrollRect>();
+            var scroll = _sheetScroll = view.gameObject.AddComponent<ScrollRect>();
             scroll.content = _sheetList; scroll.viewport = view; scroll.horizontal = false; scroll.movementType = ScrollRect.MovementType.Clamped; scroll.scrollSensitivity = 40;
             _sheet.gameObject.SetActive(false);
 
@@ -348,7 +358,10 @@ namespace Crosswind.Game
             UpdateAmbition();
             UpdateStarShots();
             UpdateTutorial();
-            if ((_refreshIn -= Time.unscaledDeltaTime) <= 0 || _dirty) { _refreshIn = 0.5f; if (_tab >= 0) RefreshSheet(); _dirty = false; }
+            // A drawer is rebuilt row by row: never on the clock while a finger is down or the list is still moving
+            // (EMPIRE's seventy rows took the frame a flick happened in), and the long EMPIRE list less often.
+            _refreshIn -= Time.unscaledDeltaTime;
+            if (_dirty || (_refreshIn <= 0 && !SheetInHand())) { _refreshIn = _tab == EmpireTab ? 2f : 0.5f; if (_tab >= 0) RefreshSheet(); _dirty = false; }
             UpdateFeedback();
             UpdateRate();
             UpdateCoop();

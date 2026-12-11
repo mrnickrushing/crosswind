@@ -93,5 +93,17 @@ namespace Crosswind.Tests
             Assert.Contains(Sim.GuestOfWeek(2971), Sim.GuestOrder);
             Assert.AreNotEqual(Sim.GuestOfWeek(2971), Sim.GuestOfWeek(2972));
         }
+
+        [Test]
+        public void ALinkCanCarryTheScoreToBeat()
+        {
+            Assert.AreEqual("bowser", Sim.GuestFromLink("crosswind://shift/bowser?s=5240"));
+            Assert.AreEqual(5240, Sim.GuestTargetFromLink("crosswind://shift/bowser?s=5240"));
+            Assert.AreEqual(5240, Sim.GuestTargetFromLink("https://example.test/shift/bowser?x=1&s=5240"));
+            Assert.AreEqual(0, Sim.GuestTargetFromLink("crosswind://shift/bowser"));
+            Assert.AreEqual(0, Sim.GuestTargetFromLink("crosswind://shift/bowser?s=-4"));
+            Assert.AreEqual(0, Sim.GuestTargetFromLink("crosswind://shift/bowser?s=999999999"));
+            Assert.AreEqual(0, Sim.GuestTargetFromLink("crosswind://shift/bowser?s=12abc"));
+        }
     }
 }

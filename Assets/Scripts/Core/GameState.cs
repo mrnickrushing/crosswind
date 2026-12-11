@@ -248,6 +248,7 @@ namespace Crosswind.Core
         public int coopPrevWeek = -1, coopPrevEarned, coopPrevPairs, coopPrevBest;
         public long coopPrevMine;
         public List<PurchaseNote> purchaseLog = new List<PurchaseNote>();   // the last purchases settled or left unplaced (Sim.Store)
+        public List<SettledAttempt> settled = new List<SettledAttempt>();   // attempts that have had their one payout (Sim.Settle)
         public double lastAttemptAt;                                  // when this device last began a purchase
         public List<string> knownAtAttempt = new List<string>();     // the store's transactions for that product at that moment
         public string guest = "";                                    // a challenge shift's airport (Sim.Guest), never the player's own save
@@ -326,6 +327,8 @@ namespace Crosswind.Core
             if (purchaseLog == null) purchaseLog = new List<PurchaseNote>();
             purchaseLog.RemoveAll(n => n == null);
             if (knownAtAttempt == null) knownAtAttempt = new List<string>();
+            if (settled == null) settled = new List<SettledAttempt>();
+            settled.RemoveAll(n => n == null);
             if (guestBest == null) guestBest = new List<LevelEntry>();
             guestBest.RemoveAll(g => g == null || string.IsNullOrEmpty(g.id));
             if (guest == null) guest = "";

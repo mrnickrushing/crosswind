@@ -94,6 +94,21 @@ namespace Crosswind.Core
             return Guests.ContainsKey(id) ? id : null;
         }
 
+        /// <summary>The score a challenge link asks to be beaten ("?s=5240"), 0 when it names none.</summary>
+        public static int GuestTargetFromLink(string url)
+        {
+            if (string.IsNullOrEmpty(url)) return 0;
+            int q = url.IndexOf('?');
+            if (q < 0) return 0;
+            foreach (var part in url.Substring(q + 1).Split('&', '#'))
+            {
+                if (!part.StartsWith("s=", StringComparison.Ordinal)) continue;
+                int n;
+                return int.TryParse(part.Substring(2), System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out n) && n > 0 && n <= 99999 ? n : 0;
+            }
+            return 0;
+        }
+
         /// <summary>The airport of a challenge, with its shift on offer: the same for every player, every time.</summary>
         public static GameState GuestState(string id)
         {

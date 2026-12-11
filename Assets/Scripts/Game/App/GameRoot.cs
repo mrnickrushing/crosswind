@@ -125,7 +125,8 @@ namespace Crosswind.Game
             if (!_ready) return;
             // Photo mode hides the HUD: a running shift waits for the player rather than running out unseen.
             Sim.Tick(Hud.Instance != null && Hud.Instance.HoldsTime ? 0 : Time.deltaTime * (Guesting ? 1 : Speed));
-            if (PendingGuest != null && Hud.Instance != null) { string id = PendingGuest; PendingGuest = null; BeginGuest(id); }
+            // A challenge link opens its briefing (what it is, the score to beat, READY), never the shift itself.
+            if (PendingGuest != null && Hud.Instance != null && Hud.Instance.OfferGuestFromLink(PendingGuest, PendingGuestTarget)) PendingGuest = null;
             GameCenter.Sync(Home);
             if (Home.State.tutorialDone) Ads.Start();      // no advert SDK during the first-run tutorial
             Ads.Tick();
@@ -199,7 +200,9 @@ namespace Crosswind.Game
             Rebuild(GameState.New());
         }
 
-        static void OnLink(string url) { string id = Sim.GuestFromLink(url); if (id != null) PendingGuest = id; }
+        static void OnLink(string url) { string id = Sim.GuestFromLink(url); if (id != null) { PendingGuest = id; PendingGuestTarget = Sim.GuestTargetFromLink(url); } }
+        /// <summary>The score the waiting challenge link asks to be beaten (0: none).</summary>
+        public static int PendingGuestTarget;
 
         /// <summary>Puts a challenge shift's airport on screen (again, for a retry). The player's own is saved first and
         /// stands still until <see cref="EndGuest"/>.</summary>

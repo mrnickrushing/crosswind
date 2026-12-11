@@ -119,7 +119,8 @@ namespace Crosswind.Game
                 {
                     case PurchaseOutcome.Paid:
                         ok = GameRoot.Home.Grant(p.Id, txOrMessage, attempt: attempt);
-                        msg = ok ? p.Name + (Testing ? " added (test purchase)" : " added. Thank you!") : "Already delivered";
+                        msg = ok ? p.Name + (Testing ? " added (test purchase)" : " added. Thank you!")
+                            : GameRoot.Home.PurchaseUnplaced ? "This purchase was already settled. See Your purchases in the shop." : "Already delivered";
                         if (!ok) GameRoot.Home.EndAttempt(attempt);
                         break;
                     case PurchaseOutcome.Cancelled:
@@ -140,7 +141,7 @@ namespace Crosswind.Game
         /// that is restored and also waiting to be delivered still pays what it contains.</summary>
         public static void Restore(Action<string> done)
         {
-            if (GameRoot.Home != null && GameRoot.Home.HasPendingPurchases) Current.Receipts(r => { Deliver(r); RestoreNow(done); });
+            if (GameRoot.Home != null && GameRoot.Home.WatchingReceipts) Current.Receipts(r => { Deliver(r); RestoreNow(done); });
             else RestoreNow(done);
         }
 
@@ -156,14 +157,14 @@ namespace Crosswind.Game
         /// <summary>Delivers purchases this device started that never got their reward.</summary>
         public static void Reconcile()
         {
-            if (GameRoot.Home == null || !GameRoot.Home.HasPendingPurchases) return;
+            if (GameRoot.Home == null || !GameRoot.Home.WatchingReceipts) return;
             Current.Receipts(Deliver);
         }
 
         public static void Deliver(List<StoreReceipt> receipts)
         {
             var sim = GameRoot.Home;
-            if (sim == null || !sim.HasPendingPurchases || receipts == null) return;
+            if (sim == null || !sim.WatchingReceipts || receipts == null) return;
             var got = sim.ReconcilePurchases(receipts);
             GameRoot.Instance.Save();
             if (got.Count > 0 && Hud.Instance != null) Hud.Instance.Toast("Your purchase arrived: " + string.Join(", ", got));
@@ -233,7 +234,7 @@ namespace Crosswind.Game
         {
             public override void CustomerInfoReceived(Purchases.CustomerInfo info)
             {
-                if (GameRoot.Home != null && GameRoot.Home.HasPendingPurchases) Crosswind.Game.Store.Deliver(ToReceipts(info));
+                if (GameRoot.Home != null && GameRoot.Home.WatchingReceipts) Crosswind.Game.Store.Deliver(ToReceipts(info));
             }
         }
 

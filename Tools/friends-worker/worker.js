@@ -53,7 +53,7 @@ export default {
 async function route(req, env) {
   const path = new URL(req.url).pathname;
   if (path === "/v1/health") return new Response("ok");
-  if (path.startsWith("/shift/")) return shiftPage(path.slice(7));
+  if (path.startsWith("/shift/")) return shiftPage(path.slice(7), new URL(req.url).searchParams.get("s"));
 
   if (path === "/v1/friends") {
     if (req.method !== "GET") return fail(405, "GET only");
@@ -317,7 +317,10 @@ const SHIFTS = {
 };
 const APP_STORE = "https://apps.apple.com/app/id6833564340", PLAY_STORE = "https://play.google.com/store/apps/details?id=com.rushingtech.crosswind";
 
-function shiftPage(id) {
+function shiftPage(id, s0) {
+  // "?s=5240": the sender's score, shown as the one to beat and passed on to the game. Digits only, or it is ignored.
+  const target = typeof s0 === "string" && /^[1-9][0-9]{0,4}$/.test(s0) ? Number(s0) : 0;
+  const q = target ? "?s=" + target : "";
   const s = Object.hasOwn(SHIFTS, id) ? SHIFTS[id] : null;
   if (!s) return new Response("Not found", { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8" } });
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
@@ -329,7 +332,7 @@ p{color:#ffffffd0}a{display:block;margin:.8rem 0;padding:1rem;border-radius:.8re
 a.go{background:#40b86b;font-size:1.3rem}</style></head><body><main>
 <small>CROSSWIND · CHALLENGE SHIFT</small><h1>${s.name}</h1>
 <p>${s.twist}</p><p>Ninety seconds, six aircraft, the same airport for everyone. No account needed.</p>
-<a class="go" href="crosswind://shift/${id}">Play this shift</a>
+${target ? `<p><b>Score to beat: ${target.toLocaleString("en-US")}</b></p>` : ""}<a class="go" href="crosswind://shift/${id}${q}">Play this shift</a>
 <p><b>Have Crosswind already?</b> The button above opens this shift in the game. <b>New here?</b> Get the game below, open it once, then come back to this page and tap the button: the link keeps working.</p>
 <a href="${APP_STORE}">Get Crosswind for iPhone and iPad</a><a href="${PLAY_STORE}">Get Crosswind for Android</a>
 </main></body></html>`;

@@ -435,7 +435,7 @@ namespace Crosswind.Core
         /// </summary>
         public int AutoPlanContracts()
         {
-            var before = State.bookings.ToDictionary(b => b.id, b => (b.stand, b.hour));
+            var before = State.bookings.ToDictionary(b => b.id, b => (b.stand, b.hour, b.plannedAt));
             bool Had(Booking b) { var p = before[b.id]; return p.stand >= 0 && p.hour >= 0 && p.hour < 24; }
             foreach (var b in State.bookings) { b.stand = -1; b.hour = -1; }
             foreach (var b in State.bookings.OrderByDescending(x => Heavy((AircraftClass)x.plane))
@@ -448,6 +448,9 @@ namespace Crosswind.Core
                              .ThenByDescending(x => BlockHours((AircraftClass)x.plane)).ToList())
                     AutoPlace(b);
             }
+            // A contract left where it was keeps the time it was given its hour: planning again must not make an hour
+            // that has since gone by look freshly planned (that hid the miss).
+            foreach (var b in State.bookings) { var p = before[b.id]; if (b.stand == p.stand && b.hour == p.hour) b.plannedAt = p.plannedAt; }
             State.plansMade++;
             Changed?.Invoke();
             return State.bookings.Count(b => b.stand >= 0 && b.hour >= 0 && b.hour < 24);
@@ -465,8 +468,15 @@ namespace Crosswind.Core
             int today = FuelDay;
             foreach (var b in State.bookings)
             {
-                if (b.stand != stand || b.hour < 0 || b.flown >= b.flights) continue;
-                if (b.airborne) { if (State.flights.Exists(f => f.contract == b.id && f.stand < 0 && f.phase == Phase.Approach)) return true; continue; }
+                if (b.flown >= b.flights) continue;
+                if (!b.airborne && (b.stand != stand || b.hour < 0)) continue;
+                if (b.airborne)
+                {
+                    // The flight on its way in holds the stand it was sent to, wherever the plan has moved since.
+                    var f = State.flights.Find(x => x.contract == b.id && x.stand < 0 && x.phase == Phase.Approach);
+                    if (f != null && (f.kept > 0 ? f.kept - 1 : b.stand) == stand) return true;
+                    continue;
+                }
                 if (b.lastDay == today || !Active(b.airline)) continue;
                 float at = SecondsInto(b.hour);
                 if (into >= at - DayLength / 24 && into < at + DayLength / 24) return true;
@@ -478,20 +488,22 @@ namespace Crosswind.Core
         int BookedStand(FlightState f, AircraftClass c)
         {
             var b = Booking(f.contract);
-            if (b != null && b.stand >= 0 && b.stand < StandCount && (!Heavy(c) || HeavyStand(b.stand)) && !State.flights.Exists(x => x.stand == b.stand)) return b.stand;
+            int want = f.kept > 0 ? f.kept - 1 : b != null ? b.stand : -1;
+            if (want >= 0 && want < StandCount && (!Heavy(c) || HeavyStand(want)) && !State.flights.Exists(x => x.stand == want)) return want;
             return FreeStand(c);
         }
 
         /// <summary>A contract's hour went by today with no flight: kept on the contract (<c>missed</c>), said once, and the
         /// airline notices. Not when it was given that hour after the hour had begun.</summary>
-        void NoteMissed(Booking b, int today, float at)
+        void NoteMissed(Booking b, int day, float at)
         {
-            if (b.missedDay == today) return;
-            double dayStart = State.time - State.time % DayLength;
+            if (b.missedDay >= day) return;
+            int today = FuelDay;
+            double dayStart = State.time - State.time % DayLength - (today - day) * (double)DayLength;
             if (b.plannedAt > dayStart + at) return;
-            b.missedDay = today; b.missed++;
+            b.missedDay = day; b.missed++;
             Relate(b.airline, -2);
-            Toast?.Invoke(FlightNo(b) + " missed its " + b.hour.ToString("00") + ":00 slot today: the tower had no room. It comes again tomorrow");
+            Toast?.Invoke(FlightNo(b) + " missed its " + b.hour.ToString("00") + ":00 slot " + (day == today ? "today: the tower had no room. It comes again tomorrow" : "last night: the tower had no room. It comes again today"));
             Changed?.Invoke();
         }
 
@@ -505,11 +517,14 @@ namespace Crosswind.Core
             {
                 if (b.hour < 0 || b.airborne || b.lastDay == today || b.flown >= b.flights || !Active(b.airline)) continue;
                 float at = SecondsInto(b.hour);
+                // The day's last hour ends as the airport day does, so nothing later in that day can see it was missed:
+                // it is closed here, first thing the next day.
+                if (today > 0 && at + DayLength / 24 >= DayLength - 0.001f && b.lastDay < today - 1 && b.missedDay < today - 1) NoteMissed(b, today - 1, at);
                 if (into >= at + DayLength / 24) { NoteMissed(b, today, at); continue; }
                 if (into < at) continue;
                 if (State.flights.Count >= TowerSlots + 1) continue;       // the tower squeezes a booked flight in, but only one
                 var r = RouteOf(b);
-                var f = new FlightState { id = State.nextFlightId++, route = r.Id, phase = Phase.Approach, arrivedAt = State.time, slot = b.part, contract = b.id, number = b.number };
+                var f = new FlightState { id = State.nextFlightId++, route = r.Id, phase = Phase.Approach, arrivedAt = State.time, slot = b.part, contract = b.id, number = b.number, kept = b.stand + 1 };
                 b.airborne = true; b.lastDay = today;
                 State.flights.Add(f);
                 FlightChanged?.Invoke(f);

@@ -38,13 +38,16 @@ namespace Crosswind.Game
         public static float ExitZ(Sim s) { return RunwayHalf(s) * 0.45f; }
         public static float LineUpZ(Sim s) { return -RunwayHalf(s) + 7f; }
 
-        public static List<Vector3> TaxiIn(Sim s, int stand)
+        public static List<Vector3> TaxiIn(Sim s, int stand) { return TaxiIn(s, stand, ArrivalX(s)); }
+
+        /// <summary>From the runway this aircraft landed on (<paramref name="fromX"/>: its centre line) to its stand.</summary>
+        public static List<Vector3> TaxiIn(Sim s, int stand, float fromX)
         {
             var p = Stand(stand);
             float lane = p.x - 9f;      // the apron lane just west of this column
             return new List<Vector3>
             {
-                new Vector3(ArrivalX(s), 0, ExitZ(s)), new Vector3(TaxiX, 0, ExitZ(s)), new Vector3(TaxiX, 0, p.z),
+                new Vector3(fromX, 0, ExitZ(s)), new Vector3(TaxiX, 0, ExitZ(s)), new Vector3(TaxiX, 0, p.z),
                 new Vector3(lane, 0, p.z), p,
             };
         }

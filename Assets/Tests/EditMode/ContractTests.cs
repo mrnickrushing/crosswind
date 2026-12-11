@@ -169,6 +169,98 @@ namespace Crosswind.Tests
         }
 
         [Test]
+        public void AMissInTheDaysLastHourIsRecordedToo()
+        {
+            // 05:00 is the airport day's last hour: the day turns to 06:00 as it ends, and the miss used to vanish.
+            var s = Airport();
+            var b = s.Booking(SignOne(s));
+            b.hour = 5; b.plannedAt = 0;
+            Assert.AreEqual(Sim.DayLength, Sim.SecondsInto(5) + Sim.DayLength / 24, 0.01, "its hour ends as the day does");
+            s.State.time = Sim.DayLength * 3 + 1;       // the fourth day has just begun and yesterday's 05:00 flight never came
+            s.Tick(0.1f);
+            Assert.AreEqual(1, b.missed, "yesterday's last slot is closed first thing");
+            Assert.AreEqual(2, b.missedDay);
+            s.Tick(0.1f); s.Tick(0.1f);
+            Assert.AreEqual(1, b.missed, "once");
+        }
+
+        [Test]
+        public void ALastHourFlightThatCameIsNoMiss()
+        {
+            var s = Airport();
+            var b = s.Booking(SignOne(s));
+            b.hour = 5; b.plannedAt = 0; b.lastDay = 2;     // it flew on the third day
+            s.State.time = Sim.DayLength * 3 + 1;
+            s.Tick(0.1f);
+            Assert.AreEqual(0, b.missed);
+            // And an hour given to it only after that hour had begun is no miss either.
+            var s2 = Airport();
+            var b2 = s2.Booking(SignOne(s2));
+            b2.hour = 5; b2.plannedAt = Sim.DayLength * 3 - 1;
+            s2.State.time = Sim.DayLength * 3 + 1;
+            s2.Tick(0.1f);
+            Assert.AreEqual(0, b2.missed);
+        }
+
+        [Test]
+        public void PlanningAgainWithoutMovingAContractKeepsItsMiss()
+        {
+            var s = Airport();
+            var b = s.Booking(SignOne(s));
+            int stand = b.stand, hour = b.hour;
+            b.plannedAt = 0;
+            double dayStart = Sim.DayLength * 2;
+            s.State.time = dayStart + Sim.SecondsInto(hour) + 1;        // inside its hour
+            Assert.AreEqual(1, s.AutoPlanContracts());
+            Assert.AreEqual(stand, b.stand); Assert.AreEqual(hour, b.hour);
+            Assert.AreEqual(0, b.plannedAt, "left where it was: it was not planned again");
+            if (hour == 5) return;      // the last hour closes the next day (the test above)
+            b.lastDay = -1;
+            s.State.time = dayStart + Sim.SecondsInto(hour) + Sim.DayLength / 24 + 0.5;
+            b.airborne = false; s.State.flights.RemoveAll(f => f.contract == b.id);
+            s.Tick(0.1f);
+            Assert.AreEqual(1, b.missed, "so the hour that went by still counts");
+        }
+
+        [Test]
+        public void AFlightOnItsWayInKeepsItsStandWhenThePlanMoves()
+        {
+            var s = Airport();
+            s.State.contracts.Clear();
+            var b = s.Booking(SignOne(s));
+            int stand = b.stand, hour = b.hour;
+            s.State.time = Sim.DayLength * 2 + Sim.SecondsInto(hour) + 0.5;
+            s.Tick(0.1f);
+            var f = s.State.flights.Find(x => x.contract == b.id);
+            Assert.IsNotNull(f, "its flight is on the approach");
+            Assert.AreEqual(stand + 1, f.kept);
+            int other = Enumerable.Range(0, s.StandCount).First(k => k != stand && s.PlanBlocked(b.id, k, hour) == null);
+            Assert.IsTrue(s.Plan(b.id, other, hour), "the plan can still be changed");
+            for (int i = 0; i < 2000 && f.stand < 0; i++) { s.Tick(0.25f); _clock += 0.25; }
+            Assert.AreEqual(stand, f.stand, "this arrival parks where it was sent");
+            Assert.AreEqual(other, b.stand, "and the next one uses the new stand");
+        }
+
+        [Test]
+        public void ThePlannerForecastsAnAirportWithOnlyCharters()
+        {
+            var s = Airport();
+            s.State.contracts.Clear();
+            Assert.AreEqual(0, s.HourlyCapacity(), "no traffic at all: nothing to forecast");
+            var b = s.Booking(SignOne(s));
+            string limit;
+            float cap = s.HourlyCapacity(out limit);
+            Assert.Greater(cap, 0, "the charter is traffic");
+            Assert.IsNotNull(limit, "and something limits the hour");
+            Assert.AreEqual(1, s.HourlyTraffic()[b.hour], 1e-6);
+            // Crowd its hour past what the airport turns round: the planner must say so.
+            int crowd = (int)cap + 2;
+            for (int i = 0; i < crowd; i++)
+                s.State.bookings.Add(new Booking { id = 9000 + i, airline = b.airline, plane = b.plane, needs = b.needs, place = b.place, part = b.part, flights = 1, stand = 0, hour = b.hour });
+            Assert.AreEqual(b.hour, s.WorstHour(), "the crowded hour is named");
+        }
+
+        [Test]
         public void AContractFliesOnceADayAtItsHourAndIsMarked()
         {
             var s = Airport();

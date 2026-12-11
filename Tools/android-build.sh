@@ -28,7 +28,13 @@ export ANDROID_KEYSTORE="$(read_key keystore)" ANDROID_KEY_ALIAS="$(read_key ali
 export ANDROID_DISTRIBUTION="${ANDROID_DISTRIBUTION:-test}"
 echo "distribution: $ANDROID_DISTRIBUTION"
 export ANDROID_VERSION_CODE="${ANDROID_VERSION_CODE:-$(git -C "$HERE" rev-list --count HEAD)}"
+# Only a committed state is built, and the bundle is written fresh: an old crosswind.aab can never pass for this one.
+COMMIT="$(git -C "$HERE" rev-parse HEAD)"
+if [ -n "$(git -C "$HERE" status --porcelain --untracked-files=no)" ] && [ -z "${ANDROID_ALLOW_DIRTY:-}" ]; then
+  echo "uncommitted changes in $HERE: commit them first (ANDROID_ALLOW_DIRTY=1 for a throwaway build)"; exit 1
+fi
 mkdir -p "$HERE/android"
+rm -f "$HERE/android/crosswind.aab" "$HERE/android/crosswind.aab.json"
 LOG="$HERE/android/build.log"
 rm -f "$HERE/Temp/UnityLockfile"          # a killed Editor leaves it, and batch mode then refuses the project
 WAIT=()
@@ -42,4 +48,11 @@ echo "Unity ran for $(( $(date +%s) - began ))s; version code $ANDROID_VERSION_C
 grep "\[Crosswind\] Android build" "$LOG" | tail -2 || true
 grep -E "error CS|BUILD FAILED|What went wrong" -A3 "$LOG" | head -24 || true
 [ "$status" -eq 0 ] || { echo "Unity exited $status (log: $LOG)"; exit "$status"; }
+[ -s "$HERE/android/crosswind.aab" ] || { echo "Unity reported success but wrote no bundle (log: $LOG)"; exit 1; }
+# What this bundle is, beside it: the full commit, the version code and its SHA-256 (check before uploading).
+SHA="$(sha256sum "$HERE/android/crosswind.aab" | cut -d' ' -f1)"
+DIRTY=false; [ -n "${ANDROID_ALLOW_DIRTY:-}" ] && DIRTY=true
+printf '{"commit":"%s","versionCode":%s,"distribution":"%s","sha256":"%s","allowedDirty":%s,"built":"%s"}\n' \
+  "$COMMIT" "$ANDROID_VERSION_CODE" "$ANDROID_DISTRIBUTION" "$SHA" "$DIRTY" "$(date -u +%Y-%m-%dT%H:%M:%SZ)" > "$HERE/android/crosswind.aab.json"
+cat "$HERE/android/crosswind.aab.json"
 ls -lh "$HERE/android/crosswind.aab"

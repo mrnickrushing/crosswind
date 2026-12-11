@@ -78,11 +78,30 @@ namespace Crosswind.Game
         public static void Buy(ProductDef p, Action<bool, string> done)
         {
             if (!Available) { done(false, "The shop can't reach the App Store right now. Check your connection and try again."); return; }
-            if (Buying) { done(false, "A purchase is already under way"); return; }
-            if (_buying != null) Reconcile();      // the last one never answered: look for its receipt
+            if (Buying || Opening) { done(false, "A purchase is already under way"); return; }
+            if (p.Once && GameRoot.Sim.Owns(p.Id)) { done(false, "You already own this"); return; }
+            // The account's transactions as they stand now are read first: an earlier attempt that never answered is
+            // settled from them, and none of them can be taken for the order about to be made.
+            int ask = ++_ask; _asking = true; _askedAt = Time.realtimeSinceStartup;
+            Current.Receipts(known =>
+            {
+                if (ask != _ask) return;        // this answer came after the wait ran out and another try began
+                _asking = false;
+                if (known != null) Deliver(known);
+                Open(p, known, done);
+            });
+        }
+        /// <summary>The account's transactions are being read before the App Store opens (a few seconds at most: an
+        /// answer that never comes stops blocking the shop after <see cref="OpenWait"/>).</summary>
+        static int _ask; static bool _asking; static float _askedAt = -999;
+        public const float OpenWait = 12f;
+        static bool Opening { get { return _asking && Time.realtimeSinceStartup - _askedAt < OpenWait; } }
+
+        static void Open(ProductDef p, List<StoreReceipt> known, Action<bool, string> done)
+        {
             var sim = GameRoot.Sim;
             if (p.Once && sim.Owns(p.Id)) { done(false, "You already own this"); return; }
-            string attempt = sim.BeginPurchase(p.Id);
+            string attempt = sim.BeginPurchase(p.Id, known);
             // The attempt must be on disk before anyone can be charged: if the app then dies mid-purchase, the receipt
             // that turns up later is matched to it. A save that fails ends the attempt before the App Store opens.
             if (!GameRoot.Instance.Save(true))
@@ -271,7 +290,8 @@ namespace Crosswind.Game
                 if (string.IsNullOrEmpty(id))       // fall back to the account's newest transaction for this product
                 {
                     var r = ToReceipts(result.CustomerInfo);
-                    if (r != null) id = r.Where(x => x.Product == productId).OrderByDescending(x => x.At).Select(x => x.Transaction).FirstOrDefault();
+                    // never one already paid out here: that would end this attempt as "already delivered"
+                    if (r != null) id = r.Where(x => x.Product == productId && !GameRoot.Sim.Granted(x.Transaction)).OrderByDescending(x => x.At).Select(x => x.Transaction).FirstOrDefault();
                 }
                 if (string.IsNullOrEmpty(id)) id = "rc-" + Guid.NewGuid().ToString("N");
                 done(PurchaseOutcome.Paid, id);

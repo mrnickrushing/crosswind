@@ -16,6 +16,9 @@ const MAX_STARS = 99, MAX_FLIGHTS = 2_000_000_000, MAX_PASSENGERS = 2_000_000_00
 // The co-op week's tiers for one player; each other member adds four fifths. Keep in step with Sim.CoopBase and
 // Sim.CoopTarget (Core/Sim.Coop.cs): the game claims by its own copy, these are reported for anyone reading the reply.
 const COOP_BASE = [2500, 10000, 30000, 80000], COOP_MAX_MEMBERS = MAX_FRIENDS + 1;
+// A week that has ended still takes reports for two days (a Sunday played offline, sent on Monday), then it is final.
+// Ended friendships are kept three weeks, long enough for any week they were part of to be settled.
+const COOP_LATE = 48 * 3600, FORMER_KEPT = 21 * 86400;
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";   // no 0/O/1/I; 32 symbols, so a byte maps onto it evenly
 const CODE_LEN = 6;
 const DEFAULT_NAME = "Airport Manager";
@@ -193,10 +196,7 @@ async function add(req, env, body, me) {
 async function remove(_req, env, body, me) {
   const code = validCode(body.code);
   const other = code ? await env.DB.prepare("SELECT id FROM players WHERE code = ?").bind(code).first() : null;
-  if (other) {
-    const del = env.DB.prepare("DELETE FROM friends WHERE player = ? AND friend = ?");
-    await env.DB.batch([del.bind(me.id, other.id), del.bind(other.id, me.id)]);
-  }
+  if (other) await env.DB.batch(endFriendship(env, me.id, other.id));
   return json({ ok: true });   // also when there was nothing to remove: the list ends up the same
 }
 
@@ -204,10 +204,19 @@ async function remove(_req, env, body, me) {
 async function block(_req, env, body, me) {
   const other = await byCode(env, body.code);
   if (!other || other.id === me.id) return fail(404, "No airport has that code");
-  const del = env.DB.prepare("DELETE FROM friends WHERE player = ? AND friend = ?");
-  await env.DB.batch([del.bind(me.id, other.id), del.bind(other.id, me.id),
+  await env.DB.batch([...endFriendship(env, me.id, other.id),
     env.DB.prepare("INSERT OR IGNORE INTO blocks (player, blocked, added) VALUES (?, ?, ?)").bind(me.id, other.id, now())]);
   return json({ ok: true });
+}
+
+// Ends a friendship both ways. The two rows are kept in `former` for three weeks, with when it began and ended: a
+// co-op week that had already closed is still counted over the friends each player had then (coopReport).
+function endFriendship(env, a, b) {
+  const t = now();
+  const keep = env.DB.prepare("INSERT OR IGNORE INTO former (player, friend, added, ended) SELECT player, friend, added, ?3 FROM friends WHERE player = ?1 AND friend = ?2");
+  const del = env.DB.prepare("DELETE FROM friends WHERE player = ? AND friend = ?");
+  return [keep.bind(a, b, t), keep.bind(b, a, t), del.bind(a, b), del.bind(b, a),
+    env.DB.prepare("DELETE FROM former WHERE ended < ?").bind(t - FORMER_KEPT)];
 }
 
 // A block, plus a note for the developer to look at: the name as it was shown, so it can be cleared or the
@@ -240,23 +249,30 @@ async function listFriends(env, me) {
 // together, and a streak at any one airport) it also names who helped: the mutual friend with the longest streak
 // and the one who handled the most passengers, by the display names the caller already sees in their friends list.
 // The week is the game's (Sim.Week: days since 1970, turning on Monday), which may be one either side of the server's.
+//
+// A week that has ended (`last` in the reply: the week before the one reported):
+//   - its group is the mutual friends the player had when it ended (weekEnd), so adding or removing a friend
+//     afterwards changes nothing about it;
+//   - reports for it are still taken for COOP_LATE seconds after it ended (`prev` in the body: what the game played
+//     offline at the end of that week and could not send), never lowered;
+//   - after that it is written to coop_final once and answered from there for good (`final: true`).
 async function coopReport(req, env, body, me) {
   if (await limited(req, "coop")) return fail(429, "Too many tries, wait a few minutes");
-  const current = weekOf(now()), week = body.week;
+  const t = now(), current = weekOf(t), week = body.week;
   if (!Number.isInteger(week) || Math.abs(week - current) > 1) return fail(422, "Check the date on your device");
   const passengers = clamp(body.passengers, MAX_PASSENGERS), streak = clamp(body.streak, MAX_STREAK);
+  const open = w => t < weekEnd(w) + COOP_LATE;
+  const upsert = "INSERT INTO coop (player, week, passengers, streak, updated) VALUES (?, ?, ?, ?, ?) " +
+    "ON CONFLICT(player, week) DO UPDATE SET passengers = MAX(passengers, excluded.passengers), streak = MAX(streak, excluded.streak), updated = excluded.updated";
+  const nothing = env.DB.prepare("SELECT 1");
+  const prev = body.prev && typeof body.prev === "object" && body.prev.week === week - 1 && open(week - 1) ? body.prev : null;
   const mutual = "FROM friends f JOIN friends b ON b.player = f.friend AND b.friend = f.player " +
     "JOIN coop c ON c.player = f.friend AND c.week = ?2 JOIN players p ON p.id = f.friend WHERE f.player = ?1 ";
-  // Last week as it finally stands: a friend whose report came in after this player's last look still counts toward
-  // the tiers that week reached (the game pays any it hadn't credited, Sim.SettleCoopWeek).
-  const groupOf = w => env.DB.prepare(
-      "SELECT (SELECT passengers FROM coop WHERE player = ?1 AND week = ?2) AS mine, (SELECT streak FROM coop WHERE player = ?1 AND week = ?2) AS streak, COALESCE(SUM(c.passengers), 0) AS friends, " +
-      "COUNT(c.player) AS active, COALESCE(MAX(c.streak), 0) AS friendStreak FROM friends f JOIN friends b ON b.player = f.friend AND b.friend = f.player " +
-      "JOIN coop c ON c.player = f.friend AND c.week = ?2 AND c.passengers > 0 WHERE f.player = ?1").bind(me.id, w);
-  const [, , sums, best, top, last] = await env.DB.batch([
-    env.DB.prepare("INSERT INTO coop (player, week, passengers, streak, updated) VALUES (?, ?, ?, ?, ?) " +
-      "ON CONFLICT(player, week) DO UPDATE SET passengers = MAX(passengers, excluded.passengers), streak = MAX(streak, excluded.streak), updated = excluded.updated")
-      .bind(me.id, week, passengers, streak, now()),
+  // Friendships as they stood at ?3: those still standing that began by then, and those ended since.
+  const then = "(SELECT player, friend FROM friends WHERE added <= ?3 UNION SELECT player, friend FROM former WHERE added <= ?3 AND ended > ?3)";
+  const [, , , sums, best, top, last, frozen] = await env.DB.batch([
+    open(week) ? env.DB.prepare(upsert).bind(me.id, week, passengers, streak, t) : nothing,   // a closed week takes no more
+    prev ? env.DB.prepare(upsert).bind(me.id, week - 1, clamp(prev.passengers, MAX_PASSENGERS), clamp(prev.streak, MAX_STREAK), t) : nothing,
     env.DB.prepare("DELETE FROM coop WHERE player = ? AND week < ?").bind(me.id, current - 2),   // old weeks: nothing reads them
     env.DB.prepare(
       "SELECT (SELECT passengers FROM coop WHERE player = ?1 AND week = ?2) AS mine, (SELECT streak FROM coop WHERE player = ?1 AND week = ?2) AS streak, COALESCE(SUM(c.passengers), 0) AS friends, " +
@@ -264,15 +280,30 @@ async function coopReport(req, env, body, me) {
       "JOIN coop c ON c.player = f.friend AND c.week = ?2 AND c.passengers > 0 WHERE f.player = ?1").bind(me.id, week),
     env.DB.prepare("SELECT p.name AS name, c.streak AS n " + mutual + "AND c.streak > 0 ORDER BY c.streak DESC, p.name LIMIT 1").bind(me.id, week),
     env.DB.prepare("SELECT p.name AS name, c.passengers AS n " + mutual + "AND c.passengers > 0 ORDER BY c.passengers DESC, p.name LIMIT 1").bind(me.id, week),
-    groupOf(week - 1),
+    env.DB.prepare(
+      "SELECT (SELECT passengers FROM coop WHERE player = ?1 AND week = ?2) AS mine, (SELECT streak FROM coop WHERE player = ?1 AND week = ?2) AS streak, COALESCE(SUM(c.passengers), 0) AS friends, " +
+      "COUNT(c.player) AS active, COALESCE(MAX(c.streak), 0) AS friendStreak FROM " + then + " f JOIN " + then + " b ON b.player = f.friend AND b.friend = f.player " +
+      "JOIN coop c ON c.player = f.friend AND c.week = ?2 AND c.passengers > 0 WHERE f.player = ?1").bind(me.id, week - 1, weekEnd(week - 1)),
+    env.DB.prepare("SELECT mine, total, members, streak, friend_streak AS friendStreak FROM coop_final WHERE player = ? AND week = ?").bind(me.id, week - 1),
   ]);
-  const row = sums.results[0] || {}, b = best.results[0] || {}, t = top.results[0] || {};
+  const row = sums.results[0] || {}, b = best.results[0] || {}, tp = top.results[0] || {};
   const mine = row.mine || 0, members = Math.min(COOP_MAX_MEMBERS, 1 + (row.active || 0));
-  const l = last.results[0] || {}, lastMine = l.mine || 0;
+  let final = frozen.results[0], settled = !!final;
+  if (!final) {
+    const l = last.results[0] || {}, lastMine = l.mine || 0;
+    final = { mine: lastMine, total: lastMine + (l.friends || 0), members: Math.min(COOP_MAX_MEMBERS, 1 + (l.active || 0)), streak: l.streak || 0, friendStreak: l.friendStreak || 0 };
+    if (!open(week - 1)) {     // late reports are over: this is how the week finished, for good
+      await env.DB.batch([
+        env.DB.prepare("INSERT OR IGNORE INTO coop_final (player, week, mine, total, members, streak, friend_streak, settled) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+          .bind(me.id, week - 1, final.mine, final.total, final.members, final.streak, final.friendStreak, t),
+        env.DB.prepare("DELETE FROM coop_final WHERE player = ? AND week < ?").bind(me.id, current - 3),
+      ]);
+      settled = true;
+    }
+  }
   return json({ ok: true, week, mine, total: mine + (row.friends || 0), members, tiers: coopTiers(members),
-    streak: row.streak || 0, friendStreak: b.n || 0, streakBy: b.name || "", topName: t.name || "", topPassengers: t.n || 0,
-    last: { week: week - 1, mine: lastMine, total: lastMine + (l.friends || 0), members: Math.min(COOP_MAX_MEMBERS, 1 + (l.active || 0)),
-      streak: l.streak || 0, friendStreak: l.friendStreak || 0 } });
+    streak: row.streak || 0, friendStreak: b.n || 0, streakBy: b.name || "", topName: tp.name || "", topPassengers: tp.n || 0,
+    last: { week: week - 1, mine: final.mine, total: final.total, members: final.members, streak: final.streak, friendStreak: final.friendStreak, final: settled } });
 }
 
 function coopTiers(members) {
@@ -282,10 +313,14 @@ function coopTiers(members) {
 
 // Sim.Week: whole days since 1970 (UTC), weeks turning over on Monday (day 0 was a Thursday).
 function weekOf(unix) { return Math.floor((Math.floor(unix / 86400) + 3) / 7); }
+// The unix second a week ends (UTC): the start of the next one.
+function weekEnd(week) { return ((week + 1) * 7 - 3) * 86400; }
 
 async function del(_req, env, _body, me) {
   await env.DB.batch([
     env.DB.prepare("DELETE FROM coop WHERE player = ?").bind(me.id),
+    env.DB.prepare("DELETE FROM coop_final WHERE player = ?").bind(me.id),
+    env.DB.prepare("DELETE FROM former WHERE player = ?1 OR friend = ?1").bind(me.id),
     env.DB.prepare("DELETE FROM friends WHERE player = ?1 OR friend = ?1").bind(me.id),
     env.DB.prepare("DELETE FROM blocks WHERE player = ?1 OR blocked = ?1").bind(me.id),
     env.DB.prepare("DELETE FROM reports WHERE reporter = ?1 OR reported = ?1").bind(me.id),

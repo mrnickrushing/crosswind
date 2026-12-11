@@ -48,6 +48,15 @@ namespace Crosswind.Game
 
         public IEnumerable<PlaneView> Planes { get { return _planes.Values; } }
 
+        float _keyIn;
+        readonly List<int> _strays = new List<int>();
+        void DropStrays(Sim s)
+        {
+            _strays.Clear();
+            foreach (var kv in _planes) if (kv.Value == null || !s.State.flights.Contains(kv.Value.Flight)) _strays.Add(kv.Key);
+            foreach (int id in _strays) { if (_planes[id] != null) Destroy(_planes[id].gameObject); _planes.Remove(id); }
+        }
+
         void OnFlight(FlightState f)
         {
             PlaneView p;
@@ -119,9 +128,20 @@ namespace Crosswind.Game
         {
             // The levels that shape the airport, as one key: rebuild only when it changes.
             var s = _sim;
+            // Looked at five times a second, not every frame: the key is twenty look-ups and a string.
+            if (_built != null && (_keyIn -= Time.unscaledDeltaTime) > 0)
+            {
+                if (_planes.Count > 0 && _planes.Count != s.State.flights.Count) DropStrays(s);
+                if (_closed != null && _closed.activeSelf != s.RunwayClosed) _closed.SetActive(s.RunwayClosed);
+                return;
+            }
+            _keyIn = 0.2f;
             string key = s.Level("runway") + "|" + s.Level("stands") + "|" + s.Level("heavy") + "|" + s.Level("taxiways") + "|" + s.Level("tower") + "|" + s.Level("fuel") + "|" + s.Level("baggage") + "|"
                  + s.Level("catering") + "|" + s.Level("cleaning") + "|" + s.Level("pushback") + "|" + s.Level("deice") + "|" + s.Level("checkin") + "|" + s.Level("security") + "|" + s.Level("gates") + "|" + s.Level("shops") + "|" + s.Level("lounge") + "|" + s.Level("parking") + "|" + s.Level("hangar") + "|" + s.Level("cargo") + "|" + s.Level("ils") + "|" + s.Stars + "|" + s.State.map;
             if (key != _built) Rebuild();
+            // An airport sold for another keeps this view but drops every flight at once, with no word per flight: their
+            // aircraft (and trucks, and service bubbles) go with them rather than standing on the new apron.
+            if (_planes.Count > 0 && _planes.Count != s.State.flights.Count) DropStrays(s);
             if (_closed != null && _closed.activeSelf != s.RunwayClosed) _closed.SetActive(s.RunwayClosed);
             _built = key;
         }
@@ -682,10 +702,9 @@ namespace Crosswind.Game
                     break;
                 default:
                     // Radar: a pedestal and a curved bar antenna (it faces down the runway).
-                    mb.Cylinder(tp + new Vector3(0, th + 4.2f, 0), tp + new Vector3(0, th + 5.0f, 0), 0.14f, 6, Palette.Steel);
-                    mb.Push().Translate(tp + new Vector3(0, th + 5.1f, 0)).RotateY(25);
-                    mb.Box(Vector3.zero, new Vector3(3.2f, 0.5f, 0.12f), Palette.Hex(0xE8372E)); mb.Box(new Vector3(0, 0.05f, 0.2f), new Vector3(2.8f, 0.3f, 0.3f), Palette.Hex(0xD9D9D9));
-                    mb.Pop();
+                    // The antenna itself turns (Life.Radar, at TowerTop): only its pedestal is part of the roof. A second,
+                    // fixed bar used to be drawn here and the turning one swept through it.
+                    mb.Cylinder(tp + new Vector3(0, th + 4.0f, 0), tp + new Vector3(0, th + 4.4f, 0), 0.2f, 6, Palette.Steel);
                     break;
             }
             mb.Smoothness = 0.3f;

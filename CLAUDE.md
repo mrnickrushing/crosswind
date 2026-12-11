@@ -410,6 +410,12 @@ Tools/unity-test.sh                          # EditMode tests in the Editor, or 
   `FlightState.shift` on stragglers. Time Warp also moves the next shift and the specialism cooldown. Photos are
   pruned to the hall of fame's plus the newest `PhotosKept`; Erase everything deletes `Photos` and `Stars`. A watched
   advert waits up to 1.5 s for its reward after closing (`Ads.AfterClose`); a failed consent update is retried.
+  View: `AirportView.DropStrays` removes aircraft whose flight is gone (a sale drops every flight with no
+  `FlightChanged`); `FlightState.total` is a phase's whole length, so a view made mid-phase starts where the aircraft
+  is. The shift panel sits under the ambition card. `Hud.OnDestroy` frees what the HUD made outside its canvas (the
+  placing ghost, passenger ring, photo and before/after textures); `GameRoot.Show` clears `CameraRig.Angle`. Android
+  back (`Hud.Back`) closes prompts, crate, incident, before/after and terminal cards, and leaves must-answer cards
+  alone. `AirportView` checks its rebuild key five times a second (a full rebuild measured 51 ms in the Editor).
 
 - **Challenge shift** (`Core/Sim.Guest.cs`, `GuestTests`, `UI/Hud.Guest.cs`): ninety seconds at a fixed airport that
   is the same for everyone (`Sim.Guests`: `bowser`, `whiteout`, `stands`; the week's is `GuestOfWeek`). It is the

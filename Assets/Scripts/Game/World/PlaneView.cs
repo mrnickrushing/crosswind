@@ -37,7 +37,9 @@ namespace Crosswind.Game
             if (Flight.phase == _phase) return;
             _phase = Flight.phase;
             if ((_phase == Phase.Landing || _phase == Phase.Takeoff) && GameRoot.Speed <= 3) Sfx.Aircraft(Route.Class);
-            _duration = Mathf.Max(0.01f, Flight.timer);
+            // The phase's whole length, not what is left of it: a view made part-way through (launch, back from a challenge,
+            // a cloud save taken) puts the aircraft where it is rather than back at the start of its taxi or take-off roll.
+            _duration = Mathf.Max(0.01f, Flight.total >= Flight.timer ? Flight.total : Flight.timer);
             // The runway a landing uses is fixed as it begins: when the parallel runway opens (tower 8) while this aircraft
             // is on the first one, it finishes its landing and leaves from there, never sliding across to the new strip.
             if (_phase == Phase.Landing) _landX = Layout.ArrivalX(_sim);

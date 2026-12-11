@@ -25,6 +25,7 @@ namespace Crosswind.Core
         public string route;
         public Phase phase;
         public float timer;             // seconds left in the current timed phase
+        public float total;             // how long that phase is in all (0: a save from before this was kept), so a view made mid-phase starts where the aircraft is
         public int stand = -1;
         public int termsAt;             // the route's terms + 1 when this flight was sent in (0: an older save, read the route's now)
         public int slot;                // the planner slot it was scheduled in (its pay follows it)

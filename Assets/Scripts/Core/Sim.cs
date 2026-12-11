@@ -429,7 +429,7 @@ namespace Crosswind.Core
         void Enter(FlightState f, Phase p, float seconds)
         {
             f.phase = p;
-            f.timer = seconds;
+            f.timer = seconds; f.total = seconds;
             FlightChanged?.Invoke(f);
         }
 

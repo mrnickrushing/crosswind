@@ -241,6 +241,7 @@ namespace Crosswind.Game
             // The new interface starts over the airfield: left inside the terminal (a challenge link opened there, an
             // erase or a cloud save taken from the drawer) the airfield's controls would be hidden with no way out.
             if (CameraRig.Instance != null) CameraRig.Instance.SetInside(false);
+            CameraRig.Angle = null;         // and at the game's own angle, not one left by photo mode
             if (AirportView.Instance != null) Destroy(AirportView.Instance.gameObject);
             if (Hud.Instance != null) Destroy(Hud.Instance.gameObject);
             AirportView.Create(transform);

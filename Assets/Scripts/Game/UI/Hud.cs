@@ -93,6 +93,12 @@ namespace Crosswind.Game
         void OnDestroy()
         {
             if (_sim != null) { _sim.Changed -= OnChanged; _sim.Toast -= Toast; _sim.FlightPaid -= OnPaid; _sim.StarGained -= OnStar; }
+            // What this interface made outside its own canvas, or holds that Unity does not free with it.
+            foreach (var go in new[] { _ghost, _ghostItem, _paxRing })
+                if (go != null) { var mr = go.GetComponent<MeshRenderer>(); if (go == _paxRing && mr != null && mr.sharedMaterial != null) Destroy(mr.sharedMaterial); Destroy(go); }
+            foreach (var m in new[] { _ghostMat, _ghostItemMat, _tutMat }) if (m != null) Destroy(m);
+            if (_photoTex != null) Destroy(_photoTex);
+            FreeBeforeAfter();
             if (Instance == this) Instance = null;
         }
 
@@ -200,7 +206,7 @@ namespace Crosswind.Game
             _weather.rectTransform.anchorMin = new Vector2(0, 0.46f); _weather.rectTransform.anchorMax = new Vector2(1, 1); _weather.rectTransform.offsetMin = new Vector2(10, 0); _weather.rectTransform.offsetMax = new Vector2(-10, -6);
             _weather.resizeTextForBestFit = true; _weather.resizeTextMinSize = 18; _weather.resizeTextMaxSize = 30;
             // Under the clock: how the airport is doing, always in view (tap for the books).
-            var vitals = Ui.Button("Vitals", clock, null, new Color(0, 0, 0, 0), () => OpenOps(4), 20);
+            var vitals = Ui.Button("Vitals", clock, null, new Color(0, 0, 0, 0), () => { if (!GameRoot.Guesting) OpenOps(4); }, 20);
             ((RectTransform)vitals.transform).Fill();
             _vitals = Ui.Label("Vitals", clock, "", 24, Ui.Dim, TextAnchor.MiddleCenter, false);
             _vitals.rectTransform.anchorMin = new Vector2(0, 0); _vitals.rectTransform.anchorMax = new Vector2(1, 0.46f); _vitals.rectTransform.offsetMin = new Vector2(10, 8); _vitals.rectTransform.offsetMax = new Vector2(-10, 0);

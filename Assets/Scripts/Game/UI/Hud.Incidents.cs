@@ -135,6 +135,7 @@ namespace Crosswind.Game
                 var b = Ui.Button("Choice " + c, box, null, tint, () =>
                 {
                     if (_sim.IncidentBlocked(choice) != null) { Sfx.Play("error"); return; }
+                    if (_sim.Incident == null) { CloseIncident(); return; }       // its time ran out in the frame of the tap: it settled itself
                     string title = _sim.Incident.Title;
                     _sim.DecideIncident(choice);
                     ShowIncidentResult(title, _sim.State.incidentLog[0].line);

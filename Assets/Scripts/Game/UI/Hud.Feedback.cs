@@ -159,6 +159,7 @@ namespace Crosswind.Game
 
         public void Toast(string text)
         {
+            if (this == null) { if (Instance != null && Instance != this) Instance.Toast(text); return; }      // a late answer (the store, a server) for an interface since replaced: the one on screen says it
             if (string.IsNullOrEmpty(text) || _shooting) return;      // nothing walks into a photo
             _toastText.text = text;
             float w = Mathf.Clamp(_toastText.preferredWidth + 90, 320, 960);

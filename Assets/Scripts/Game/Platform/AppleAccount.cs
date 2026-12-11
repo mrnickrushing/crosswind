@@ -89,7 +89,22 @@ namespace Crosswind.Game
                 done(_idToken);
             }, error => done(null));
         }
+
+        /// <summary>A fresh authorization code from the Apple ID signed in here, for the server to end Sign in with Apple
+        /// when the account is deleted (it is used once, at once, and never kept). done(null) when there is none.</summary>
+        public static void AuthorizationCode(Action<string> done)
+        {
+            if (_auth == null || !SignedIn) { done(null); return; }
+            _auth.QuickLogin(credential =>
+            {
+                var apple = credential as IAppleIDCredential;
+                if (apple == null || apple.User != UserId || apple.AuthorizationCode == null || apple.AuthorizationCode.Length == 0) { done(null); return; }
+                Keep(apple);
+                done(System.Text.Encoding.UTF8.GetString(apple.AuthorizationCode));
+            }, error => done(null));
+        }
 #else
+        public static void AuthorizationCode(Action<string> done) { done(null); }
         public static void IdentityToken(Action<string> done) { done(null); }
         public static bool Supported { get { return Application.isEditor; } }
         public static void Start() { }

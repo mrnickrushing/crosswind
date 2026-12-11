@@ -2,6 +2,7 @@ using System;
 using UnityEngine;
 #if (UNITY_IOS || UNITY_ANDROID) && !UNITY_EDITOR
 using GoogleMobileAds.Api;
+using GoogleMobileAds.Ump.Api;
 #endif
 
 namespace Crosswind.Game
@@ -10,6 +11,11 @@ namespace Crosswind.Game
     /// Rewarded adverts (Google AdMob): only ever shown because the player tapped a WATCH button, and paid out through
     /// <c>Sim.Ads</c>. Requests are non-personalised ("npa"), so nothing is tracked and iOS never asks
     /// for tracking permission (on Android the manifest drops the advertising-ID permission). In the Editor an advert is "watched" at once so the rewards can be tried.
+    /// Consent comes first (Google's User Messaging Platform): before the SDK starts or any advert is asked for, the
+    /// consent state is refreshed and, where the player's region needs one, Google's own consent form is shown. No
+    /// advert is requested until <c>ConsentInformation.CanRequestAds()</c> says so; where the form must stay reachable,
+    /// Settings has a row that reopens it (<see cref="PrivacyOptionsRequired"/>, <see cref="ShowPrivacyOptions"/>).
+    /// The messages themselves are set up in the AdMob account (Privacy and messaging).
     /// </summary>
     public static class Ads
     {
@@ -51,11 +57,60 @@ namespace Crosswind.Game
             _started = true;
 #if (UNITY_IOS || UNITY_ANDROID) && !UNITY_EDITOR
             MobileAds.RaiseAdEventsOnUnityMainThread = true;
+            // Ask where consent stands (a network call), show Google's form if this player needs to answer one, and only
+            // then start the advert SDK. Offline or on an error, a consent given earlier still counts (CanRequestAds).
+            ConsentInformation.Update(new ConsentRequestParameters { TagForUnderAgeOfConsent = false }, updateError =>
+            {
+                if (updateError != null) { Debug.LogWarning("[Ads] consent update: " + updateError.Message); Begin(); return; }
+                ConsentForm.LoadAndShowConsentFormIfRequired(formError =>
+                {
+                    if (formError != null) Debug.LogWarning("[Ads] consent form: " + formError.Message);
+                    Begin();
+                });
+            });
+#endif
+        }
+
+#if (UNITY_IOS || UNITY_ANDROID) && !UNITY_EDITOR
+        static bool _sdk;
+        /// <summary>Starts the advert SDK once consent allows adverts to be requested (never before).</summary>
+        static void Begin()
+        {
+            if (_sdk || !ConsentInformation.CanRequestAds()) return;
+            _sdk = true;
 #if UNITY_IOS
             MobileAds.SetiOSAppPauseOnBackground(true);
 #endif
             MobileAds.SetRequestConfiguration(new RequestConfiguration { MaxAdContentRating = MaxAdContentRating.G });      // family-safe adverts only
             MobileAds.Initialize(_ => Load());
+        }
+#endif
+
+        /// <summary>This player's region requires a way back to the advert privacy choices (a Settings row).</summary>
+        public static bool PrivacyOptionsRequired
+        {
+            get
+            {
+#if (UNITY_IOS || UNITY_ANDROID) && !UNITY_EDITOR
+                return _started && ConsentInformation.PrivacyOptionsRequirementStatus == PrivacyOptionsRequirementStatus.Required;
+#else
+                return false;
+#endif
+            }
+        }
+
+        /// <summary>Reopens Google's privacy choices; afterwards adverts start (or stay off) by the new answer.</summary>
+        public static void ShowPrivacyOptions(Action<string> done)
+        {
+#if (UNITY_IOS || UNITY_ANDROID) && !UNITY_EDITOR
+            ConsentForm.ShowPrivacyOptionsForm(error =>
+            {
+                if (error != null) { done("Couldn't open the privacy choices. Try again in a moment."); return; }
+                Begin();
+                done(null);
+            });
+#else
+            done(null);
 #endif
         }
 
@@ -63,14 +118,14 @@ namespace Crosswind.Game
         public static void Tick()
         {
 #if (UNITY_IOS || UNITY_ANDROID) && !UNITY_EDITOR
-            if (_started && _ad == null && !_loading && _retryAt > 0 && Time.unscaledTime >= _retryAt) Load();
+            if (_started && _sdk && _ad == null && !_loading && _retryAt > 0 && Time.unscaledTime >= _retryAt) Load();
 #endif
         }
 
 #if (UNITY_IOS || UNITY_ANDROID) && !UNITY_EDITOR
         static void Load()
         {
-            if (_loading) return;
+            if (_loading || !ConsentInformation.CanRequestAds()) return;
             _loading = true; _retryAt = 0;
             var request = new AdRequest();
             request.Extras.Add("npa", "1");       // non-personalised: no tracking

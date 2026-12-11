@@ -287,13 +287,17 @@ namespace Crosswind.Game
                 if (result.Error != null) { done(PurchaseOutcome.Failed, result.Error.Message); return; }
                 var tx = result.StoreTransaction;
                 string id = tx != null ? tx.TransactionIdentifier : null;
-                if (string.IsNullOrEmpty(id))       // fall back to the account's newest transaction for this product
+                if (string.IsNullOrEmpty(id))
                 {
-                    var r = ToReceipts(result.CustomerInfo);
-                    // never one already paid out here: that would end this attempt as "already delivered"
-                    if (r != null) id = r.Where(x => x.Product == productId && !GameRoot.Home.Granted(x.Transaction)).OrderByDescending(x => x.At).Select(x => x.Transaction).FirstOrDefault();
+                    // The store says paid but names no transaction. Nothing is guessed and no id is made up: either
+                    // would let the same order be paid again by recovery or a restore. The account's receipts go
+                    // through the recovery rules instead (Sim.ReconcilePurchases: one payout for this attempt, by its
+                    // own receipt), now and again at the next launch until it has arrived.
+                    Debug.LogWarning("[RevenueCat] purchase reported without a transaction id: " + productId);
+                    Crosswind.Game.Store.Deliver(ToReceipts(result.CustomerInfo));
+                    done(PurchaseOutcome.Failed, "The store is confirming your purchase. It will arrive here as soon as it does.");
+                    return;
                 }
-                if (string.IsNullOrEmpty(id)) id = "rc-" + Guid.NewGuid().ToString("N");
                 done(PurchaseOutcome.Paid, id);
             }, "inapp");
         }

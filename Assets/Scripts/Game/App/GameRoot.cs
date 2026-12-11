@@ -173,7 +173,8 @@ namespace Crosswind.Game
             PendingCloud = null; PendingMeta = null;
             if (cloud == null) return;
             CloudSave.Seen = meta != null ? meta.SavedAt : cloud.savedAt;
-            if (useCloud) { cloud.Repair(); _home = null; Rebuild(cloud); SaveSystem.Save(Sim.State); }
+            // An order still open on this device follows the player into the save they chose (Sim.CarryPurchases).
+            if (useCloud) { cloud.Repair(); Sim.CarryPurchases(Home.State, cloud); _home = null; Rebuild(cloud); SaveSystem.Save(Sim.State); }
             else Save(true);
         }
 

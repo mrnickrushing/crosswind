@@ -385,6 +385,13 @@ Tools/unity-test.sh                          # EditMode tests in the Editor, or 
   `CanRequestAds` before the SDK starts or loads; Settings row when `Ads.PrivacyOptionsRequired`): the consent
   message itself is made in the AdMob account (Privacy & messaging). CHALLENGE A FRIEND shows only when the
   worker's `/shift/<id>` page answered this session (`Hud.GuestLinkLive`).
+- **Release recheck** (2026-12-10, `fix/billing-race`): an attempt's payout is kept in the save
+  (`State.settled`, `Sim.Settle`, `AttemptSettled`): `Grant` with an attempt that is already settled pays nothing and
+  writes the late transaction in the purchase record as not added, and such a transaction is never a `Candidate`
+  for a later attempt. The app reads receipts while `Sim.WatchingReceipts` (an attempt open, or one begun within
+  `PendingFor`), so a late receipt is recorded even with nothing pending. A challenge link opens the briefing card
+  (`Hud.OfferGuestFromLink`: READY, and the friend's score to beat from `?s=`, `Sim.GuestTargetFromLink`), never
+  the shift itself; the share link and the worker page carry `?s=<score>`.
 - **Co-op settlement** (worker `migrations/0004_coop_settle.sql`: `former`, `coop_final`): last week is counted over
   the friends each player had when it ended, takes late reports for `COOP_LATE` (48 h; the game sends last week's
   count as `prev` until acknowledged, `Sim.CoopOwed` / `AckCoopPrev`), then is written once and answered from

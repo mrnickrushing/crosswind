@@ -98,33 +98,46 @@ namespace Crosswind.Game
 
         // ------------------------------------------------------------------ the offer, at the player's own airport
 
-        void ShowGuestOffer(string id)
+        /// <summary>A challenge link was opened: its briefing, as soon as the screen is clear (false: not yet). A link
+        /// opened during a challenge or the first-run tutorial waits for it to end.</summary>
+        public bool OfferGuestFromLink(string id, int target)
+        {
+            if (GameRoot.Guesting || TutStep != Tut.Done || OtherModal() || _guestCard != null) return false;
+            if (_tab >= 0) OpenTab(-1);
+            Telemetry.Feature("guest_shift", "link_" + id);
+            ShowGuestOffer(id, target, true);
+            return true;
+        }
+
+        void ShowGuestOffer(string id, int target = 0, bool link = false)
         {
             if (_guestCard != null || !Sim.Guests.ContainsKey(id)) return;
             var d = Sim.Guests[id]; int best = _sim.GuestBest(id);
             Sfx.Play("open", 0.6f);
-            Telemetry.Feature("guest_shift", "offer_" + id);
+            if (!link) Telemetry.Feature("guest_shift", "offer_" + id);
             _guestCard = Ui.Img("GuestOffer", _root, new Color(0.02f, 0.04f, 0.08f, 0.8f)).rectTransform;
             _guestCard.Fill(); _guestCard.GetComponent<Image>().raycastTarget = true;
             var p = Ui.ArtImg("Panel", _guestCard, "panel", Color.white).rectTransform;
             p.Place(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(980, 560));
             var rule = Ui.Img("Rule", p, GuestTint, true).rectTransform; rule.Place(new Vector2(0, 1), new Vector2(0, 1), new Vector2(48, -44), new Vector2(8, 96));
-            Ui.Label("Cap", p, "THIS WEEK'S CHALLENGE SHIFT", 24, GuestTint, TextAnchor.UpperLeft).rectTransform.Place(new Vector2(0, 1), new Vector2(0, 1), new Vector2(74, -40), new Vector2(700, 30));
+            Ui.Label("Cap", p, link ? "A FRIEND SENT YOU THIS CHALLENGE SHIFT" : "THIS WEEK'S CHALLENGE SHIFT", 24, GuestTint, TextAnchor.UpperLeft).rectTransform.Place(new Vector2(0, 1), new Vector2(0, 1), new Vector2(74, -40), new Vector2(700, 30));
             var name = Ui.Label("Name", p, d.Name, 76, Color.white, TextAnchor.UpperLeft);
             name.rectTransform.Place(new Vector2(0, 1), new Vector2(0, 1), new Vector2(72, -66), new Vector2(840, 84));
             var twist = Ui.Label("Twist", p, d.Twist, 32, new Color(1, 1, 1, 0.86f), TextAnchor.UpperLeft, false);
             twist.rectTransform.Place(new Vector2(0, 1), new Vector2(0, 1), new Vector2(48, -176), new Vector2(884, 96)); twist.lineSpacing = 1.05f;
             // Three facts in a row: how long, how many, and that nobody has an easier one.
-            string[] big = { Clock(d.Seconds), d.Wave.Length.ToString(), best > 0 ? best.ToString("N0") : "--" };
-            string[] small = { "ON THE CLOCK", "AIRCRAFT", best > 0 ? "YOUR BEST" : "NO SCORE YET" };
+            // A friend's score, when the link carried one and it is still ahead of the player's own, is the one to beat.
+            bool chase = target > best;
+            string[] big = { Clock(d.Seconds), d.Wave.Length.ToString(), chase ? target.ToString("N0") : best > 0 ? best.ToString("N0") : "--" };
+            string[] small = { "ON THE CLOCK", "AIRCRAFT", chase ? "SCORE TO BEAT" : best > 0 ? "YOUR BEST" : "NO SCORE YET" };
             for (int i = 0; i < 3; i++)
             {
                 var w = Ui.ArtImg("Fact", p, "well", Color.white, 44, 3f).rectTransform;
                 w.Place(new Vector2(0, 0), new Vector2(0, 0), new Vector2(48 + i * 300, 150), new Vector2(284, 124));
-                Ui.Label("Big", w, big[i], 56, i == 2 && best > 0 ? Ui.Gold : Color.white).rectTransform.Place(new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -10), new Vector2(260, 64));
+                Ui.Label("Big", w, big[i], 56, i == 2 && (best > 0 || chase) ? Ui.Gold : Color.white).rectTransform.Place(new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -10), new Vector2(260, 64));
                 Ui.Label("Small", w, small[i], 20, Ui.Dim).rectTransform.Place(new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 14), new Vector2(260, 26));
             }
-            var play = Ui.Button("Play", p, "PLAY", Ui.Green, () => { Sfx.Play("confirm"); GameRoot.Instance.BeginGuest(id); }, 44);
+            var play = Ui.Button("Play", p, link ? "READY" : "PLAY", Ui.Green, () => { Sfx.Play("confirm"); Telemetry.Feature("guest_shift", "start_" + id); GameRoot.Instance.BeginGuest(id); }, 44);
             ((RectTransform)play.transform).Place(new Vector2(1, 0), new Vector2(1, 0), new Vector2(-48, 36), new Vector2(420, 96));
             var no = Ui.Button("No", p, "NOT NOW", new Color(1, 1, 1, 0.1f), CloseGuestOffer, 30);
             ((RectTransform)no.transform).Place(new Vector2(0, 0), new Vector2(0, 0), new Vector2(48, 36), new Vector2(240, 96));
@@ -217,7 +230,7 @@ namespace Crosswind.Game
             catch (System.Exception e) { Debug.LogWarning("Challenge picture not made: " + e.Message); }
             if (file == null) { Toast("Couldn't make the picture. Try again."); return; }
             Telemetry.Feature("guest_shift", "share_" + r.Id);
-            ShareFile(file, Sim.GuestBrag(r) + " " + GuestWeb + r.Id);
+            ShareFile(file, Sim.GuestBrag(r) + " " + GuestWeb + r.Id + "?s=" + System.Math.Max(0, System.Math.Min(99999, r.Score)));
         }
 
         /// <summary>

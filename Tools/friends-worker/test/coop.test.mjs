@@ -286,6 +286,12 @@ test("a shared challenge shift has a page anyone can open, and only the three th
     assert.match(res.headers.get("Content-Type"), /text\/html/);
     const html = await res.text();
     assert.ok(html.includes("crosswind://shift/" + id), "it opens the game on that shift");
+    const scored = await (await worker.fetch(new Request("https://test/shift/" + id + "?s=5240"), env)).text();
+    assert.ok(scored.includes("crosswind://shift/" + id + "?s=5240") && scored.includes("Score to beat: 5,240"), "a score to beat is shown and passed on");
+    for (const bad of ["-1", "0", "1e3", "999999", "<b>", "12abc"]) {
+      const page = await (await worker.fetch(new Request("https://test/shift/" + id + "?s=" + encodeURIComponent(bad)), env)).text();
+      assert.ok(!page.includes("Score to beat") && !page.includes("?s="), "a score that is not a plain number is ignored: " + bad);
+    }
     assert.ok(html.includes("apps.apple.com") && html.includes("play.google.com"));
     assert.equal(res.headers.get("Set-Cookie"), null);
   }

@@ -26,6 +26,14 @@ namespace Crosswind.Core
         public string loose = "";       // no longer used (kept so older saves read)
     }
 
+    /// <summary>A purchase attempt that has had its payout, and the transaction that paid it (Sim.Settle).</summary>
+    [Serializable]
+    public sealed class SettledAttempt
+    {
+        public string attempt = "", transaction = "";
+        public double at;
+    }
+
     /// <summary>One line of the purchase record (Sim.PurchaseLog).</summary>
     [Serializable]
     public sealed class PurchaseNote
@@ -77,6 +85,19 @@ namespace Crosswind.Core
         {
             var p = Products.Find(x => x.Id == product);
             if (p == null) return false;
+            // One payout for each attempt, whichever path gets there first (the store's answer or recovery): an attempt
+            // that was already settled by another transaction pays nothing more. The late transaction is written in
+            // the purchase record as not added, with its reference, and is never taken for a later attempt.
+            if (!restored && !string.IsNullOrEmpty(attempt))
+            {
+                var done = State.settled.Find(x => x.attempt == attempt);
+                if (done != null)
+                {
+                    if (!string.IsNullOrEmpty(transaction) && done.transaction != transaction && !State.transactions.Contains(transaction))
+                        LogPurchase(product, transaction, RealNow(), PurchaseUnmatched);
+                    return false;
+                }
+            }
             if (!string.IsNullOrEmpty(transaction)) { if (State.transactions.Contains(transaction)) return false; State.transactions.Add(transaction); }
             if (!restored && !string.IsNullOrEmpty(transaction) && !State.purchaseLog.Exists(x => x.transaction == transaction)) LogPurchase(product, transaction, RealNow(), PurchasePaid);
             bool gave = false;
@@ -86,7 +107,11 @@ namespace Crosswind.Core
                 if (!p.Once) { State.gems += p.Gems; if (p.WarpHours > 0) Warp(p.WarpHours * 3600); gave = true; }
                 else if (p.Gems > 0 && !State.oncePaid.Contains(product)) { State.gems += p.Gems; State.oncePaid.Add(product); gave = true; }
             }
-            if (!restored) { if (attempt != null) EndAttempt(attempt); else EndPurchase(product); }
+            if (!restored)
+            {
+                if (attempt == null) { int i = State.pending.FindIndex(x => x.product == product); attempt = i >= 0 ? State.pending[i].attempt : ""; }
+                Settle(attempt, transaction);
+            }
             if (gave) Changed?.Invoke();
             return gave;
         }
@@ -175,6 +200,29 @@ namespace Crosswind.Core
         }
         int _attempts;
 
+        /// <summary>How many settled attempts are remembered.</summary>
+        public const int SettledKept = 24;
+
+        /// <summary>This attempt has had its one payout (by this transaction): kept in the save, so the other path
+        /// (a late answer from the store, or recovery) finds it settled. Then stops watching for it.</summary>
+        void Settle(string attempt, string transaction)
+        {
+            if (string.IsNullOrEmpty(attempt)) return;
+            if (!State.settled.Exists(x => x.attempt == attempt))
+            {
+                State.settled.Add(new SettledAttempt { attempt = attempt, transaction = transaction ?? "", at = RealNow() });
+                if (State.settled.Count > SettledKept) State.settled.RemoveRange(0, State.settled.Count - SettledKept);
+            }
+            EndAttempt(attempt);
+        }
+
+        /// <summary>This attempt already had its payout.</summary>
+        public bool AttemptSettled(string attempt) { return !string.IsNullOrEmpty(attempt) && State.settled.Exists(x => x.attempt == attempt); }
+
+        /// <summary>Receipts are still worth reading: an attempt is open, or one was made recently enough that a receipt
+        /// arriving now should at least be written in the purchase record (<see cref="PendingFor"/>).</summary>
+        public bool WatchingReceipts { get { return State.pending.Count > 0 || (State.lastAttemptAt > 0 && RealNow() - State.lastAttemptAt < PendingFor); } }
+
         /// <summary>This attempt was cancelled or has been paid out: stop watching for it (and only it).</summary>
         public void EndAttempt(string attempt)
         {
@@ -228,7 +276,7 @@ namespace Crosswind.Core
                     if (!Candidate(pend, r, taken) || r.At < pend.since) continue;
                     taken.Add(r.Transaction);
                     if (Grant(r.Product, r.Transaction, attempt: pend.attempt)) { got.Add(Product(r.Product).Name); LogPurchase(r, PurchasePaid); }
-                    else EndAttempt(pend.attempt);     // owned already, its contents paid
+                    else Settle(pend.attempt, r.Transaction);     // owned already, its contents paid
                     break;
                 }
             }
@@ -240,7 +288,7 @@ namespace Crosswind.Core
                     if (!Candidate(pend, r, taken) || r.At < pend.since - ClockSlack) continue;
                     taken.Add(r.Transaction);
                     if (Grant(r.Product, r.Transaction, attempt: pend.attempt)) { got.Add(Product(r.Product).Name); LogPurchase(r, PurchaseLate); }
-                    else EndAttempt(pend.attempt);
+                    else Settle(pend.attempt, r.Transaction);
                     break;
                 }
             }
@@ -267,6 +315,8 @@ namespace Crosswind.Core
             foreach (var p in from.pending)
                 if (p != null && !to.pending.Exists(x => x.attempt == p.attempt)) to.pending.Add(p);
             if (from.lastAttemptAt > to.lastAttemptAt) { to.lastAttemptAt = from.lastAttemptAt; to.knownAtAttempt = new List<string>(from.knownAtAttempt); }
+            foreach (var d in from.settled)
+                if (d != null && !to.settled.Exists(x => x.attempt == d.attempt)) to.settled.Add(d);
             foreach (var n in from.purchaseLog)
                 if (n != null && n.status == PurchaseUnmatched && !to.purchaseLog.Exists(x => x.transaction == n.transaction)) to.purchaseLog.Add(n);
         }
@@ -303,6 +353,7 @@ namespace Crosswind.Core
         {
             if (r.Product != pend.product || string.IsNullOrEmpty(r.Transaction)) return false;
             if (State.transactions.Contains(r.Transaction) || taken.Contains(r.Transaction)) return false;
+            if (State.purchaseLog.Exists(x => x.transaction == r.Transaction && x.status == PurchaseUnmatched)) return false;     // on record as not this device's to pay
             return pend.known == null || !pend.known.Contains(r.Transaction);
         }
 

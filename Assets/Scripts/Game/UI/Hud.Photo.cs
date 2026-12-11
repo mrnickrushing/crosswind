@@ -171,11 +171,17 @@ namespace Crosswind.Game
             string file = LastPhoto;
             if (string.IsNullOrEmpty(file) || !File.Exists(file)) { Toast("The photo is gone: take another"); return; }
             Telemetry.Feature("photo_shared");
+            ShareFile(file, "My airport in Crosswind");
+        }
+
+        /// <summary>Hands a picture and a line of text to the system's share sheet.</summary>
+        void ShareFile(string file, string text)
+        {
 #if UNITY_IOS && !UNITY_EDITOR
-            CWShareImage(file, "My airport in Crosswind");
+            CWShareImage(file, text);
 #elif UNITY_ANDROID && !UNITY_EDITOR
             // Android's share sheet, given a read-only link to a copy of the picture (nothing goes in the gallery).
-            if (!AndroidShare(s => s.CallStatic<bool>("share", Activity(), file, "My airport in Crosswind"))) Toast("Couldn't share the photo. Try again.");
+            if (!AndroidShare(s => s.CallStatic<bool>("share", Activity(), file, text))) Toast("Couldn't share the picture. Try again.");
 #else
             Toast("Saved: " + file);
 #endif

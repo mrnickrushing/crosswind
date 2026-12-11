@@ -380,6 +380,22 @@ Tools/unity-test.sh                          # EditMode tests in the Editor, or 
   count as `prev` until acknowledged, `Sim.CoopOwed` / `AckCoopPrev`), then is written once and answered from
   `coop_final` (`last.final`). Run the migration before deploying the worker.
 
+- **Challenge shift** (`Core/Sim.Guest.cs`, `GuestTests`, `UI/Hud.Guest.cs`): ninety seconds at a fixed airport that
+  is the same for everyone (`Sim.Guests`: `bowser`, `whiteout`, `stands`; the week's is `GuestOfWeek`). It is the
+  ordinary shift machinery with id `"guest"` on a state built by `Sim.GuestState(id)` (`State.guest` set: no arrivals,
+  weather turns, incidents or day's end). `GameRoot.BeginGuest` saves the player's airport, holds it in
+  `GameRoot.Home` (a simulation nobody listens to) and puts the challenge's on screen as `GameRoot.Sim`;
+  `EndGuest` brings it back. **Anything that saves, buys, reminds or reports uses `GameRoot.Home`** (Store,
+  Reminders, Telemetry, GameCenter, `Save`); HUD features that talk to a server check `GameRoot.Guesting`. Score
+  (`GuestOutcome`): 1000 a departure on time, 250 late, up to 240 for not keeping aircraft waiting, 10 a spare second
+  with all away; `GuestWhy` names the longest wait (`ShiftState.worstWait/Stand/Service`). The best is kept in the
+  player's save (`guestBest`, `NoteGuest`). The result card has RETRY (straight back in), CHALLENGE A FRIEND
+  (`GuestPicture`: a 1080 x 1350 card drawn by its own camera, shared with `GuestBrag` and `Hud.GuestWeb` + id) and
+  DONE. Links: `crosswind://shift/<id>` (iOS URL scheme, Android intent filter, `GameRoot.OnLink`) opens one
+  directly; the worker serves `/shift/<id>` (a page with that link and both stores). Changing a scenario changes
+  everyone's scores: tune with `GuestTests` (a quick hand clears all six with a few seconds spare, a slow one does
+  not) and keep `SHIFTS` in worker.js in step.
+
 ## Running the airport (after 1.0)
 
 - **Dispatcher** (`Core/Sim.Dispatcher.cs`): after the first flight handled by hand (`DispatcherFlights`), a job whose

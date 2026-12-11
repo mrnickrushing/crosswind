@@ -45,7 +45,7 @@ namespace Crosswind.Game
             if (_amb == null) BuildAmbition();
             // The pinned ambition, or the next one once the guide has nothing more to say.
             var a = _sim.Pinned ?? (_sim.CurrentGoal == null ? _sim.NextAmbition : null);
-            bool show = a != null && _tab < 0 && _sim.State.tutorialDone && !CameraRig.Inside;
+            bool show = a != null && _tab < 0 && _sim.State.tutorialDone && !CameraRig.Inside && !GameRoot.Guesting;
             if (_amb.gameObject.activeSelf != show) _amb.gameObject.SetActive(show);
             if (show)
             {

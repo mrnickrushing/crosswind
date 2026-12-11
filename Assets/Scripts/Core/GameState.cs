@@ -247,6 +247,9 @@ namespace Crosswind.Core
         // Last week as credited when it turned over (Sim.SettleCoopWeek): a friend's late report can still add a tier.
         public int coopPrevWeek = -1, coopPrevEarned, coopPrevPairs, coopPrevBest;
         public long coopPrevMine;
+        public string guest = "";                                    // a challenge shift's airport (Sim.Guest), never the player's own save
+        public List<LevelEntry> guestBest = new List<LevelEntry>();  // the player's best score at each challenge
+        public int guestPlays;
         public bool coopPrevOwed;                                    // last week's count has not been acknowledged by the server yet (it is sent with each report until it is)
 
         // Your airline's look and name (Sim.Livery): zero is the Classic look with matched trim and no emblem.
@@ -317,6 +320,9 @@ namespace Crosswind.Core
             if (owned == null) owned = new List<string>();
             if (transactions == null) transactions = new List<string>();
             if (pending == null) pending = new List<PendingPurchase>();
+            if (guestBest == null) guestBest = new List<LevelEntry>();
+            guestBest.RemoveAll(g => g == null || string.IsNullOrEmpty(g.id));
+            if (guest == null) guest = "";
             pending.RemoveAll(x => x == null);
             for (int i = 0; i < pending.Count; i++) if (string.IsNullOrEmpty(pending[i].attempt)) pending[i].attempt = "old" + i + "-" + (long)pending[i].since;
             foreach (var x in pending) { if (x.known == null) x.known = new List<string>(); if (x.loose == null) x.loose = ""; }

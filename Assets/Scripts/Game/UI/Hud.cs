@@ -245,6 +245,7 @@ namespace Crosswind.Game
             // Toast and the star banner.
             BuildFeedback();
             BuildPhoto();
+            BuildGuest();
         }
 
         RectTransform _safe;
@@ -354,6 +355,7 @@ namespace Crosswind.Game
             UpdateCharter();
             UpdateShift();
             UpdateMoment();
+            UpdateGuest();
             UpdateBack();
         }
 

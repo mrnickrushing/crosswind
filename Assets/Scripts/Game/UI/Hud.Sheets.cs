@@ -620,7 +620,7 @@ namespace Crosswind.Game
         public void OfferCloud()
         {
             var cloud = GameRoot.Instance.PendingCloud; var meta = GameRoot.Instance.PendingMeta;
-            if (cloud == null || _cloud != null) return;
+            if (cloud == null || _cloud != null || GameRoot.Guesting) return;
             _cloud = Ui.Img("Cloud", _root, new Color(0, 0, 0, 0.7f)).rectTransform;
             _cloud.Fill(); _cloud.GetComponent<Image>().raycastTarget = true;
             var box = Ui.Img("Box", _cloud, Ui.Panel, true).rectTransform;
@@ -643,6 +643,7 @@ namespace Crosswind.Game
         /// <summary>Shows what the airport earned while the app was closed, if it earned anything worth a card.</summary>
         public void OfferAway()
         {
+            if (GameRoot.Guesting) return;
             double away = _sim.AwayFor;
             double earned = _sim.AwayOwed;      // settled on return and kept in the save: exactly what COLLECT pays
             // Nothing worth a card, or a few minutes away (not an occasion): pay it and say so quietly.

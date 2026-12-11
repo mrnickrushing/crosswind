@@ -283,7 +283,7 @@ namespace Crosswind.Core
             if (shut && !RunwayClosed) RunwayReopened?.Invoke();
             TickReach();
             Live(dt);
-            Arrivals();
+            if (!Guest) Arrivals();     // a challenge shift's airport has only its wave
             // Runway use: one movement at a time on one runway; with the parallel runway (RunwayLanes 2) arrivals land on
             // it and departures leave from the first, one of each at a time, so no two ever share a runway.
             var runways = new int[2];
@@ -421,6 +421,7 @@ namespace Crosswind.Core
         {
             f.waited += dt;
             State.dayWait[(int)s] += dt;
+            ShiftWaited(f, s, dt);
         }
 
         void Enter(FlightState f, Phase p, float seconds)

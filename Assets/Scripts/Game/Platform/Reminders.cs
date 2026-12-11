@@ -87,10 +87,10 @@ namespace Crosswind.Game
         {
 #if UNITY_IOS && !UNITY_EDITOR
             Clear();
-            if (GameRoot.Sim == null || !On) return;
+            if (GameRoot.Home == null || !On) return;
             if (iOSNotificationCenter.GetNotificationSettings().AuthorizationStatus != AuthorizationStatus.Authorized) return;
             int i = 0;
-            foreach (var r in GameRoot.Sim.ReminderPlan())
+            foreach (var r in GameRoot.Home.ReminderPlan())
             {
                 iOSNotificationCenter.ScheduleNotification(new iOSNotification
                 {
@@ -104,10 +104,10 @@ namespace Crosswind.Game
             }
 #elif UNITY_ANDROID && !UNITY_EDITOR
             Clear();
-            if (GameRoot.Sim == null || !On) return;
+            if (GameRoot.Home == null || !On) return;
             if (AndroidNotificationCenter.UserPermissionToPost != PermissionStatus.Allowed) return;
             Channel();
-            foreach (var r in GameRoot.Sim.ReminderPlan())
+            foreach (var r in GameRoot.Home.ReminderPlan())
                 AndroidNotificationCenter.SendNotification(new AndroidNotification
                 {
                     Title = r.Title, Text = r.Body, SmallIcon = "icon_0",

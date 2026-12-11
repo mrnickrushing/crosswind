@@ -15,6 +15,8 @@ namespace Crosswind.Game
             var keys = UnityEngine.InputSystem.Keyboard.current;        // Android reports back as Escape
             if (keys == null || !keys.escapeKey.wasPressedThisFrame) return;
             if (_confirm != null) { Destroy(_confirm.gameObject); _confirm = null; }
+            else if (_guestCard != null) { CloseGuestOffer(); return; }
+            else if (GameRoot.Guesting) { LeaveGuest(); return; }
             else if (_offer != null) CloseOffer();
             else if (_rateCard != null) CloseRateCard();
             else if (PhotoMode) { SetPhotoMode(false); return; }        // has its own sound

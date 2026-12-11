@@ -25,6 +25,7 @@ namespace Crosswind.Core
         public string route;
         public Phase phase;
         public float timer;             // seconds left in the current timed phase
+        public float total;             // how long that phase is in all (0: a save from before this was kept), so a view made mid-phase starts where the aircraft is
         public int stand = -1;
         public int termsAt;             // the route's terms + 1 when this flight was sent in (0: an older save, read the route's now)
         public int slot;                // the planner slot it was scheduled in (its pay follows it)
@@ -251,6 +252,7 @@ namespace Crosswind.Core
         public List<SettledAttempt> settled = new List<SettledAttempt>();   // attempts that have had their one payout (Sim.Settle)
         public double lastAttemptAt;                                  // when this device last began a purchase
         public List<string> knownAtAttempt = new List<string>();     // the store's transactions for that product at that moment
+        public bool knewAtAttempt;                                    // that list could be read then (so anything not in it is newer than the attempt)
         public string guest = "";                                    // a challenge shift's airport (Sim.Guest), never the player's own save
         public List<LevelEntry> guestBest = new List<LevelEntry>();  // the player's best score at each challenge
         public int guestPlays;

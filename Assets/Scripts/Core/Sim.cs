@@ -36,6 +36,8 @@ namespace Crosswind.Core
             foreach (var c in State.contracts)
                 foreach (var n in Content.Routes[c.route].Needs)
                     if (Level(Content.ServiceFacility(n)) == 0) SetLevel(Content.ServiceFacility(n), 1);
+            // A guide that had stopped on a step this airport can never do moves on.
+            SkipImpossibleGoals();
             // A new airport, or one from before the fuel market, opens with full tanks.
             if (State.fuelStock < 0) State.fuelStock = FuelCapacity;
             // And one from before wide-bodies needed their own stand keeps the stands it was already using for them.
@@ -427,7 +429,7 @@ namespace Crosswind.Core
         void Enter(FlightState f, Phase p, float seconds)
         {
             f.phase = p;
-            f.timer = seconds;
+            f.timer = seconds; f.total = seconds;
             FlightChanged?.Invoke(f);
         }
 

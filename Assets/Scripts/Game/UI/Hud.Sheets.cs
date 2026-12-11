@@ -284,7 +284,7 @@ namespace Crosswind.Game
                         string blocked = s.UpgradeBlocked(id);
                         string why = blocked == null ? null : blocked.StartsWith("Need ") ? blocked : blocked;
                         Ico(FacilityIcon(id), FacilityTint(id)).Entry(d.Name, (level > 0 ? "LEVEL " + level : "NOT BUILT") + (secs > 0 ? " · " + Format.Time(secs) : ""), d.Blurb, level >= d.MaxLevel ? "MAX" : (level > 0 ? "UPGRADE\n" : "BUILD\n") + "<size=34>" + Format.Money(s.Cost(id)) + "</size>",
-                            blocked != null && blocked.StartsWith("Need ") ? blocked : why, () => { if (s.Upgrade(id)) if (secs > 60) Reminders.AskOnce(); Toast(secs > 0 ? d.Name + ": the crew has started" : d.Name + (level > 0 ? " upgraded to level " + (level + 1) : " built")); });
+                            blocked != null && blocked.StartsWith("Need ") ? blocked : why, () => { if (!s.Upgrade(id)) return; if (secs > 60) Reminders.AskOnce(); Toast(secs > 0 ? d.Name + ": the crew has started" : d.Name + (level > 0 ? " upgraded to level " + (level + 1) : " built")); });
                     }
                 }
             }
@@ -483,7 +483,7 @@ namespace Crosswind.Game
                     "MOVE", s.SellBlocked(m.Id), () => ConfirmSell(m), Ui.Gold);
             }
 
-            Header("SHOP" + (Store.Testing ? Store.Available ? " (TEST PURCHASES)" : " (NOT OPEN YET)" : Store.Available ? "" : " (CONNECTING TO THE APP STORE)"));
+            Header("SHOP" + (Store.Testing ? Store.Available ? " (TEST PURCHASES)" : " (NOT OPEN YET)" : Store.Available ? "" : " (CONNECTING TO " + Device.StoreName.ToUpper() + ")"));
             foreach (var prod in Sim.Products)
             {
                 // A product the App Store doesn't offer yet (the Express Lane until it is set up there) isn't shown.
@@ -538,7 +538,7 @@ namespace Crosswind.Game
             if (_confirm != null) Destroy(_confirm.gameObject);
             _confirm = Ui.Img("Confirm", _root, new Color(0, 0, 0, 0.7f)).rectTransform;
             _confirm.Fill(); _confirm.GetComponent<Image>().raycastTarget = true;
-            var options = _sim.PerkOptions();
+            var options = _sim.PerkOptions(m.Id);
             if (_perkPick >= options.Count) _perkPick = 0;
             float optH = 104, listH = options.Count * (optH + 8);
             var box = Ui.Img("Box", _confirm, Ui.Panel, true).rectTransform;

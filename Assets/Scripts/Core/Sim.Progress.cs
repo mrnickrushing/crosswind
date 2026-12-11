@@ -165,6 +165,8 @@ namespace Crosswind.Core
             if (m == null) return "Unknown";
             if (Stars < Content.SellStars) return "Reach " + Content.SellStars + " stars to sell your stake";
             if (State.wings + WingsOnSale < m.WingsToOpen) return "Needs " + m.WingsToOpen + " Wings";
+            // The sale would wipe the loan while what it bought (research, crew) is kept for good.
+            if (InDebt) return "Repay the bank loan first (EMPIRE)";
             return null;
         }
 
@@ -191,7 +193,7 @@ namespace Crosswind.Core
         public static readonly string[] CareerFields =
         {
             "version", "savedAt", "gems", "nextFlightId", "goals", "seed", "map", "wings", "mapsRun", "researched", "research",
-            "boostUntil", "adDay", "adCount", "freeBoostAt", "achievements", "owned", "transactions", "pending", "settled", "purchaseLog", "lastAttemptAt", "knownAtAttempt", "oncePaid", "oncePaidSet", "tutorialDone",
+            "boostUntil", "adDay", "adCount", "freeBoostAt", "achievements", "owned", "transactions", "pending", "settled", "purchaseLog", "lastAttemptAt", "knewAtAttempt", "knownAtAttempt", "oncePaid", "oncePaidSet", "tutorialDone",
             "tutorialStep", "livery", "incidentSeed", "lastIncident", "incidentsDecided", "incidentLog", "taskDay", "tasks",
             "upgradesBought", "signInDay", "signInStreak", "eventWeek", "eventClaimed", "eventId", "eventProgress", "sessionEarned",
             "crew", "duty", "crates", "cratesOpened", "sinceEpic", "playerName", "gifts", "resurfaced", "ambitionsDone",
@@ -237,8 +239,11 @@ namespace Crosswind.Core
             old.coopStreak = 0;                              // a run of on-time departures is one airport's: the week's best stays
             old.baysV2 = true;
             old.reachSet = true; old.reachGraceUntil = 0;    // an empty concourse: nothing placed before reach existed
+            old.fuelStock = FuelCapacity;                    // full tanks, as any new airport opens (the fresh state's -1 means "not filled yet")
+            _undo.Clear();                                   // an UNDO from the airport left behind has nothing to put back here
             EnsureBays();
             CarryPerk(perk, perkArg, managerLevel, terminal);
+            SkipImpossibleGoals();
             Count("sell", 1);
             Changed?.Invoke();
             return true;

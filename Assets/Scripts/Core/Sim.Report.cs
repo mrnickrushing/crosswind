@@ -17,6 +17,7 @@ namespace Crosswind.Core
         public double bonus;            // paid when collected
         public int streak;              // days in a row at B or better, this one included
         public bool claimed;
+        public int gemsCarried;         // streak gems from earlier reports that were never collected (they roll on, as the bonus does)
         public double costs;            // wages and upkeep charged as the day closed
         // Why it went as it did (from 2026-11-15; older reports have none of these and get the plain report).
         public float[] wait;            // seconds jobs waited for a crew, by Service
@@ -103,12 +104,13 @@ namespace Crosswind.Core
                 int streak = g <= 1 ? State.gradeStreak + 1 : 0;
                 // An uncollected bonus is not lost: it rolls into the new report.
                 double carried = ReportWaiting ? State.report.bonus : 0;
+                int carriedGems = ReportWaiting ? ReportGems(State.report) : 0;
                 var was = State.report;
                 var r = new DayReport
                 {
                     day = State.dayIndex + 1, flights = State.dayFlights, onTime = State.dayOnTime, dry = State.dayDry, income = State.dayIncome,
                     satisfaction = Satisfaction, runway = RunwayCondition, score = score, grade = Grades[g],
-                    bonus = Math.Floor(State.dayIncome * GradeBonus[g]) + carried, streak = streak,
+                    bonus = Math.Floor(State.dayIncome * GradeBonus[g]) + carried, streak = streak, gemsCarried = carriedGems,
                     costs = State.ledger.Count > 0 ? State.ledger[0].Costs : 0,
                     wait = State.dayWait.Select(x => (float)x).ToArray(), lateCrew = State.dayLateCrew, lateQueue = State.dayLateQueue,
                     built = State.dayBuilt.ToList(),
@@ -224,7 +226,7 @@ namespace Crosswind.Core
         static string ServiceNoun(Service s) { return s == Service.Fuel ? "fuel" : s == Service.Baggage ? "baggage" : s == Service.Catering ? "catering" : s == Service.Cleaning ? "cleaning" : s == Service.Pushback ? "the tug" : "de-icing"; }
 
         /// <summary>Gems this report's streak pays on collection (every fifth good day in a row).</summary>
-        public int ReportGems(DayReport r) { return r != null && r.streak > 0 && r.streak % StreakEvery == 0 ? StreakGems : 0; }
+        public int ReportGems(DayReport r) { return r == null ? 0 : (r.streak > 0 && r.streak % StreakEvery == 0 ? StreakGems : 0) + Math.Max(0, r.gemsCarried); }
 
         /// <summary>Collects the last day's bonus (and the streak's gems). Returns the money paid.</summary>
         public double ClaimReport()

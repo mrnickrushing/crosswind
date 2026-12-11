@@ -77,7 +77,7 @@ namespace Crosswind.Game
 
         public static void Buy(ProductDef p, Action<bool, string> done)
         {
-            if (!Available) { done(false, "The shop can't reach the App Store right now. Check your connection and try again."); return; }
+            if (!Available) { done(false, "The shop can't reach " + Device.StoreName + " right now. Check your connection and try again."); return; }
             if (Buying || Opening) { done(false, "A purchase is already under way"); return; }
             if (p.Once && GameRoot.Home.Owns(p.Id)) { done(false, "You already own this"); return; }
             // The account's transactions as they stand now are read first: an earlier attempt that never answered is
@@ -150,7 +150,7 @@ namespace Crosswind.Game
             Current.Restore(n =>
             {
                 if (n > 0) GameRoot.Instance.Save();
-                done(n < 0 ? "Couldn't reach the App Store. Try again in a moment." : n == 0 ? "Nothing to restore: one-time purchases you own are already here" : n == 1 ? "1 purchase restored" : n + " purchases restored");
+                done(n < 0 ? "Couldn't reach " + Device.StoreName + ". Try again in a moment." : n == 0 ? "Nothing to restore: one-time purchases you own are already here" : n == 1 ? "1 purchase restored" : n + " purchases restored");
             });
         }
 

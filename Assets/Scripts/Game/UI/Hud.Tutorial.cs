@@ -157,6 +157,18 @@ namespace Crosswind.Game
                     if (waiting != null)
                     {
                         target = waiting.Rt;
+                        // The camera was free while it flew in: if the player wandered off, bring the aircraft back into
+                        // view before the screen is held to this one tap (the hole would be off screen, nothing tappable).
+                        var parked = AirportView.Instance != null ? AirportView.Instance.Planes.FirstOrDefault(x => x.Flight.id == waiting.Flight) : null;
+                        if (parked != null && CameraRig.Instance != null && Camera.main != null)
+                        {
+                            var v = Camera.main.WorldToViewportPoint(parked.Head);
+                            if (v.z <= 0 || v.x < 0.2f || v.x > 0.85f || v.y < 0.15f || v.y > 0.8f)
+                            {
+                                CameraRig.Instance.Focus = new Vector3(parked.Head.x, 0, parked.Head.z);
+                                CameraRig.Instance.Distance = Mathf.Min(CameraRig.Instance.Distance, 230f);
+                            }
+                        }
                         say = "It's parked and thirsty. Tap <color=#FFD15C>" + waiting.Label.text + "</color> to send the truck out to it.";
                     }
                     else

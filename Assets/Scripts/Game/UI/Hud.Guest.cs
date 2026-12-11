@@ -102,7 +102,7 @@ namespace Crosswind.Game
         /// opened during a challenge or the first-run tutorial waits for it to end.</summary>
         public bool OfferGuestFromLink(string id, int target)
         {
-            if (GameRoot.Guesting || TutStep != Tut.Done || OtherModal() || _guestCard != null) return false;
+            if (GameRoot.Guesting || TutStep != Tut.Done || OtherModal() || _guestCard != null || PhotoMode || _placing != null) return false;     // waits until the player is done there
             if (_tab >= 0) OpenTab(-1);
             Telemetry.Feature("guest_shift", "link_" + id);
             ShowGuestOffer(id, target, true);

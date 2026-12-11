@@ -552,6 +552,8 @@ namespace Crosswind.Game
         void Update()
         {
             var s = _sim;
+            // From the airfield the hall is only rebuilt if it has never been: nothing to work out each frame there.
+            if (!CameraRig.Inside && _static != null) return;
             string key = s.Level("checkin") + "|" + s.Level("security") + "|" + s.Level("gates") + "|" + s.FloorCols + "|" + FloorKey(s);
             // Rebuilt only while it is being looked at: upgrades made from the airfield cost nothing here until the hall is opened.
             if (key != _built && (CameraRig.Inside || _static == null)) { _built = key; Rebuild(); }

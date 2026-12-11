@@ -105,6 +105,7 @@ namespace Crosswind.Game
             Header("AMBITIONS AT " + s.Map.Name.ToUpper() + (s.AmbitionsWaiting > 0 ? "  ·  " + s.AmbitionsWaiting + " TO COLLECT" : "  ·  PIN ONE TO KEEP IT IN SIGHT"));
             foreach (var a in Sim.Ambitions)
             {
+                if (!s.AmbitionPossible(a) && !s.AmbitionDone(a)) continue;      // no room for that runway here: not shown as something to work toward
                 var amb = a;
                 bool done = s.AmbitionDone(a), claimed = s.AmbitionClaimed(a), pinned = s.State.pinnedAmbition == a.Id;
                 var steps = s.AmbitionSteps(a);
@@ -180,13 +181,29 @@ namespace Crosswind.Game
         }
 
         RectTransform _beforeAfter;
+        Texture2D _baBefore, _baAfter;
+
+        void FreeBeforeAfter()
+        {
+            if (_baBefore != null) Destroy(_baBefore);
+            if (_baAfter != null) Destroy(_baAfter);
+            _baBefore = _baAfter = null;
+        }
+
+        void CloseBeforeAfter()
+        {
+            if (_beforeAfter != null) Destroy(_beforeAfter.gameObject);
+            _beforeAfter = null;
+            FreeBeforeAfter();
+        }
 
         void ShowBeforeAfter(int stars)
         {
             if (_away != null || _offer != null || PhotoMode || _tab >= 0) return;
             Texture2D before = Load(StarShot(_sim.State.map, stars - 1)), after = Load(StarShot(_sim.State.map, stars));
-            if (before == null || after == null) return;
-            if (_beforeAfter != null) Destroy(_beforeAfter.gameObject);
+            if (before == null || after == null) { if (before != null) Destroy(before); if (after != null) Destroy(after); return; }
+            CloseBeforeAfter();
+            _baBefore = before; _baAfter = after;
             _beforeAfter = Ui.Img("Before and after", _root, new Color(0, 0, 0, 0.7f)).rectTransform;
             _beforeAfter.Fill(); _beforeAfter.GetComponent<Image>().raycastTarget = true;
             var box = Ui.ArtImg("Box", _beforeAfter, "panel", Color.white).rectTransform;
@@ -203,7 +220,7 @@ namespace Crosswind.Game
                 tag.Place(new Vector2(0, 1), new Vector2(0, 1), new Vector2(10, -10), new Vector2(200, 46));
                 Ui.Label("L", tag, (i == 0 ? stars - 1 : stars) + " STARS", 28, i == 0 ? Color.white : Ui.Ink).rectTransform.Fill();
             }
-            var ok = Ui.Button("Ok", box, "ONWARDS", Ui.Green, () => { Destroy(_beforeAfter.gameObject); _beforeAfter = null; }, 40);
+            var ok = Ui.Button("Ok", box, "ONWARDS", Ui.Green, CloseBeforeAfter, 40);
             ((RectTransform)ok.transform).Place(new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 26), new Vector2(380, 96));
             _beforeAfter.SetAsLastSibling();
             Telemetry.Feature("star_before_after", stars.ToString());
@@ -213,7 +230,9 @@ namespace Crosswind.Game
         {
             if (!File.Exists(file)) return null;
             var tex = new Texture2D(2, 2);
-            return ImageConversion.LoadImage(tex, File.ReadAllBytes(file)) ? tex : null;
+            if (ImageConversion.LoadImage(tex, File.ReadAllBytes(file))) return tex;
+            Destroy(tex);
+            return null;
         }
     }
 }

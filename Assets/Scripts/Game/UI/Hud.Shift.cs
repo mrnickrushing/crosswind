@@ -149,6 +149,8 @@ namespace Crosswind.Game
             if (!show) return;
             // Under the guide card, whatever its height (it folds).
             float y = _goal.gameObject.activeSelf ? _goal.anchoredPosition.y - _goal.sizeDelta.y - 8 : -152;
+            // And under the ambition card when that is showing too (it sits in the same place otherwise, and took the taps).
+            if (_amb != null && _amb.gameObject.activeSelf) y -= _amb.sizeDelta.y + 8;
             if (Mathf.Abs(_shift.anchoredPosition.y - y) > 0.5f) _shift.anchoredPosition = new Vector2(152, y);
 
             var brief = _sim.Brief(s);

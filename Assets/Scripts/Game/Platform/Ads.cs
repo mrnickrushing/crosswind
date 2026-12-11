@@ -30,7 +30,7 @@ namespace Crosswind.Game
         static string RewardedUnit { get { return Telemetry.TestBuild ? TestUnit : LiveUnit; } }
 
         static bool _started, _loading;
-        static float _retryAt;
+        static float _retryAt, _startAfter;
 #if (UNITY_IOS || UNITY_ANDROID) && !UNITY_EDITOR
         static RewardedAd _ad;
 #endif
@@ -53,7 +53,7 @@ namespace Crosswind.Game
         /// <summary>Starts the SDK and loads the first advert. Called once the game is running, never at launch.</summary>
         public static void Start()
         {
-            if (_started) return;
+            if (_started || Time.unscaledTime < _startAfter) return;
             _started = true;
 #if (UNITY_IOS || UNITY_ANDROID) && !UNITY_EDITOR
             MobileAds.RaiseAdEventsOnUnityMainThread = true;
@@ -61,7 +61,15 @@ namespace Crosswind.Game
             // then start the advert SDK. Offline or on an error, a consent given earlier still counts (CanRequestAds).
             ConsentInformation.Update(new ConsentRequestParameters { TagForUnderAgeOfConsent = false }, updateError =>
             {
-                if (updateError != null) { Debug.LogWarning("[Ads] consent update: " + updateError.Message); Begin(); return; }
+                if (updateError != null)
+                {
+                    // Offline at launch with no earlier answer: ask again in a while instead of going without adverts
+                    // until the next launch.
+                    Debug.LogWarning("[Ads] consent update: " + updateError.Message);
+                    Begin();
+                    if (!_sdk) { _started = false; _startAfter = Time.unscaledTime + 120; }
+                    return;
+                }
                 ConsentForm.LoadAndShowConsentFormIfRequired(formError =>
                 {
                     if (formError != null) Debug.LogWarning("[Ads] consent form: " + formError.Message);
@@ -138,6 +146,13 @@ namespace Crosswind.Game
         }
 #endif
 
+        static System.Collections.IEnumerator AfterClose(Func<bool> earned, Action finish)
+        {
+            float until = Time.realtimeSinceStartup + 1.5f;
+            while (!earned() && Time.realtimeSinceStartup < until) yield return null;
+            finish();
+        }
+
         /// <summary>Shows an advert; <paramref name="done"/> hears true only if it was watched to the reward.</summary>
         public static void Show(Action<bool> done, string reward = "")
         {
@@ -151,7 +166,10 @@ namespace Crosswind.Game
             var ad = _ad; _ad = null;
             bool earned = false, told = false;
             Action finish = () => { if (told) return; told = true; ad.Destroy(); AudioListener.volume = Sfx.Muted ? 0 : 1; Load(); done(earned); };
-            ad.OnAdFullScreenContentClosed += finish;
+            // Android can report the advert closed a moment before it reports the reward: a watched advert waits
+            // briefly for it rather than being counted as unfinished.
+            Action closed = () => { if (earned || GameRoot.Instance == null) finish(); else GameRoot.Instance.StartCoroutine(AfterClose(() => earned, finish)); };
+            ad.OnAdFullScreenContentClosed += closed;
             ad.OnAdFullScreenContentFailed += _ => finish();
             AudioListener.volume = 0;
             ad.Show(_ => earned = true);

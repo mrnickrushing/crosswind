@@ -43,12 +43,15 @@ namespace Crosswind.Tests
             st.wings = 3; st.gems = 55; st.daysAtA = 12;
             Assert.IsTrue(s.RunwayClosed);
 
+            Assert.IsNotNull(s.SellBlocked("coral"), "a loan is repaid before the sale");
+            Assert.IsFalse(s.SellAndMove("coral"));
+            st.loanOwed = 0;
             Assert.IsTrue(s.SellAndMove("coral"), s.SellBlocked("coral"));
             Assert.IsFalse(s.RunwayClosed, "the new airport's runway is open");
             Assert.AreEqual(1f, s.RunwayCondition, 1e-6, "and fresh");
             Assert.IsEmpty(st.bookings, "no charter stays airborne with no aircraft in flight");
             Assert.AreEqual(0, st.loanOwed); Assert.AreEqual(-1, st.dayIndex); Assert.AreEqual(0, st.dayFlights);
-            Assert.AreEqual(GameState.New().fuelStock, st.fuelStock);
+            Assert.AreEqual(s.FuelCapacity, st.fuelStock, 1e-6, "the new airport opens with full tanks");
             Assert.Greater(st.wings, 3, "the sale's Wings are kept");
             Assert.AreEqual(55, st.gems); Assert.AreEqual(12, st.daysAtA, "a lifetime count stays");
 

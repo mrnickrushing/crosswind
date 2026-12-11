@@ -154,6 +154,7 @@ namespace Crosswind.Game
                 LastPhoto = file;
                 _sim.State.photo = Path.GetFileName(file);      // this airport's photo, for its hall of fame line
                 _sim.NotePhoto(_photoNote);                     // and what it shows (the first jet, the final departure)
+                PrunePhotos(GameRoot.Home.State);
             }
             catch (System.Exception e) { Debug.LogWarning("Photo not saved: " + e.Message); file = null; }
             if (_photoTex != null) Destroy(_photoTex);
@@ -164,6 +165,34 @@ namespace Crosswind.Game
             Telemetry.Feature("photo_taken", Views[_angle].Name.ToLower());
             _shooting = false;
             if (_starAfterShot > 0) { int st = _starAfterShot; _starAfterShot = 0; OnStar(st); }
+        }
+
+        const int PhotosKept = 24;
+        /// <summary>The Photos folder keeps the pictures the save points at (each airport's hall of fame photo), the
+        /// challenge cards and the newest <see cref="PhotosKept"/> others; older ones are in the player's gallery if they
+        /// saved or shared them. Without this every photo ever taken stayed on the device at full resolution.</summary>
+        public static void PrunePhotos(Crosswind.Core.GameState st)
+        {
+            try
+            {
+                string dir = Path.Combine(Application.persistentDataPath, "Photos");
+                if (!Directory.Exists(dir)) return;
+                var keep = new System.Collections.Generic.HashSet<string>();
+                if (st != null)
+                {
+                    if (!string.IsNullOrEmpty(st.photo)) keep.Add(Path.GetFileName(st.photo));
+                    foreach (var l in st.legacy) if (l != null && !string.IsNullOrEmpty(l.photo)) keep.Add(Path.GetFileName(l.photo));
+                }
+                var files = new DirectoryInfo(dir).GetFiles("crosswind_*.png");
+                System.Array.Sort(files, (x, y) => y.LastWriteTimeUtc.CompareTo(x.LastWriteTimeUtc));
+                int kept = 0;
+                foreach (var f in files)
+                {
+                    if (keep.Contains(f.Name) || kept++ < PhotosKept) continue;
+                    f.Delete();
+                }
+            }
+            catch (System.Exception e) { Debug.LogWarning("Photos not tidied: " + e.Message); }
         }
 
         void SharePhoto()

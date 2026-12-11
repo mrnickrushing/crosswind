@@ -51,7 +51,8 @@ namespace Crosswind.Game
             if (then == null && Time.unscaledTime - _registerTried < 30) return;      // drawing the sheet again doesn't retry at once
             _registerTried = Time.unscaledTime;
             _friendBusy = true;
-            AppleAccount.IdentityToken(token => FriendsClient.Run(FriendsClient.Register(token, _sim.DisplayName, _sim.Map.Name, _sim.Stars, _sim.State.flightsHandled, (ok, msg) =>
+            var home = GameRoot.Home;       // the player's own airport, never a challenge shift's
+            AppleAccount.IdentityToken(token => FriendsClient.Run(FriendsClient.Register(token, home.DisplayName, home.Map.Name, home.Stars, home.State.flightsHandled, (ok, msg) =>
             {
                 _friendBusy = false; _dirty = true;
                 if (!ok) Toast(msg ?? "No connection"); else { _friendsFetched = -999; if (then != null) then(); }

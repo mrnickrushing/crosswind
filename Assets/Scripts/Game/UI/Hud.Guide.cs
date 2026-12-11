@@ -85,7 +85,7 @@ namespace Crosswind.Game
             if (PhotoMode) return;          // in photo mode a tap only looks
             if (CameraRig.Instance != null && CameraRig.Inside) { TerminalTap(screen); return; }
             if (AirportView.Instance == null || CameraRig.Instance == null) return;
-            PlaneView best = null; float bestD = 120f * 120f * (Screen.height / 1920f) * (Screen.height / 1920f);
+            PlaneView best = null; float bestD = 120f * 120f * (Screen.height / 1080f) * (Screen.height / 1080f);
             foreach (var p in AirportView.Instance.Planes)
             {
                 var sp = CameraRig.Instance.Cam.WorldToScreenPoint(p.transform.position + Vector3.up);

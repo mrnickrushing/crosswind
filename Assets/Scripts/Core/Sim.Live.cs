@@ -98,7 +98,7 @@ namespace Crosswind.Core
             if (State.flightsHandled < 3) return;      // not during the first steps
             double roll = Rand();
             // What a minute of this airport is worth, so the offer keeps pace with the game.
-            double minute = Math.Max(60, Math.Max(State.incomeRate, IdleRate()) * 60);
+            double minute = Math.Max(60 * Map.IncomeScale, Math.Max(State.incomeRate, IdleRate()) * 60);
             var o = roll < 0.45 ? new Opportunity { kind = "charter", value = Math.Floor(minute * (2 + Rand() * 2)) }
                 : roll < 0.9 ? new Opportunity { kind = "rush", value = 45 }
                 : new Opportunity { kind = "gems", value = 1 + Math.Floor(Rand() * 3) };
@@ -223,7 +223,12 @@ namespace Crosswind.Core
             foreach (var (n, g) in new[] { (2, 5), (4, 15) })
                 A("managers_" + n, "Delegation", "Have " + n + " managers", n, s => s.State.managers.Count, g);
             foreach (var (n, g) in new[] { (5, 10), (15, 25), (26, 60) })
-                A("research_" + n, "Bright Ideas", "Finish " + n + " research projects", n, s => s.State.researched.Count, g);
+            {
+                // The top tier is every project there is (25): its id still says 26, the number it was first set up
+                // under in Game Center, where an id can't be changed. At 26 it could never be finished.
+                int all = Content.Research.Count, need = Math.Min(n, all);
+                A("research_" + n, "Bright Ideas", need >= all ? "Finish every research project" : "Finish " + need + " research projects", need, s => s.State.researched.Count, g);
+            }
             foreach (var (n, g) in new[] { (1, 20), (3, 40), (5, 80) })
                 A("airports_" + n, "Portfolio", "Sell " + n + " airport" + (n == 1 ? "" : "s"), n, s => s.State.mapsRun.Count, g);
             foreach (var (n, g) in new[] { (5, 10), (25, 25), (100, 60) })

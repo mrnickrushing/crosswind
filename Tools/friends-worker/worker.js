@@ -330,6 +330,7 @@ a.go{background:#40b86b;font-size:1.3rem}</style></head><body><main>
 <small>CROSSWIND · CHALLENGE SHIFT</small><h1>${s.name}</h1>
 <p>${s.twist}</p><p>Ninety seconds, six aircraft, the same airport for everyone. No account needed.</p>
 <a class="go" href="crosswind://shift/${id}">Play this shift</a>
+<p><b>Have Crosswind already?</b> The button above opens this shift in the game. <b>New here?</b> Get the game below, open it once, then come back to this page and tap the button: the link keeps working.</p>
 <a href="${APP_STORE}">Get Crosswind for iPhone and iPad</a><a href="${PLAY_STORE}">Get Crosswind for Android</a>
 </main></body></html>`;
   return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=3600",
@@ -346,7 +347,15 @@ function weekOf(unix) { return Math.floor((Math.floor(unix / 86400) + 3) / 7); }
 // The unix second a week ends (UTC): the start of the next one.
 function weekEnd(week) { return ((week + 1) * 7 - 3) * 86400; }
 
-async function del(_req, env, _body, me) {
+// Deleting the account also ends Sign in with Apple for this app (Apple's account-deletion rule): the game sends a
+// fresh authorization code with the request, the worker exchanges it for a refresh token and revokes that at once.
+// Nothing of it is stored. It needs the app's Sign in with Apple key as secrets (APPLE_TEAM_ID, APPLE_KEY_ID,
+// APPLE_PRIVATE_KEY: the .p8's text); without them, or if Apple can't be reached, the account is still erased here
+// and the reply says the Apple side was not revoked (`appleRevoked: false`), so the game can tell the player how to
+// do it in Settings.
+async function del(_req, env, body, me) {
+  let appleRevoked = false;
+  try { appleRevoked = await revokeApple(env, body && body.code); } catch { appleRevoked = false; }
   await env.DB.batch([
     env.DB.prepare("DELETE FROM coop WHERE player = ?").bind(me.id),
     env.DB.prepare("DELETE FROM coop_final WHERE player = ?").bind(me.id),
@@ -357,7 +366,36 @@ async function del(_req, env, _body, me) {
     env.DB.prepare("DELETE FROM sessions WHERE player = ?").bind(me.id),
     env.DB.prepare("DELETE FROM players WHERE id = ?").bind(me.id),
   ]);
-  return json({ ok: true });
+  return json({ ok: true, appleRevoked });
+}
+
+const APPLE_TOKEN = "https://appleid.apple.com/auth/token", APPLE_REVOKE = "https://appleid.apple.com/auth/revoke";
+
+async function revokeApple(env, code) {
+  if (typeof code !== "string" || code.length < 8 || code.length > 2048) return false;
+  if (!env.APPLE_TEAM_ID || !env.APPLE_KEY_ID || !env.APPLE_PRIVATE_KEY) return false;
+  const secret = await appleClientSecret(env), client = APP_IDS[0];
+  const form = o => ({ method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(o).toString() });
+  const got = await fetch(APPLE_TOKEN, form({ client_id: client, client_secret: secret, grant_type: "authorization_code", code }));
+  if (!got.ok) return false;
+  const tokens = await got.json();
+  const token = tokens.refresh_token || tokens.access_token;
+  if (typeof token !== "string") return false;
+  const res = await fetch(APPLE_REVOKE, form({ client_id: client, client_secret: secret, token, token_type_hint: tokens.refresh_token ? "refresh_token" : "access_token" }));
+  return res.ok;
+}
+
+// The client secret Apple asks for: a short-lived ES256 token signed with the app's Sign in with Apple key.
+async function appleClientSecret(env) {
+  const enc = o => btoa(JSON.stringify(o)).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
+  const t = now();
+  const head = enc({ alg: "ES256", kid: env.APPLE_KEY_ID }), body = enc({ iss: env.APPLE_TEAM_ID, iat: t, exp: t + 300, aud: APPLE_ISSUER, sub: APP_IDS[0] });
+  const pem = String(env.APPLE_PRIVATE_KEY).replace(/-----[A-Z ]+-----/g, "").replace(/\s+/g, "");
+  const der = Uint8Array.from(atob(pem), c => c.charCodeAt(0));
+  const key = await crypto.subtle.importKey("pkcs8", der, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  const sig = new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, new TextEncoder().encode(head + "." + body)));
+  let bin = ""; for (const b of sig) bin += String.fromCharCode(b);
+  return head + "." + body + "." + btoa(bin).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
 }
 
 // ---- helpers ----

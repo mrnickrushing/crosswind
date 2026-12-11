@@ -499,6 +499,7 @@ namespace Crosswind.Game
             }
             Ico("cart").Entry("Restore purchases", null, Device.Android ? "Brings back the Founder's Pack and Golden Runway on a new phone or tablet, bought with the same Google account." : "Brings back the Founder's Pack and Golden Runway on a new iPhone or iPad. Gems you bought travel with your iCloud save.", "RESTORE", null,
                 () => Store.Restore(msg => { Toast(msg); _dirty = true; }), Ui.Card);
+            PurchaseRecordRows();
             JournalSection();
             HallOfFameSection();
             Header("SETTINGS");
@@ -507,7 +508,8 @@ namespace Crosswind.Game
             Ico("bolt", TintSocial).Entry("Battery saver", FrameBudget.BatterySaver ? "ON" : "OFF", "30 frames a second instead of 60: a cooler phone and a longer charge.", FrameBudget.BatterySaver ? "TURN OFF" : "TURN ON", null, () => { FrameBudget.BatterySaver = !FrameBudget.BatterySaver; }, Ui.Blue);
             Ico("chartbar").Entry("Share anonymous play statistics", Telemetry.Sharing ? "ON" : "OFF", "Tells us where players get stuck and what they use: the tutorial, goals and stars reached, features tried, frame rate. Nothing about you, never your purchases, no tracking.", Telemetry.Sharing ? "TURN OFF" : "TURN ON", null, () => { Telemetry.Sharing = !Telemetry.Sharing; }, Ui.Card);
             Ico("bell").Entry("Reminders", Reminders.On ? "ON" : "OFF", "A notification when the builders or research finish, a free crate is ready, or the airport has earned all it can.", Reminders.On ? "TURN OFF" : "TURN ON", null, () => { Reminders.On = !Reminders.On; }, Ui.Card);
-            if (Device.Android) Ico("cloud", TintAir).Entry("Your save", "ON THIS DEVICE", "Your airport is kept on this phone or tablet and saved every few seconds.", null, null, null);
+            if (Ads.PrivacyOptionsRequired) Ico("eye", TintSocial).Entry("Advert privacy choices", null, "Change what you agreed to for the adverts you choose to watch.", "OPEN", null, () => Ads.ShowPrivacyOptions(m => { if (m != null) Toast(m); }), Ui.Card);
+            if (Device.Android) Ico("cloud", TintAir).Entry("Your save", "ON THIS DEVICE", "Your airport is kept on this phone or tablet only and saved every few seconds. It is not backed up: a new phone, or removing the game, starts a new airport.", null, null, null);
             else Ico("cloud", TintAir).Entry("iCloud save", CloudSave.Available ? "ON" : "OFF", CloudSave.Available ? "Your airport is kept in your own iCloud and follows you to a new phone." + (CloudSave.LastPushed > 0 ? " Last saved " + Format.Time(System.Math.Max(0, SaveSystem.Now - CloudSave.LastPushed)) + " ago." : "")
                 : "Sign in to iCloud in the iPhone's Settings to keep your airport safe and move it to a new phone.", null, null, null);
             Ico("star", TintGold).Entry("Rate Crosswind", null, "Enjoying the game? A rating on " + Device.StoreName + " helps other players find it.", "RATE", null, OpenStoreReview, Ui.Gold);

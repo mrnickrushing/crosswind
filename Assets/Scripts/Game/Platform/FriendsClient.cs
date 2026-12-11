@@ -190,11 +190,17 @@ namespace Crosswind.Game
         /// done(false) when nothing was erased: the server couldn't be reached, or this device holds no working token
         /// (never registered, or replaced by a sign-in elsewhere). The caller registers again and retries then, so
         /// "Account deleted" is only ever said when the server has really erased it.</summary>
-        public static IEnumerator DeleteAccount(Action<bool> done)
+        public static IEnumerator DeleteAccount(Action<bool> done) { return DeleteAccount(null, done); }
+
+        /// <summary>The server ended Sign in with Apple for this app as part of the last account deletion.</summary>
+        public static bool AppleRevoked { get; private set; }
+
+        /// <summary>The same, with Apple's authorization code so the server can also revoke Sign in with Apple.</summary>
+        public static IEnumerator DeleteAccount(string appleCode, Action<bool> done)
         {
             if (!SignedIn) { Tell(done, false); yield break; }
-            string error = null;
-            yield return Send("POST", "/v1/delete", "{}", true, (r, e) => { error = e; });
+            string error = null; AppleRevoked = false;
+            yield return Send("POST", "/v1/delete", JsonUtility.ToJson(new DeleteBody { code = appleCode ?? "" }), true, (r, e) => { error = e; if (r != null) AppleRevoked = r.appleRevoked; });
             if (error == null) Forget();
             Tell(done, error == null);
         }
@@ -312,6 +318,7 @@ namespace Crosswind.Game
         [Serializable] sealed class RegisterBody { public string identityToken; public string name; public string map; public int stars; public int flights; }
         [Serializable] sealed class ProfileBody { public string name; public string map; public int stars; public int flights; }
         [Serializable] sealed class CodeBody { public string code; }
+        [Serializable] sealed class DeleteBody { public string code; }
         [Serializable] sealed class CoopBody { public int week; public long passengers; public int streak; public CoopPrev prev = new CoopPrev(); }
         /// <summary>Last week's own count, when the server has not acknowledged it yet (week -1: nothing owed).</summary>
         [Serializable] sealed class CoopPrev { public int week = -1; public long passengers; public int streak; }
@@ -338,6 +345,7 @@ namespace Crosswind.Game
             public FriendDto[] friends;
             public int week; public long total; public long mine; public int members;   // co-op week (the tiers are worked out by Sim.CoopTargets)
             public int streak, friendStreak; public string streakBy, topName; public long topPassengers;   // its second half, and who helped (absent from an older server: zeros)
+            public bool appleRevoked;       // account deletion: Sign in with Apple was revoked too
             public CoopLast last;           // last week's final figures (absent from an older server)
         }
 

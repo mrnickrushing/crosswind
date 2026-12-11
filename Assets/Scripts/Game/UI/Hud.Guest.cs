@@ -185,12 +185,30 @@ namespace Crosswind.Game
             var share = Ui.Button("Share", p, "CHALLENGE A FRIEND", Ui.Blue, () => ShareGuest(r), 32);
             ((RectTransform)share.transform).Place(new Vector2(0, 0), new Vector2(0, 0), new Vector2(484, 36), new Vector2(350, 96));
             var st = share.GetComponentInChildren<Text>(); st.resizeTextForBestFit = true; st.resizeTextMinSize = 18; st.resizeTextMaxSize = 32;
+            // The share carries a link a friend opens in a browser: it is offered only once that page has answered
+            // this session (GuestLinkLive), so nobody is sent to a page that isn't there.
+            share.gameObject.SetActive(GuestLinkLive == 1);
+            if (GuestLinkLive == 0) StartCoroutine(CheckGuestLink(r.Id, () => { if (share != null) share.gameObject.SetActive(GuestLinkLive == 1); }));
             var done = Ui.Button("Done", p, "DONE", new Color(1, 1, 1, 0.1f), LeaveGuest, 30);
             ((RectTransform)done.transform).Place(new Vector2(1, 0), new Vector2(1, 0), new Vector2(-48, 36), new Vector2(162, 96));
             Sfx.Play(best || all ? "claim" : "chime", 0.7f);
         }
 
         // ------------------------------------------------------------------ the picture that is shared
+
+        /// <summary>Whether the challenge's web page answers: 0 not asked yet, 1 yes, -1 no (asked again next launch).</summary>
+        public static int GuestLinkLive;
+
+        System.Collections.IEnumerator CheckGuestLink(string id, System.Action done)
+        {
+            using (var req = UnityEngine.Networking.UnityWebRequest.Get(GuestWeb + id))
+            {
+                req.timeout = 6;
+                yield return req.SendWebRequest();
+                GuestLinkLive = req.result == UnityEngine.Networking.UnityWebRequest.Result.Success && req.responseCode == 200 ? 1 : -1;
+            }
+            done();
+        }
 
         void ShareGuest(GuestResult r)
         {

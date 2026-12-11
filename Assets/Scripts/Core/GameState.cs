@@ -247,6 +247,9 @@ namespace Crosswind.Core
         // Last week as credited when it turned over (Sim.SettleCoopWeek): a friend's late report can still add a tier.
         public int coopPrevWeek = -1, coopPrevEarned, coopPrevPairs, coopPrevBest;
         public long coopPrevMine;
+        public List<PurchaseNote> purchaseLog = new List<PurchaseNote>();   // the last purchases settled or left unplaced (Sim.Store)
+        public double lastAttemptAt;                                  // when this device last began a purchase
+        public List<string> knownAtAttempt = new List<string>();     // the store's transactions for that product at that moment
         public string guest = "";                                    // a challenge shift's airport (Sim.Guest), never the player's own save
         public List<LevelEntry> guestBest = new List<LevelEntry>();  // the player's best score at each challenge
         public int guestPlays;
@@ -320,6 +323,9 @@ namespace Crosswind.Core
             if (owned == null) owned = new List<string>();
             if (transactions == null) transactions = new List<string>();
             if (pending == null) pending = new List<PendingPurchase>();
+            if (purchaseLog == null) purchaseLog = new List<PurchaseNote>();
+            purchaseLog.RemoveAll(n => n == null);
+            if (knownAtAttempt == null) knownAtAttempt = new List<string>();
             if (guestBest == null) guestBest = new List<LevelEntry>();
             guestBest.RemoveAll(g => g == null || string.IsNullOrEmpty(g.id));
             if (guest == null) guest = "";

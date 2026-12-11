@@ -292,3 +292,57 @@ test("a shared challenge shift has a page anyone can open, and only the three th
   for (const id of ["nothing", "constructor", "__proto__", "bowser/x", "<script>"])
     assert.equal((await worker.fetch(new Request("https://test/shift/" + encodeURIComponent(id)), env)).status, 404, id);
 });
+
+test("deleting the account revokes Sign in with Apple when the app's key is set, and erases the account either way", async () => {
+  // Without the key: erased here, and the reply says Apple was not told.
+  const a = await player("Xray");
+  let r = await call("/v1/delete", { code: "c".repeat(40) }, a.token);
+  assert.equal(r.status, 200);
+  assert.equal(r.body.appleRevoked, false);
+  assert.equal(env.DB.db.prepare("SELECT COUNT(*) AS n FROM players WHERE id = ?").get(a.id).n, 0);
+
+  // With it: the code is exchanged and the refresh token revoked, with a client secret Apple could verify.
+  const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+  const pkcs8 = Buffer.from(await crypto.subtle.exportKey("pkcs8", pair.privateKey)).toString("base64");
+  const keyed = { ...env, APPLE_TEAM_ID: "TEAM123456", APPLE_KEY_ID: "KEY1234567", APPLE_PRIVATE_KEY: "-----BEGIN PRIVATE KEY-----\n" + pkcs8.match(/.{1,64}/g).join("\n") + "\n-----END PRIVATE KEY-----" };
+  const seen = [], before = globalThis.fetch;
+  let revokeOk = true;
+  globalThis.fetch = async (url, init) => {
+    const u = String(url);
+    if (u === "https://appleid.apple.com/auth/token") { seen.push(["token", new URLSearchParams(init.body)]); return new Response(JSON.stringify({ refresh_token: "refresh-abc", access_token: "access-abc" })); }
+    if (u === "https://appleid.apple.com/auth/revoke") { seen.push(["revoke", new URLSearchParams(init.body)]); return new Response("", { status: revokeOk ? 200 : 500 }); }
+    return before(url, init);
+  };
+  try {
+    const send = (p, body) => worker.fetch(new Request("https://test/v1/delete", { method: "POST", headers: { "Content-Type": "application/json", Authorization: "Bearer " + p.token }, body: JSON.stringify(body) }), keyed).then(async x => ({ status: x.status, body: await x.json() }));
+    const b = await player("Yankee");
+    r = await send(b, { code: "apple-authorization-code-1" });
+    assert.equal(r.status, 200);
+    assert.equal(r.body.appleRevoked, true);
+    assert.deepEqual(seen.map(x => x[0]), ["token", "revoke"]);
+    const t = seen[0][1], v = seen[1][1];
+    assert.equal(t.get("grant_type"), "authorization_code");
+    assert.equal(t.get("code"), "apple-authorization-code-1");
+    assert.equal(t.get("client_id"), "com.rushingtech.crosswind");
+    assert.equal(v.get("token"), "refresh-abc");
+    assert.equal(v.get("token_type_hint"), "refresh_token");
+    const [h, c, sig] = t.get("client_secret").split(".");
+    const claims = JSON.parse(Buffer.from(c, "base64url").toString());
+    assert.deepEqual(JSON.parse(Buffer.from(h, "base64url").toString()), { alg: "ES256", kid: "KEY1234567" });
+    assert.equal(claims.iss, "TEAM123456"); assert.equal(claims.sub, "com.rushingtech.crosswind"); assert.equal(claims.aud, "https://appleid.apple.com");
+    assert.ok(await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, pair.publicKey, Buffer.from(sig, "base64url"), new TextEncoder().encode(h + "." + c)), "signed with the app's key");
+    assert.equal(env.DB.db.prepare("SELECT COUNT(*) AS n FROM players WHERE id = ?").get(b.id).n, 0);
+
+    // Apple down, or no code sent: the account is erased all the same and the reply says so honestly.
+    revokeOk = false; seen.length = 0;
+    const c1 = await player("Zulu");
+    r = await send(c1, { code: "apple-authorization-code-2" });
+    assert.equal(r.body.ok, true); assert.equal(r.body.appleRevoked, false);
+    const d1 = await player("Zebra");
+    seen.length = 0;
+    r = await send(d1, {});
+    assert.equal(r.body.appleRevoked, false);
+    assert.equal(seen.length, 0, "no code, no call to Apple");
+    assert.equal(env.DB.db.prepare("SELECT COUNT(*) AS n FROM players WHERE id IN (?, ?)").get(c1.id, d1.id).n, 0);
+  } finally { globalThis.fetch = before; }
+});

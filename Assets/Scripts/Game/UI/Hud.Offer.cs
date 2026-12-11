@@ -72,5 +72,27 @@ namespace Crosswind.Game
         }
 
         void CloseOffer() { if (_offer != null) { Destroy(_offer.gameObject); _offer = null; } }
+
+        /// <summary>The shop's purchase record: what this device bought lately, and any receipt the game saw but could
+        /// not tie to a purchase made here (never paid automatically; its reference is what support asks for).</summary>
+        void PurchaseRecordRows()
+        {
+            var log = GameRoot.Home.PurchaseLog;
+            if (GameRoot.Home.HasPendingPurchases)
+                Ico("cart", TintGold).Entry("A purchase is being confirmed", "WAITING", "The store hasn't confirmed it yet. It arrives here by itself, usually within minutes; nothing more to do.", "CHECK", null, () => { Store.Reconcile(); Toast("Checking with the store"); }, Ui.Card);
+            if (log.Count == 0) return;
+            Header("YOUR PURCHASES ON THIS DEVICE");
+            foreach (var n in log)
+            {
+                var def = Sim.Product(n.product);
+                string name = def != null ? def.Name : n.product, reference = Sim.PurchaseRef(n.transaction);
+                string when = Format.Time(System.Math.Max(0, GameRoot.Home.RealNow() - n.at)) + " ago";
+                if (n.status == Sim.PurchaseUnmatched)
+                    Ico("cart", TintRed).Entry(name, "NOT ADDED", "The store lists this purchase (" + when + ") but it couldn't be matched to one made on this device, so it was not added automatically. If you paid for it and it is missing, write to support with reference " + reference + ".", "COPY REF", null,
+                        () => { GUIUtility.systemCopyBuffer = reference; Toast("Reference " + reference + " copied"); }, Ui.Card);
+                else
+                    Ico("cart").Entry(name, "ADDED", when + (n.status == Sim.PurchaseLate ? ", confirmed late by the store" : "") + ". Reference " + reference + ".", null, null, null);
+            }
+        }
     }
 }

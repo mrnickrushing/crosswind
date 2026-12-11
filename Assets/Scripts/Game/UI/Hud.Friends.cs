@@ -136,13 +136,16 @@ namespace Crosswind.Game
         {
             System.Action again = () => EnsureRegistered(() => DeleteAccountNow(true));
             if (!FriendsClient.SignedIn) { if (retried) Toast("Couldn't reach the server: nothing was deleted. Try again."); else again(); return; }
-            FriendsClient.Run(FriendsClient.DeleteAccount(ok =>
+            // Apple's code goes with the request so the server can end Sign in with Apple for this app as well.
+            AppleAccount.AuthorizationCode(code => FriendsClient.Run(FriendsClient.DeleteAccount(code, ok =>
             {
                 if (!ok && !FriendsClient.SignedIn && !retried) { again(); return; }
                 if (!ok) { Toast("Couldn't reach the server: nothing was deleted. Try again."); return; }
                 AppleAccount.SignOut(); _sim.State.gifts.Clear(); GameRoot.Instance.Save();
-                Toast("Account deleted"); _dirty = true;
-            }));
+                Toast(FriendsClient.AppleRevoked || Application.isEditor ? "Account deleted" : "Account deleted. To also remove Crosswind from Sign in with Apple: iPhone Settings > your name > Sign in with Apple.");
+                if (!FriendsClient.AppleRevoked) _toastT = 8f;
+                _dirty = true;
+            })));
         }
 
         /// <summary>REMOVE on a friend: just remove, or block (they can't add you again), or report their name and block.</summary>

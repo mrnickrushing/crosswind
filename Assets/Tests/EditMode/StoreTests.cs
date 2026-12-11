@@ -144,25 +144,68 @@ namespace Crosswind.Tests
         }
 
         [Test]
-        public void APhoneWithAFastClockIsStillPaidAndItsOrderNotLost()
+        public void APhoneWithAFastClockIsPaidOnceAndTheAttemptIsThenClosed()
         {
-            // The phone's clock runs a minute fast, so the order's receipt looks a minute older than the attempt. After the
-            // wait it is paid, and the attempt stays watched: had it been another order, the real receipt still arrives.
+            // The phone's clock runs a minute fast, so the order's receipt looks a minute older than the attempt. While
+            // the attempt's own receipt could still come it is left alone; after the wait it settles the attempt, once.
             var s = Airport();
             s.BeginPurchase("crosswind.gems.small", new StoreReceipt[0]);
             var early = new StoreReceipt("crosswind.gems.small", "tx-early", _clock - 60);
-            _clock += Sim.AmbiguousWait + 1;
+            _clock += Sim.AmbiguousWait - 5;
+            Assert.IsEmpty(s.ReconcilePurchases(new[] { early }), "not yet");
+            _clock += 6;
             Assert.AreEqual(1, s.ReconcilePurchases(new[] { early }).Count, "nothing else came: it is paid");
             Assert.AreEqual(80, s.State.gems);
-            Assert.AreEqual(0, s.ReconcilePurchases(new[] { early }).Count, "once");
-            Assert.IsTrue(s.HasPendingPurchases, "still watched");
-            var real = new StoreReceipt("crosswind.gems.small", "tx-real", _clock);
-            Assert.AreEqual(1, s.ReconcilePurchases(new[] { early, real }).Count, "a receipt of its own is still paid");
-            Assert.AreEqual(160, s.State.gems);
-            Assert.IsFalse(s.HasPendingPurchases);
-            _clock += Sim.PendingFor;
-            s.BeginPurchase("crosswind.gems.small"); s.EndPurchase("crosswind.gems.small");
+            Assert.IsFalse(s.HasPendingPurchases, "and that was the attempt's one payout");
+            Assert.AreEqual(Sim.PurchaseLate, s.PurchaseLog[0].status);
+            // The launch audit's 901-second case: the "real" receipt arrives after all. One attempt was made, one payout
+            // was given; this one is written down, not paid.
+            var real = new StoreReceipt("crosswind.gems.small", "tx-real", _clock - 800);
             Assert.AreEqual(0, s.ReconcilePurchases(new[] { early, real }).Count);
+            Assert.AreEqual(80, s.State.gems, "never two payouts for one attempt");
+            Assert.IsTrue(s.PurchaseUnplaced);
+            Assert.AreEqual("tx-real", s.PurchaseLog[0].transaction);
+            Assert.AreEqual(Sim.PurchaseUnmatched, s.PurchaseLog[0].status);
+            StringAssert.StartsWith("CW-", Sim.PurchaseRef("tx-real"));
+            Assert.AreEqual(0, s.ReconcilePurchases(new[] { early, real }).Count);
+            Assert.AreEqual(2, s.PurchaseLog.Count, "recorded once");
+        }
+
+        [Test]
+        public void AReceiptStampedSecondsBeforeTheAttemptNeverUsesItUp()
+        {
+            // The launch audit's case: an unseen receipt stamped four seconds before the attempt came first, was paid and
+            // closed the attempt; the order's own receipt, a second after the attempt, was then ignored.
+            var s = Airport();
+            s.BeginPurchase("crosswind.gems.small", new StoreReceipt[0]);
+            var stale = new StoreReceipt("crosswind.gems.small", "tx-stale", _clock - 4);
+            var real = new StoreReceipt("crosswind.gems.small", "tx-real", _clock + 1);
+            _clock += 2;
+            Assert.IsEmpty(s.ReconcilePurchases(new[] { stale }), "four seconds early is still before the attempt");
+            Assert.IsTrue(s.HasPendingPurchases);
+            _clock += 2;
+            Assert.AreEqual(1, s.ReconcilePurchases(new[] { stale, real }).Count);
+            Assert.IsTrue(s.Granted("tx-real"));
+            Assert.IsFalse(s.Granted("tx-stale"));
+            Assert.AreEqual(80, s.State.gems);
+            Assert.IsFalse(s.HasPendingPurchases);
+            // The stale one is on record as not paid, so it can be explained.
+            Assert.AreEqual(0, s.ReconcilePurchases(new[] { stale, real }).Count);
+            Assert.IsTrue(s.PurchaseUnplaced);
+            Assert.AreEqual(80, s.State.gems);
+        }
+
+        [Test]
+        public void AnotherPhonesOldHistoryIsNeitherPaidNorRecorded()
+        {
+            var s = Airport();
+            var old = new StoreReceipt("crosswind.gems.small", "tx-last-year", _clock - 400 * 86400.0);
+            Assert.AreEqual(0, s.ReconcilePurchases(new[] { old }).Count);
+            s.BeginPurchase("crosswind.gems.small", new[] { old }); _clock += 2;
+            var real = new StoreReceipt("crosswind.gems.small", "tx-real", _clock);
+            Assert.AreEqual(1, s.ReconcilePurchases(new[] { old, real }).Count);
+            Assert.AreEqual(1, s.PurchaseLog.Count);
+            Assert.IsFalse(s.PurchaseUnplaced);
         }
 
         [Test]
@@ -281,6 +324,26 @@ namespace Crosswind.Tests
             s.State.pending = null;
             s.State.Repair();
             Assert.IsFalse(s.HasPendingPurchases);
+        }
+
+        [Test]
+        public void AnOrderStillOpenFollowsThePlayerIntoTheSaveTheyChoose()
+        {
+            // Bought on this phone, then "continue from your other device" accepted before the store answered.
+            var here = Airport();
+            string a = here.BeginPurchase("crosswind.gems.small", new StoreReceipt[0]);
+            var cloud = GameState.New(); cloud.gems = 7;
+            Sim.CarryPurchases(here.State, cloud);
+            var there = new Sim(cloud) { RealNow = () => _clock };
+            Assert.IsTrue(there.HasPendingPurchases);
+            _clock += 5;
+            // The store's answer for that attempt lands in the chosen save, once.
+            Assert.IsTrue(there.Grant("crosswind.gems.small", "tx-1", attempt: a));
+            Assert.AreEqual(87, there.State.gems);
+            Assert.IsFalse(there.HasPendingPurchases);
+            Assert.AreEqual(0, there.ReconcilePurchases(new[] { new StoreReceipt("crosswind.gems.small", "tx-1", _clock) }).Count);
+            Sim.CarryPurchases(here.State, cloud);
+            Assert.AreEqual(1, cloud.pending.Count, "carried again it is the same attempt, not a second one");
         }
     }
 }

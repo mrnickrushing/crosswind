@@ -18,6 +18,10 @@ namespace Crosswind.Core
         public double reward, paid;     // what a win pays, and what this one paid
         public int gems;
         public float spare;             // seconds left on the clock when the last one went
+        public int onTime;              // how many of them left on time
+        public float waited;            // seconds their jobs stood waiting for a crew to be sent
+        public float worstWait;         // the longest one job waited, where and for what
+        public int worstStand = -1, worstService;
     }
 
     /// <summary>What a shift is called and asks, for its card.</summary>
@@ -91,6 +95,11 @@ namespace Crosswind.Core
                         case "metro": return new ShiftBrief { Name = "CAPITAL RUSH", Icon = "stands", Goal = "Get " + n + " aircraft away before the clock runs out.", Twist = "Twice the flights of anywhere else, all at once." };
                         default: return new ShiftBrief { Name = "OPENING DAY", Icon = "stands", Goal = "Get " + n + " aircraft away before the clock runs out.", Twist = "The first busy hour at " + Map.Name + "." };
                     }
+                case "guest":
+                {
+                    var d = GuestScenario;
+                    return new ShiftBrief { Name = d != null ? d.Name : "CHALLENGE", Icon = d != null ? d.Icon : "clock", Goal = "Get " + n + " aircraft away on time before the clock runs out.", Twist = d != null ? d.Twist : "" };
+                }
                 default:
                     return new ShiftBrief { Name = "STORM BACKLOG", Icon = "storm", Goal = "Get all " + n + " aircraft away before the clock runs out.",
                         Twist = "A storm cell has passed and they are stacked over the field. The rain slows the runway a little." };
@@ -104,10 +113,11 @@ namespace Crosswind.Core
             var s = Shift;
             if (s == null)
             {
-                if (!ShiftsOpen || RealNow() < State.shiftNextAt) return;
+                if (Guest || !ShiftsOpen || RealNow() < State.shiftNextAt) return;
                 Offer();
                 return;
             }
+            if (Guest && s.id == "guest" && s.stage != ShiftRunning) return;      // a challenge waits to be started, and stays as it ended
             if (s.stage == ShiftOffered && !CanFly(s.id)) { State.shift = new ShiftState(); return; }     // what it needed has gone (a depot sold with the airport, an airline paused)
             if (s.stage == ShiftRunning && State.time >= s.endsAt) EndShift(false);
         }
@@ -207,8 +217,9 @@ namespace Crosswind.Core
                 if (changed) WeatherChanged?.Invoke((Weather)s.held);
             }
             var wave = Wave(s);
-            s.seconds = ShiftSeconds(wave);
+            s.seconds = s.id == "guest" && GuestScenario != null ? GuestScenario.Seconds : ShiftSeconds(wave);
             s.endsAt = State.time + s.seconds;
+            s.onTime = 0; s.waited = 0; s.worstWait = 0; s.worstStand = -1; _guestWait.Clear();
             if (s.held >= 0) State.weatherUntil = s.endsAt;
             s.done = 0; s.vip = 0; s.vipLate = false;
             foreach (var r in wave)
@@ -262,6 +273,7 @@ namespace Crosswind.Core
         List<RouteDef> Wave(ShiftState s)
         {
             var wave = new List<RouteDef>();
+            if (s.id == "guest" && GuestScenario != null) return GuestScenario.Wave.Select(r => Content.Routes[r]).ToList();
             if (s.id == "freight") { var r = FreightRoute(); for (int i = 0; i < s.target; i++) wave.Add(r); return wave; }
             var from = WaveRoutes(s.id == "vip");
             for (int i = 0; i < s.target; i++) wave.Add(from[i % from.Count]);
@@ -280,6 +292,7 @@ namespace Crosswind.Core
             var s = Shift;
             if (s == null || s.stage != ShiftRunning) return;
             s.done++;
+            if (onTime) s.onTime++;
             if (f.id == s.vip && !onTime) s.vipLate = true;
             if (s.vipLate) { EndShift(false); return; }
             if (s.done >= s.target) EndShift(true);

@@ -34,7 +34,7 @@ namespace Crosswind.Game
 
         void UpdateRate()
         {
-            if (_rateIn < 0) return;
+            if (_rateIn < 0 || GameRoot.Guesting) return;
             // Wait for the star banner, the tutorial, a sheet, and any card of the game's own (welcome back, a crate...).
             if (_bannerT > 0 || TutStep != Tut.Done || _tab >= 0 || OtherModal() || _crateCard != null || _incCard != null || _placing != null) return;
             if ((_rateIn -= Time.unscaledDeltaTime) > 0) return;

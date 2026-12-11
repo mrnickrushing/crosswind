@@ -57,8 +57,8 @@ namespace Crosswind.Game
                 PlayerPrefs.Save();
                 // Apple sends the name only on the very first sign-in.
                 if (apple != null && apple.FullName != null && !string.IsNullOrEmpty(apple.FullName.GivenName)
-                    && GameRoot.Sim != null && string.IsNullOrEmpty(GameRoot.Sim.State.playerName))
-                    GameRoot.Sim.Rename(apple.FullName.GivenName);
+                    && GameRoot.Home != null && string.IsNullOrEmpty(GameRoot.Home.State.playerName))
+                    GameRoot.Home.Rename(apple.FullName.GivenName);
                 Changed?.Invoke();
                 done(true, null);
             }, error =>

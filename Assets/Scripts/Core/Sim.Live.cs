@@ -61,6 +61,7 @@ namespace Crosswind.Core
 
         void Live(float dt)
         {
+            if (Guest) { ShiftTick(); return; }     // a challenge shift: no builds, weather turns, incidents, market or day's end
             if (State.research != null) FinishResearch();
             if (State.builds.Count > 0) Builds();
             if (State.time >= State.weatherUntil) NextWeather();

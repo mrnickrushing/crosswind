@@ -143,6 +143,7 @@ namespace Crosswind.Game
         {
             var s = _sim.Shift;
             bool show = s != null && TutStep == Tut.Done && !PhotoMode && _placing == null && _tab != OpsTab && (s.stage != Sim.ShiftOffered || !CameraRig.Inside);
+            if (GameRoot.Guesting && s != null && s.stage != Sim.ShiftRunning) show = false;      // a challenge has its own card before and after (Hud.Guest)
             if (_shift.gameObject.activeSelf != show) _shift.gameObject.SetActive(show);
             UpdateShiftMini(s, show);
             if (!show) return;

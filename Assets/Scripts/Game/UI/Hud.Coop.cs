@@ -17,7 +17,7 @@ namespace Crosswind.Game
         /// <summary>Every frame: reports this week's passengers when it is time (signed in only).</summary>
         void UpdateCoop()
         {
-            if (!FriendsClient.SignedIn) return;
+            if (!FriendsClient.SignedIn || GameRoot.Guesting) return;      // a challenge shift's passengers are nobody's week
             float every = _tab == FriendsTab ? CoopEveryOpen : CoopEvery;
             if (Time.unscaledTime - _coopSent < every) return;
             _coopSent = Time.unscaledTime;

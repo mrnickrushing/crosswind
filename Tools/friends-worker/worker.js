@@ -53,6 +53,7 @@ export default {
 async function route(req, env) {
   const path = new URL(req.url).pathname;
   if (path === "/v1/health") return new Response("ok");
+  if (path.startsWith("/shift/")) return shiftPage(path.slice(7));
 
   if (path === "/v1/friends") {
     if (req.method !== "GET") return fail(405, "GET only");
@@ -304,6 +305,35 @@ async function coopReport(req, env, body, me) {
   return json({ ok: true, week, mine, total: mine + (row.friends || 0), members, tiers: coopTiers(members),
     streak: row.streak || 0, friendStreak: b.n || 0, streakBy: b.name || "", topName: tp.name || "", topPassengers: tp.n || 0,
     last: { week: week - 1, mine: final.mine, total: final.total, members: final.members, streak: final.streak, friendStreak: final.friendStreak, final: settled } });
+}
+
+// A shared challenge shift (the game's CHALLENGE A FRIEND; Core/Sim.Guest.cs has the same three). A page anyone can
+// open: it says what the challenge is, opens the game on it (crosswind://shift/<id>) and links both stores. It reads
+// and stores nothing, and sets no cookie.
+const SHIFTS = {
+  bowser: { name: "One Bowser", twist: "One fuel truck for six aircraft. Decide who it goes to first." },
+  whiteout: { name: "Whiteout", twist: "Snow: every aircraft is sprayed before it leaves, and the spray has one queue." },
+  stands: { name: "Two Stands", twist: "One stand is shut: six aircraft share the other two." },
+};
+const APP_STORE = "https://apps.apple.com/app/id6833564340", PLAY_STORE = "https://play.google.com/store/apps/details?id=com.rushingtech.crosswind";
+
+function shiftPage(id) {
+  const s = Object.hasOwn(SHIFTS, id) ? SHIFTS[id] : null;
+  if (!s) return new Response("Not found", { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Crosswind challenge shift: ${s.name}</title>
+<meta property="og:title" content="Beat my shift: ${s.name}"><meta property="og:description" content="Ninety seconds, six aircraft, the same for everyone. ${s.twist}">
+<style>body{margin:0;background:#0d121c;color:#fff;font:18px/1.5 system-ui,sans-serif;display:grid;place-items:center;min-height:100vh}
+main{max-width:30rem;padding:2rem}small{color:#5cc7ff;letter-spacing:.08em;font-weight:700}h1{font-size:3rem;line-height:1.05;margin:.3rem 0 1rem;text-transform:uppercase}
+p{color:#ffffffd0}a{display:block;margin:.8rem 0;padding:1rem;border-radius:.8rem;text-align:center;font-weight:700;text-decoration:none;color:#fff;background:#1c2634}
+a.go{background:#40b86b;font-size:1.3rem}</style></head><body><main>
+<small>CROSSWIND · CHALLENGE SHIFT</small><h1>${s.name}</h1>
+<p>${s.twist}</p><p>Ninety seconds, six aircraft, the same airport for everyone. No account needed.</p>
+<a class="go" href="crosswind://shift/${id}">Play this shift</a>
+<a href="${APP_STORE}">Get Crosswind for iPhone and iPad</a><a href="${PLAY_STORE}">Get Crosswind for Android</a>
+</main></body></html>`;
+  return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=3600",
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer" } });
 }
 
 function coopTiers(members) {

@@ -278,3 +278,17 @@ test("a report is checked like every other call", async () => {
   assert.deepEqual(got.slice(0, 30), Array(30).fill(200));
   assert.equal(got[30], 429, "30 reports in ten minutes from one address, then a pause");
 });
+
+test("a shared challenge shift has a page anyone can open, and only the three that exist", async () => {
+  for (const id of ["bowser", "whiteout", "stands"]) {
+    const res = await worker.fetch(new Request("https://test/shift/" + id), env);
+    assert.equal(res.status, 200);
+    assert.match(res.headers.get("Content-Type"), /text\/html/);
+    const html = await res.text();
+    assert.ok(html.includes("crosswind://shift/" + id), "it opens the game on that shift");
+    assert.ok(html.includes("apps.apple.com") && html.includes("play.google.com"));
+    assert.equal(res.headers.get("Set-Cookie"), null);
+  }
+  for (const id of ["nothing", "constructor", "__proto__", "bowser/x", "<script>"])
+    assert.equal((await worker.fetch(new Request("https://test/shift/" + encodeURIComponent(id)), env)).status, 404, id);
+});

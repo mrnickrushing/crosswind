@@ -126,7 +126,7 @@ namespace Crosswind.Game
 
         void Update()
         {
-            var s = GameRoot.Sim;
+            var s = GameRoot.Home;
             if (s == null) return;
             if (s != _sim)
             {
@@ -160,7 +160,7 @@ namespace Crosswind.Game
 
         public void Send(string type, float value, params (string key, string value)[] extra)
         {
-            var s = GameRoot.Sim;
+            var s = GameRoot.Home;
             var p = new List<(string, string)>
             {
                 ("App.version", Application.version),

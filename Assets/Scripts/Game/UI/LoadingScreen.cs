@@ -77,20 +77,23 @@ namespace Crosswind.Game
                     band.Band(top, 0, (top ? 560 : 640) * (6 - i) / 6f);
                 }
 
+            // Phones wider than 16:9 get a canvas 940 tall (Ui.Canvas), where the name's block and the bar's met in the
+            // middle: there the name is set smaller and both blocks sit closer to their edges.
+            bool tight = Screen.width > Screen.height * 1.9f;
             _rays = Ui.ArtImg("Rays", root, "rays", new Color(1f, 0.85f, 0.4f, 0.13f), 0).rectTransform;
-            _rays.Place(new Vector2(0.5f, 1), new Vector2(0.5f, 0.5f), new Vector2(0, -330), new Vector2(1300, 1300));
-            var title = Ui.Label("Title", root, "CROSSWIND", 190, Color.white);
-            title.rectTransform.Place(new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -210), new Vector2(1040, 200));
+            _rays.Place(new Vector2(0.5f, 1), new Vector2(0.5f, 0.5f), new Vector2(0, tight ? -260 : -330), new Vector2(1300, 1300));
+            var title = Ui.Label("Title", root, "CROSSWIND", tight ? 160 : 190, Color.white);
+            title.rectTransform.Place(new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, tight ? -150 : -210), new Vector2(1040, tight ? 170 : 200));
             var o = title.gameObject.AddComponent<Outline>(); o.effectColor = new Color(0.05f, 0.1f, 0.2f, 0.9f); o.effectDistance = new Vector2(5, -5);
             var sh = title.gameObject.AddComponent<Shadow>(); sh.effectColor = new Color(0, 0, 0, 0.5f); sh.effectDistance = new Vector2(0, -12);
             var ribbon = Ui.ArtImg("Ribbon", root, "button", Ui.Gold);
-            ribbon.rectTransform.Place(new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -400), new Vector2(560, 96));
-            var sub = Ui.Label("Sub", ribbon.transform, "AIRPORT TYCOON", 50, Ui.Ink);
+            ribbon.rectTransform.Place(new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, tight ? -306 : -400), new Vector2(tight ? 500 : 560, tight ? 84 : 96));
+            var sub = Ui.Label("Sub", ribbon.transform, "AIRPORT TYCOON", tight ? 44 : 50, Ui.Ink);
             sub.rectTransform.Fill(); sub.rectTransform.offsetMin = new Vector2(0, 8);
 
             // The bar: a dark plate, a gold fill, a little aircraft on its leading edge.
             var bar = Ui.ArtImg("Bar", root, "plate", Color.white).rectTransform;
-            bar.Place(new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 372), new Vector2(860, 76));
+            bar.Place(new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, tight ? 300 : 372), new Vector2(860, 76));
             var track = Ui.Rect("Track", bar); track.Fill(); track.offsetMin = new Vector2(18, 24); track.offsetMax = new Vector2(-18, -18);
             _fill = Ui.Img("Fill", track, Ui.Gold, true).rectTransform;
             _fill.anchorMin = Vector2.zero; _fill.anchorMax = new Vector2(0.02f, 1); _fill.offsetMin = _fill.offsetMax = Vector2.zero;
@@ -100,18 +103,18 @@ namespace Crosswind.Game
             _plane.localRotation = Quaternion.Euler(0, 0, -90);
             var ps = planeImg.gameObject.AddComponent<Shadow>(); ps.effectColor = new Color(0, 0, 0, 0.6f); ps.effectDistance = new Vector2(3, -3);
             _percent = Ui.Label("Percent", root, "", 40, Color.white);
-            _percent.rectTransform.Place(new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 458), new Vector2(800, 50));
+            _percent.rectTransform.Place(new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, tight ? 386 : 458), new Vector2(800, 50));
             var po = _percent.gameObject.AddComponent<Outline>(); po.effectColor = new Color(0, 0, 0, 0.7f); po.effectDistance = new Vector2(2, -2);
 
             var tip = Ui.Label("Tip", root, Tips[Random.Range(0, Tips.Length)], 36, new Color(1, 1, 1, 0.92f), TextAnchor.MiddleCenter, false);
-            tip.rectTransform.Place(new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 256), new Vector2(900, 100));
+            tip.rectTransform.Place(new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, tight ? 196 : 256), new Vector2(tight ? 1100 : 900, tight ? 92 : 100));
             var to = tip.gameObject.AddComponent<Outline>(); to.effectColor = new Color(0, 0, 0, 0.6f); to.effectDistance = new Vector2(2, -2);
 
             var logo = Resources.Load<Sprite>("UI/Brand/rushingtech");
             if (logo != null)
             {
                 var li = Ui.Img("Logo", root, Color.white); li.sprite = logo; li.preserveAspect = true;
-                li.rectTransform.Place(new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 40), new Vector2(260, 200));
+                li.rectTransform.Place(new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, tight ? 24 : 40), new Vector2(260, tight ? 164 : 200));
             }
             else Ui.Label("Studio", root, "RUSHING TECHNOLOGIES", 34, Ui.Dim).rectTransform.Place(new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 90), new Vector2(800, 50));
         }

@@ -105,6 +105,7 @@ namespace Crosswind.Game
             Header("AMBITIONS AT " + s.Map.Name.ToUpper() + (s.AmbitionsWaiting > 0 ? "  ·  " + s.AmbitionsWaiting + " TO COLLECT" : "  ·  PIN ONE TO KEEP IT IN SIGHT"));
             foreach (var a in Sim.Ambitions)
             {
+                if (!s.AmbitionPossible(a) && !s.AmbitionDone(a)) continue;      // no room for that runway here: not shown as something to work toward
                 var amb = a;
                 bool done = s.AmbitionDone(a), claimed = s.AmbitionClaimed(a), pinned = s.State.pinnedAmbition == a.Id;
                 var steps = s.AmbitionSteps(a);

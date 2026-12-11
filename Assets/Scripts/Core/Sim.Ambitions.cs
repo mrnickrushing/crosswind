@@ -108,7 +108,10 @@ namespace Crosswind.Core
         }
 
         /// <summary>The next ambition not yet reached here (for EMPIRE's heading and a pin's default).</summary>
-        public AmbitionDef NextAmbition { get { return Ambitions.FirstOrDefault(a => !AmbitionDone(a)); } }
+        public AmbitionDef NextAmbition { get { return Ambitions.FirstOrDefault(a => !AmbitionDone(a) && AmbitionPossible(a)); } }
+
+        /// <summary>This airport can ever reach it: an aircraft class needs a runway the map has room for.</summary>
+        public bool AmbitionPossible(AmbitionDef a) { return a == null || !a.Class.HasValue || Map.MaxRunway >= Content.Aircraft[a.Class.Value].RunwayLevel; }
 
         public void Pin(string id) { State.pinnedAmbition = State.pinnedAmbition == id ? "" : id ?? ""; Changed?.Invoke(); }
 

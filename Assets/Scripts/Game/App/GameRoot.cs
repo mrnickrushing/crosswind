@@ -62,6 +62,7 @@ namespace Crosswind.Game
             bool fresh = state == null;
             if (fresh) state = GameState.New();
             Sim = new Sim(state);
+            Sim.SettleClock();      // timers left ahead by a wrong device date come back to what they could be from now
             if (!fresh && state.savedAt > 0) { Sim.SettleAway(state.savedAt, SaveSystem.Now); SaveSystem.Save(state); }     // kept until collected
             Store.Start();
 
@@ -197,6 +198,11 @@ namespace Crosswind.Game
             PendingCloud = null; PendingMeta = null; _home = null;
             SaveSystem.Delete();
             CloudSave.Erase();
+            // "Erase everything" means the pictures too: photos taken, challenge cards, the star before-and-afters.
+            foreach (var folder in new[] { "Photos", "Stars" })
+                try { var d = System.IO.Path.Combine(Application.persistentDataPath, folder); if (System.IO.Directory.Exists(d)) System.IO.Directory.Delete(d, true); }
+                catch (System.Exception e) { Debug.LogWarning("[Crosswind] " + folder + " not removed: " + e.Message); }
+            Hud.ForgetThumbs();
             Rebuild(GameState.New());
         }
 
@@ -226,12 +232,15 @@ namespace Crosswind.Game
             Save(true);
         }
 
-        void Rebuild(GameState state) { Show(new Sim(state)); }
+        void Rebuild(GameState state) { var sim = new Sim(state); sim.SettleClock(); Show(sim); }
 
         void Show(Sim sim)
         {
             Sim = sim;
             Time.timeScale = 1;     // a card that was holding the game went with the old HUD
+            // The new interface starts over the airfield: left inside the terminal (a challenge link opened there, an
+            // erase or a cloud save taken from the drawer) the airfield's controls would be hidden with no way out.
+            if (CameraRig.Instance != null) CameraRig.Instance.SetInside(false);
             if (AirportView.Instance != null) Destroy(AirportView.Instance.gameObject);
             if (Hud.Instance != null) Destroy(Hud.Instance.gameObject);
             AirportView.Create(transform);

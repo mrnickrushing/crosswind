@@ -154,7 +154,7 @@ namespace Crosswind.Core
 
         /// <summary>
         /// A time warp: pays the income of the time skipped and brings every running timer that much nearer (builds,
-        /// research, the next free crate, the contract market). A boost that is running is left
+        /// research, the next free crate, the contract market, the next shift, the specialism cooldown). A boost that is running is left
         /// alone: skipping time must never cost the player anything. Returns what was paid.
         /// </summary>
         public double Warp(double seconds)
@@ -165,6 +165,7 @@ namespace Crosswind.Core
             foreach (var b in State.builds) b.doneAt -= seconds;
             if (State.research != null) State.research.doneAt -= seconds;
             State.freeCrateAt -= seconds; State.marketAt -= seconds;
+            State.shiftNextAt -= seconds; State.specialismAt -= seconds;        // "every timer": the next shift and the specialism cooldown too
             Changed?.Invoke();
             return got;
         }
@@ -175,6 +176,8 @@ namespace Crosswind.Core
         public const double PendingFor = 7 * 86400;
         /// <summary>A receipt may be stamped a little before our own clock said the purchase began.</summary>
         public const double ClockSlack = 120;
+        /// <summary>How far ahead this device's clock may have been for a receipt to still be written in the purchase record.</summary>
+        public const double SkewAllowed = 2 * 86400;
 
         public bool HasPendingPurchases { get { return State.pending.Count > 0; } }
 
@@ -196,6 +199,7 @@ namespace Crosswind.Core
             State.pending.Add(pend);
             State.lastAttemptAt = pend.since;
             State.knownAtAttempt.Clear(); State.knownAtAttempt.AddRange(pend.known);
+            State.knewAtAttempt = pend.knew;
             return id;
         }
         int _attempts;
@@ -296,8 +300,13 @@ namespace Crosswind.Core
             foreach (var r in list)
             {
                 if (Product(r.Product) == null || string.IsNullOrEmpty(r.Transaction) || taken.Contains(r.Transaction) || State.transactions.Contains(r.Transaction)) continue;
-                if (State.lastAttemptAt <= 0 || r.At < State.lastAttemptAt - ClockSlack || r.At > State.lastAttemptAt + PendingFor) continue;
-                if (State.pending.Exists(x => x.product == r.Product)) continue;                 // an attempt may still take it
+                // Stamped before the attempt: normally another order's. But when the store's list was read as the attempt
+                // began and this receipt was not in it, it is newer than the attempt whatever its stamp says (this
+                // device's clock runs fast): it is still never paid on a guess, but it is recorded, with its reference,
+                // instead of vanishing.
+                double early = State.knewAtAttempt ? SkewAllowed : ClockSlack;
+                if (State.lastAttemptAt <= 0 || r.At < State.lastAttemptAt - early || r.At > State.lastAttemptAt + PendingFor) continue;
+                if (State.pending.Exists(x => x.product == r.Product && r.At >= x.since - ClockSlack)) continue;   // an attempt may still take it
                 if (State.purchaseLog.Exists(x => x.transaction == r.Transaction)) continue;
                 if (State.knownAtAttempt.Contains(r.Transaction)) continue;                       // it was there before the attempt began
                 LogPurchase(r, PurchaseUnmatched);
@@ -314,7 +323,10 @@ namespace Crosswind.Core
             if (from == null || to == null || ReferenceEquals(from, to)) return;
             foreach (var p in from.pending)
                 if (p != null && !to.pending.Exists(x => x.attempt == p.attempt)) to.pending.Add(p);
-            if (from.lastAttemptAt > to.lastAttemptAt) { to.lastAttemptAt = from.lastAttemptAt; to.knownAtAttempt = new List<string>(from.knownAtAttempt); }
+            if (from.lastAttemptAt > to.lastAttemptAt) { to.lastAttemptAt = from.lastAttemptAt; to.knownAtAttempt = new List<string>(from.knownAtAttempt); to.knewAtAttempt = from.knewAtAttempt; }
+            // What this device already paid out is not "unmatched" in the save taken over: it is remembered as seen.
+            foreach (var n in from.purchaseLog)
+                if (n != null && n.status != PurchaseUnmatched && !string.IsNullOrEmpty(n.transaction) && !to.knownAtAttempt.Contains(n.transaction)) to.knownAtAttempt.Add(n.transaction);
             foreach (var d in from.settled)
                 if (d != null && !to.settled.Exists(x => x.attempt == d.attempt)) to.settled.Add(d);
             foreach (var n in from.purchaseLog)

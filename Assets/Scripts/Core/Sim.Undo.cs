@@ -10,7 +10,8 @@ namespace Crosswind.Core
         public PlacedAmenity Item;      // the item itself (a sold one is kept here, ready to go back)
         public int X, Z, Rot;           // where it stood before a move, or where it stood when sold
         public double Money;            // what the change cost (placed, upgraded) or paid (sold)
-        public double Rating;           // the rating it earned (taken back with it)
+        public double Rating;           // the rating it earned (taken back with it; for a sale, the rating the sale took)
+        public int Counted;             // a sale: how many builds it uncounted (given back if the sale is undone)
         public double At;               // real time it was made
     }
 
@@ -96,6 +97,8 @@ namespace Crosswind.Core
                     p.x = e.X; p.z = e.Z; p.rot = e.Rot;
                     State.terminal.Add(p);
                     State.money -= e.Money;
+                    State.ratingXp += e.Rating;
+                    if (e.Counted > 0) Count("upgrade", e.Counted);
                     break;
             }
             Changed?.Invoke();

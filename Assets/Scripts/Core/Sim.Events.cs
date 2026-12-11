@@ -111,7 +111,7 @@ namespace Crosswind.Core
             var e = CurrentEvent;
             if (e.Counts == kind) State.eventProgress += n;
             else if ((e.Counts == "earnMinutes" && kind == "earn") || (e.Counts == "cargoMinutes" && kind == "cargo"))
-                State.eventProgress += n / Math.Max(60, Math.Max(State.incomeRate, IdleRate()) * 60);   // money, in minutes of this airport's income
+                State.eventProgress += n / Math.Max(60 * Map.IncomeScale, Math.Max(State.incomeRate, IdleRate()) * 60);   // money, in minutes of this airport's income
         }
 
         /// <summary>Milestones reached but not yet claimed.</summary>

@@ -251,6 +251,7 @@ namespace Crosswind.Core
         public List<SettledAttempt> settled = new List<SettledAttempt>();   // attempts that have had their one payout (Sim.Settle)
         public double lastAttemptAt;                                  // when this device last began a purchase
         public List<string> knownAtAttempt = new List<string>();     // the store's transactions for that product at that moment
+        public bool knewAtAttempt;                                    // that list could be read then (so anything not in it is newer than the attempt)
         public string guest = "";                                    // a challenge shift's airport (Sim.Guest), never the player's own save
         public List<LevelEntry> guestBest = new List<LevelEntry>();  // the player's best score at each challenge
         public int guestPlays;

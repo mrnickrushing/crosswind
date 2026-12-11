@@ -222,6 +222,7 @@ namespace Crosswind.Core
             s.onTime = 0; s.waited = 0; s.worstWait = 0; s.worstStand = -1; _guestWait.Clear();
             if (s.held >= 0) State.weatherUntil = s.endsAt;
             s.done = 0; s.vip = 0; s.vipLate = false;
+            foreach (var old in State.flights) old.shift = false;      // a straggler from a shift that was lost is not one of this wave
             foreach (var r in wave)
             {
                 var f = new FlightState { id = State.nextFlightId++, route = r.Id, phase = Phase.Approach, arrivedAt = State.time, shift = true };

@@ -114,6 +114,13 @@ namespace Crosswind.Game
         // Photos read once per launch: null when the file is not on this device.
         static readonly Dictionary<string, Texture2D> _thumbs = new Dictionary<string, Texture2D>();
 
+        /// <summary>Frees the hall of fame's pictures (Erase everything deletes the files they were read from).</summary>
+        public static void ForgetThumbs()
+        {
+            foreach (var t in _thumbs.Values) if (t != null) Destroy(t);
+            _thumbs.Clear();
+        }
+
         static Texture2D Thumb(string path)
         {
             if (string.IsNullOrEmpty(path)) return null;

@@ -70,8 +70,13 @@ namespace Crosswind.Game
                 CWCloudSync();
                 var packed = CWCloudGet(SaveKey);
                 if (string.IsNullOrEmpty(packed)) return null;
-                var s = JsonUtility.FromJson<GameState>(Unpack(packed));
-                return s != null && s.levels != null && s.levels.Count > 0 ? s : null;
+                string json = Unpack(packed);
+                var s = JsonUtility.FromJson<GameState>(json);
+                // The same test a local copy must pass: a save written by a newer version of the game on another
+                // device (or a damaged one) is left alone in iCloud, never adopted, offered or written over.
+                string problem = GameState.SaveProblem(json, s, SaveSystem.Now);
+                if (problem != null) { Debug.LogWarning("iCloud save passed over: " + problem); return null; }
+                return s;
             }
             catch (Exception e) { Debug.LogWarning("iCloud save unreadable: " + e.Message); return null; }
         }

@@ -397,6 +397,20 @@ Tools/unity-test.sh                          # EditMode tests in the Editor, or 
   count as `prev` until acknowledged, `Sim.CoopOwed` / `AckCoopPrev`), then is written once and answered from
   `coop_final` (`last.final`). Run the migration before deploying the worker.
 
+- **Final audit** (2026-12-11, `fix/final-audit`, `FinalAuditTests`): a save whose every copy is dated ahead of the
+  device clock (a wrong date, or moved on and back) is kept and dated now, never replaced by a new game
+  (`SaveSystem.Load`'s second pass); `Sim.SettleClock` (called where a save becomes the game) pulls back timers left
+  ahead. A cloud save with a `SaveProblem` is never adopted or offered. `SellAndMove` fills the tanks, clears UNDO and
+  is refused with a loan outstanding (`SellBlocked`). The guide and ambitions skip what the map's runway can never
+  take (`GoalPossible`, `SkipImpossibleGoals`, `AmbitionPossible`; `PerkOptions(toMap)` for the signature route).
+  `research_26` asks for every project (25; the id stays, Game Center ids can't change). Furniture sold within
+  `SellCountsBack` of being bought or upgraded gives back the rating and counts it earned (`PlacedAmenity.at`).
+  Streak gems roll over with the bonus (`DayReport.gemsCarried`). A receipt stamped before an attempt whose store
+  list was read is recorded as unplaced rather than dropped (`knewAtAttempt`, `SkewAllowed`). Starting a shift clears
+  `FlightState.shift` on stragglers. Time Warp also moves the next shift and the specialism cooldown. Photos are
+  pruned to the hall of fame's plus the newest `PhotosKept`; Erase everything deletes `Photos` and `Stars`. A watched
+  advert waits up to 1.5 s for its reward after closing (`Ads.AfterClose`); a failed consent update is retried.
+
 - **Challenge shift** (`Core/Sim.Guest.cs`, `GuestTests`, `UI/Hud.Guest.cs`): ninety seconds at a fixed airport that
   is the same for everyone (`Sim.Guests`: `bowser`, `whiteout`, `stands`; the week's is `GuestOfWeek`). It is the
   ordinary shift machinery with id `"guest"` on a state built by `Sim.GuestState(id)` (`State.guest` set: no arrivals,

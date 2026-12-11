@@ -26,13 +26,19 @@ namespace Crosswind.Core
         public double SignatureBonus(RouteDef r) { return r.Id == Signature ? SignaturePay : 1; }
 
         /// <summary>What this airport has that could come along: each manager, its best routes, and its terminal.</summary>
-        public List<PerkOption> PerkOptions()
+        public List<PerkOption> PerkOptions() { return PerkOptions(null); }
+
+        /// <summary>The same, for a move to <paramref name="toMap"/>: a route whose aircraft that airport's runway can
+        /// never take (a Leviathan at Coral Cay) is not offered as the signature route.</summary>
+        public List<PerkOption> PerkOptions(string toMap)
         {
             var list = new List<PerkOption>();
+            var dest = toMap == null ? null : Content.Maps.Find(x => x.Id == toMap);
+            int room = dest != null ? dest.MaxRunway : int.MaxValue;
             foreach (var m in State.managers.Where(x => Array.IndexOf(Content.Departments, x) >= 0).OrderByDescending(ManagerLevel).ThenBy(x => Array.IndexOf(Content.Departments, x)).Take(1))
                 list.Add(new PerkOption { Kind = PerkManager, Arg = m, Name = "Your " + Content.Facilities[m].Name.ToLower() + " manager",
                     Text = "Level " + ManagerLevel(m) + ". Already hired at the new airport: that service runs itself from the day its depot is built." });
-            var route = State.contracts.Select(c => Content.Routes[c.route]).Where(r => r.Airline != "own" && !Content.IsContractRoute(r.Id))
+            var route = State.contracts.Select(c => Content.Routes[c.route]).Where(r => r.Airline != "own" && !Content.IsContractRoute(r.Id) && Content.Aircraft[r.Class].RunwayLevel <= room)
                 .OrderByDescending(r => FlightValue(r) * r.FlightsPerHour).ThenBy(r => r.Id).FirstOrDefault();
             if (route != null)
                 list.Add(new PerkOption { Kind = PerkRoute, Arg = route.Id, Name = route.Destination + " with " + Content.Airlines[route.Airline].Name,

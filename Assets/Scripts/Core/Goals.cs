@@ -83,6 +83,23 @@ namespace Crosswind.Core
         public double GoalProgress { get { var g = CurrentGoal; return g == null ? 0 : Math.Min(g.Target, g.Progress(this)); } }
         public bool GoalDone { get { var g = CurrentGoal; return g != null && g.Progress(this) >= g.Target; } }
 
+        /// <summary>This airport can do what the goal asks: the Leviathan needs a runway Coral Cay has no room for.</summary>
+        public bool GoalPossible(GoalDef g)
+        {
+            if (g == null) return true;
+            if (g.Id == "jumbo") return Map.MaxRunway >= Content.Aircraft[AircraftClass.E].RunwayLevel;
+            if (g.Id == "widebody") return Map.MaxRunway >= Content.Aircraft[AircraftClass.D].RunwayLevel;
+            if (g.Id == "runway_10") return Map.MaxRunway >= 10;
+            return true;
+        }
+
+        /// <summary>Steps past any goal this airport can never reach, so the guide can't stop for good on one (it did
+        /// at Coral Cay, on "Sign a Leviathan 520 route", and never got to the sale). Nothing is paid for a skipped goal.</summary>
+        public void SkipImpossibleGoals()
+        {
+            while (CurrentGoal != null && !GoalPossible(CurrentGoal)) State.goalIndex++;
+        }
+
         /// <summary>Pays the finished goal and moves to the next.</summary>
         public bool ClaimGoal()
         {
@@ -91,6 +108,7 @@ namespace Crosswind.Core
             Earn(g.Money * Map.IncomeScale, false);
             State.gems += g.Gems;
             State.goalIndex++;
+            SkipImpossibleGoals();
             AddRating(8);
             Changed?.Invoke();
             return true;

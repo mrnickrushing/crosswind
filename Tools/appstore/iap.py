@@ -49,7 +49,7 @@ def token():
 TOKEN = token()
 
 
-def call(method, path, body=None, ok404=False):
+def call(method, path, body=None, ok404=False, ok409=False):
     url = path if path.startswith("http") else API + path
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(url, data=data, method=method,
@@ -61,7 +61,7 @@ def call(method, path, body=None, ok404=False):
                 return json.loads(raw) if raw else {}
         except urllib.error.HTTPError as e:
             text = e.read().decode(errors="replace")
-            if ok404 and e.code == 404:
+            if (ok404 and e.code == 404) or (ok409 and e.code == 409):
                 return None
             if e.code >= 500 and attempt < 4:
                 # Apple's API has the odd server hiccup: wait and try again.

@@ -501,5 +501,5 @@ Tools/unity-test.sh                          # EditMode tests in the Editor, or 
   needs the same value as the variable `GOOGLE_CLIENT_ID` and hashes Google accounts as `account:google:<sub>`.
   The player's picture is `State.playerIcon`, a number into `FriendRules.Faces` (sixteen crew portraits, order fixed
   for good; `ICONS` in worker.js; `migrations/0005_icon.sql` before deploying). UI: `Hud.Friends.ProfileRows`
-  (name, picture) and `AskPicture`. Not yet run on an Android device.
+  (name, picture) and `AskPicture`. Live since 2026-12-12: Google Cloud project `rushingtech-crosswind` (consent screen in production; one web client = `WebClientId` / the worker's `GOOGLE_CLIENT_ID` in wrangler.toml; two Android clients for `com.rushingtech.crosswind`, one per signing certificate: Play app signing and the upload key), migration 0005 run, worker deployed. Not yet run on an Android device.
 

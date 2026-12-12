@@ -116,6 +116,8 @@ namespace Crosswind.Game
                 _board.anchoredPosition = new Vector2(-TopMargin, -TopMargin - ClockH - TopGap);
                 // What is running (a rush, a boost) goes under the board, wherever its foot is.
                 _chips.rectTransform.Place(new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(-TopMargin - BoardW / 2, -TopMargin - ClockH - TopGap - boardH - 6), new Vector2(BoardW, 44));
+                // Inside the terminal a tapped passenger's card has this corner: it goes under the clock too.
+                if (_paxCard != null) _paxCard.anchoredPosition = new Vector2(-TopMargin, -TopMargin - ClockH - TopGap);
             }
             else
             {
@@ -124,6 +126,7 @@ namespace Crosswind.Game
                 clock.Place(new Vector2(0, 1), new Vector2(0, 1), new Vector2(ClockLeft, -TopMargin), new Vector2(clockW, ClockH));
                 _board.anchoredPosition = new Vector2(-TopMargin, -TopMargin);
                 _chips.rectTransform.Place(new Vector2(0, 1), new Vector2(0.5f, 1), new Vector2(ClockLeft + clockW / 2, -118), new Vector2(620, 44));
+                if (_paxCard != null) _paxCard.anchoredPosition = new Vector2(-TopMargin, -TopMargin);
             }
         }
 
@@ -207,6 +210,7 @@ namespace Crosswind.Game
             {
                 _boardShown = rows;
                 _board.sizeDelta = new Vector2(BoardW, 76 + rows * RowH);
+                FitTopRow();        // what hangs under the board follows its new foot in the same frame
                 _boardChev.sprite = Ui.Ic(rows < BoardRows ? "chevrondown" : "chevronup");
                 for (int i = 0; i < BoardRows; i++) _boardRows[i].Code.transform.parent.gameObject.SetActive(i < rows);
             }

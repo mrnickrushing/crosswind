@@ -99,6 +99,9 @@ namespace Crosswind.Game
                 if (r.width > safe.width * 0.7f && r.height > safe.height * 0.5f) continue;     // a sheet or a backdrop, not a panel
                 taken.Add(r);
             }
+            // The aircraft itself counts as taken (it sits under the point its card hangs from), so a card pushed back
+            // from the screen's edge onto its own aircraft loses to a side that leaves it in view.
+            taken.Add(new Rect(plane.x - 100, plane.y - 180, 200, 180));
             float best = float.MaxValue; Vector2 at = Vector2.zero;
             for (int side = 0; side < 4; side++)
             {
@@ -117,7 +120,6 @@ namespace Crosswind.Game
                 if (covered < best - 1) { best = covered; at = p; }       // a tie keeps the earlier side
             }
             _info.anchoredPosition = at;
-            if (_info.GetSiblingIndex() != _root.childCount - 1) _info.SetAsLastSibling();
         }
 
         readonly System.Collections.Generic.List<Rect> _infoTaken = new System.Collections.Generic.List<Rect>();

@@ -95,7 +95,7 @@ namespace Crosswind.Game
         public static float TopRowScale(float safeWidth)
         {
             const float clockLeft = 824, clockW = 520, gap = 8, margin = 12;
-            return Mathf.Clamp((safeWidth - clockLeft - gap - margin) / (clockW + BoardW), 0.6f, 1f);
+            return Mathf.Clamp((safeWidth - clockLeft - gap - margin) / (clockW + BoardW), 0.5f, 1f);   // 0.5 is reached only under 1,394 units: narrower than any phone or tablet
         }
 
         float _topRowFor = -1;
@@ -109,6 +109,7 @@ namespace Crosswind.Game
             _board.localScale = scale;                                   // pivot top right: it stays in its corner
             ((RectTransform)_weather.transform.parent).localScale = scale;   // the clock, pivot top left: it stays beside the status block
             _chips.rectTransform.anchoredPosition = new Vector2(824 + 260 * k, -18 - 100 * k);   // still centred under the clock
+            _chips.rectTransform.localScale = scale;                     // and no wider than it, so a rush and a boost together stay clear of the board
         }
 
         void BuildBoard()

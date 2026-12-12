@@ -7,8 +7,14 @@ job `crosswind-setup` with CROSSWIND_STEPS=submit).
   SUBMIT_NOTES="..."           optional notes for the reviewer (replaces the version's review notes)
 
 In order: checks the build is processed and valid; attaches it to the version waiting for review (a new one, or one
-App Review rejected); marks the rejected items of an open submission resolved; adds each in-app purchase that is ready
-to the submission; then submits (or resubmits) it. Every step reads first and leaves alone what is already right.
+App Review rejected); finds the open submission that holds that version (never one that holds something else), or
+starts a new one, and makes sure the version is in it; marks its rejected items resolved; sends each in-app purchase
+that is ready for review; then submits (or resubmits). Every step reads first and leaves alone what is already right.
+
+In-app purchases: Apple takes an app's FIRST purchases only from the version page in App Store Connect ("In-App
+Purchases and Subscriptions" on the version, before Submit). The API refuses them with a conflict; the script prints
+Apple's reason for each and stops before submitting, so a version never goes to review without its purchases.
+SUBMIT_WITHOUT_PURCHASES=yes submits anyway.
 """
 import os
 import sys
@@ -65,9 +71,27 @@ def main():
     # The open submission: the one App Review sent back, or one being put together; else a new one.
     subs = [s for s in pages("/v1/reviewSubmissions?filter[app]=%s&filter[platform]=IOS&limit=20" % app)
             if s["attributes"].get("state") in ("UNRESOLVED_ISSUES", "READY_FOR_REVIEW")]
-    sub = subs[0] if subs else None
+    # Only a submission that holds THIS version is reused. An empty draft (a run that failed half way) is reused too,
+    # and the version is put in it; a draft holding anything else is left alone.
+    sub, has_version = None, False
+    for cand in subs:
+        its = pages("/v1/reviewSubmissions/%s/items?include=appStoreVersion&limit=50" % cand["id"])
+        vids = [((it.get("relationships") or {}).get("appStoreVersion") or {}).get("data") for it in its]
+        vids = [d["id"] for d in vids if d]
+        if version["id"] in vids:
+            sub, has_version = cand, True
+            break
+        if not its and sub is None:
+            sub = cand
+    for cand in subs:
+        if sub is None or cand["id"] != sub["id"]:
+            print("  submission %s (%s) holds something else: left alone" % (cand["id"], cand["attributes"].get("state")))
     if sub:
-        print("SUBMISSION", sub["id"], sub["attributes"].get("state"))
+        print("SUBMISSION", sub["id"], sub["attributes"].get("state"), "holds the version" if has_version else "empty: the version goes in")
+        if not has_version and go:
+            call("POST", "/v1/reviewSubmissionItems", {"data": {"type": "reviewSubmissionItems",
+                 "relationships": {"reviewSubmission": {"data": {"type": "reviewSubmissions", "id": sub["id"]}},
+                                   "appStoreVersion": {"data": {"type": "appStoreVersions", "id": version["id"]}}}}})
         for it in pages("/v1/reviewSubmissions/%s/items?limit=50" % sub["id"]):
             if it["attributes"].get("state") == "REJECTED":
                 print("  item %s: rejected -> resolved" % it["id"][-12:])
@@ -82,18 +106,26 @@ def main():
                  "relationships": {"reviewSubmission": {"data": {"type": "reviewSubmissions", "id": sub["id"]}},
                                    "appStoreVersion": {"data": {"type": "appStoreVersions", "id": version["id"]}}}}})
 
-    # In-app purchases ready to go in with it.
+    # In-app purchases that are ready: sent for review beside the version.
+    refused = []
     for iap in pages("/v1/apps/%s/inAppPurchasesV2?limit=200" % app):
         a = iap["attributes"]
         if a.get("state") != "READY_TO_SUBMIT":
             print("  purchase %s: %s (left alone)" % (a["productId"], a.get("state")))
             continue
-        print("  purchase %s: add to the submission" % a["productId"])
+        print("  purchase %s: send for review" % a["productId"])
         if go:
+            why = []
             r = call("POST", "/v1/inAppPurchaseSubmissions", {"data": {"type": "inAppPurchaseSubmissions",
-                     "relationships": {"inAppPurchaseV2": {"data": {"type": "inAppPurchases", "id": iap["id"]}}}}}, ok409=True)
+                     "relationships": {"inAppPurchaseV2": {"data": {"type": "inAppPurchases", "id": iap["id"]}}}}}, on409=why)
             if r is None:
-                print("    (already in the submission)")
+                refused.append(a["productId"])
+                print("    Apple refused it: " + " ".join(why[0].split())[:400])
+
+    if refused and os.environ.get("SUBMIT_WITHOUT_PURCHASES", "") != "yes":
+        raise SystemExit("NOT SUBMITTED: %d purchase(s) were refused (%s). An app's first purchases are added on the version "
+                         "page in App Store Connect; add them there and submit there, or run again with "
+                         "SUBMIT_WITHOUT_PURCHASES=yes." % (len(refused), ", ".join(refused)))
 
     if go:
         call("PATCH", "/v1/reviewSubmissions/" + sub["id"], {"data": {"type": "reviewSubmissions", "id": sub["id"], "attributes": {"submitted": True}}})

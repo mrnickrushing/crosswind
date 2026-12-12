@@ -13,7 +13,7 @@ namespace Crosswind.Game
     {
         /// <summary>The OAuth 2.0 **web** client id from the game's Google Cloud project (the same value the worker has
         /// as GOOGLE_CLIENT_ID). Empty: Sign in with Google is not offered.</summary>
-        public const string WebClientId = "";
+        public const string WebClientId = "331293896956-5vlthd905dtoegn0qvfdtjpgc8v5nrkr.apps.googleusercontent.com";
 
         const string UserKey = "google.user";
         public static string UserId { get { return PlayerPrefs.GetString(UserKey, ""); } }

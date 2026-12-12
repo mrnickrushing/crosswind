@@ -7,3 +7,7 @@ workers_dev = true
 binding = "DB"
 database_name = "crosswind-friends"
 database_id = "f2d6519e-4653-4ad3-9278-fadb9171d55d"
+
+# Sign in with Google (Android): the OAuth web client id an ID token must be issued for (not a secret).
+[vars]
+GOOGLE_CLIENT_ID = "331293896956-5vlthd905dtoegn0qvfdtjpgc8v5nrkr.apps.googleusercontent.com"

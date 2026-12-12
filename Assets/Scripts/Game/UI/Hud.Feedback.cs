@@ -110,7 +110,15 @@ namespace Crosswind.Game
                 Vector2 at = p.At;
                 if (!p.Screen) { var c = ToCanvas(p.World); at = new Vector2(c.x, c.y); }
                 float rise = 1 - (1 - t) * (1 - t);                       // quick at first, then hanging
-                p.Rt.anchoredPosition = at + p.Drift * rise;
+                Vector2 pos = at + p.Drift * rise;
+                if (!p.Screen)
+                {
+                    // The runway may be off the screen (the camera panned or zoomed in): the chip stays whole, at the edge.
+                    Rect r = _root.rect; float mx = p.Rt.rect.width * 0.5f + 24, my = p.Rt.rect.height * 0.5f + 24;
+                    if (r.width > mx * 2 && r.height > my * 2)
+                        pos = new Vector2(Mathf.Clamp(pos.x, r.xMin + mx, r.xMax - mx), Mathf.Clamp(pos.y, r.yMin + my, r.yMax - my));
+                }
+                p.Rt.anchoredPosition = pos;
                 p.Rt.localScale = Vector3.one * Spring(t);
                 p.Group.alpha = t < 0.08f ? t / 0.08f : t > 0.72f ? (1 - t) / 0.28f : 1;
             }
@@ -151,6 +159,7 @@ namespace Crosswind.Game
 
         public void Toast(string text)
         {
+            if (this == null) { if (Instance != null && Instance != this) Instance.Toast(text); return; }      // a late answer (the store, a server) for an interface since replaced: the one on screen says it
             if (string.IsNullOrEmpty(text) || _shooting) return;      // nothing walks into a photo
             _toastText.text = text;
             float w = Mathf.Clamp(_toastText.preferredWidth + 90, 320, 960);

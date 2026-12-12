@@ -1,0 +1,95 @@
+# TestFlight builds on Expo (EAS Build). Unity can't run there, so the Xcode project is exported on the dev machine
+# (Tools/ios-export.sh publishes it, stamped, as the ios-latest release) and this job fetches it, checks the stamp
+# (Tools/check-export.py), lets EAS sign it with the project's App Store credentials and number it, then sends the
+# .ipa to TestFlight from the build Mac. Start it with:  eas build -p ios --profile production --non-interactive --no-wait
+#
+# app.json: its "version" must be the game's version (EAS writes it into the app; the job stops if they differ), and
+# its entitlements are there only for the capability sync EAS runs when someone signs in to Apple through the CLI.
+# Leave "com.apple.developer.icloud-container-identifiers": [] in place, or that sync turns iCloud off for the app ID
+# and the save in the player's iCloud can no longer be signed.
+build:
+  name: Crosswind for iPhone and iPad (Unity export, signed by EAS)
+  steps:
+    - eas/checkout
+
+    - run:
+        name: Fetch and check the exported Xcode project
+        command: |
+          set -euo pipefail
+          # The export of exactly the commit this build was started from (Tools/ios-export.sh publishes it under
+          # ios-<first 12 of the commit>), and check-export.py refuses any other.
+          COMMIT="${EAS_BUILD_GIT_COMMIT_HASH:-$(git rev-parse HEAD 2>/dev/null || true)}"
+          if ! [[ "$COMMIT" =~ ^[0-9a-f]{40}$ ]]; then echo "no commit to build (got '$COMMIT')"; exit 1; fi
+          export EXPECT_COMMIT="$COMMIT"
+          BASE="https://github.com/mrnickrushing/crosswind/releases/download/ios-${COMMIT:0:12}"
+          curl -fL --retry 3 -o /tmp/ios-xcode.zip "$BASE/ios-xcode.zip"
+          curl -fL --retry 3 -o /tmp/ios-export.json "$BASE/ios-export.json"
+          rm -rf ios && unzip -q /tmp/ios-xcode.zip -d .
+          python3 Tools/check-export.py /tmp/ios-xcode.zip /tmp/ios-export.json .
+          SHIPS="$(python3 -c 'import json; print(json.load(open("app.json"))["expo"]["version"])')"
+          BUILT="$(/usr/libexec/PlistBuddy -c "Print :CFBundleShortVersionString" ios/Info.plist)"
+          if [ "$SHIPS" != "$BUILT" ]; then echo "app.json is at version $SHIPS but the export is $BUILT: make app.json say $BUILT"; exit 1; fi
+
+    - run:
+        name: Make the project the shape EAS signs
+        command: |
+          set -euo pipefail
+          # EAS signs the target and builds the scheme called after the app ("Crosswind"); Unity calls both
+          # Unity-iPhone. Unity also asks for a development certificate on the app target, where EAS brings the
+          # App Store one: only the build settings that carry the entitlements (the app target's) are changed.
+          python3 - <<'PY'
+          import re
+          proj = "ios/Unity-iPhone.xcodeproj/project.pbxproj"
+          text = open(proj, encoding="utf-8").read()
+          target = 'name = "Unity-iPhone";'
+          if text.count(target) != 1: raise SystemExit("expected one target named Unity-iPhone, found %d" % text.count(target))
+          text = text.replace(target, "name = Crosswind;")
+          changed = 0
+          def store_cert(block):
+              global changed
+              body = block.group(0)
+              if "CODE_SIGN_ENTITLEMENTS" not in body or '"iPhone Developer"' not in body: return body
+              changed += 1
+              return body.replace('"iPhone Developer"', '"iPhone Distribution"')
+          text = re.sub(r"\t\t[0-9A-F]{24} /\* \w+ \*/ = \{\n\t\t\tisa = XCBuildConfiguration;.*?\n\t\t\};\n", store_cert, text, flags=re.S)
+          if changed == 0: raise SystemExit("no build configuration with entitlements asked for a development certificate: has the export changed?")
+          open(proj, "w", encoding="utf-8").write(text)
+          old = "ios/Unity-iPhone.xcodeproj/xcshareddata/xcschemes/Unity-iPhone.xcscheme"
+          scheme = open(old, encoding="utf-8").read()
+          if 'BlueprintName="Unity-iPhone"' not in scheme: raise SystemExit("the scheme doesn't name the Unity-iPhone target")
+          open(old.replace("Unity-iPhone.xcscheme", "Crosswind.xcscheme"), "w", encoding="utf-8").write(scheme.replace('BlueprintName="Unity-iPhone"', 'BlueprintName="Crosswind"'))
+          PY
+          rm -f ios/Unity-iPhone.xcodeproj/xcshareddata/xcschemes/Unity-iPhone.xcscheme
+          rm -rf ios/Unity-iPhone.xcodeproj/xcuserdata
+          xcodebuild -list -project ios/Unity-iPhone.xcodeproj
+          # Standard HTTPS only: answers the export-compliance question so TestFlight doesn't hold the build.
+          /usr/libexec/PlistBuddy -c "Add :ITSAppUsesNonExemptEncryption bool false" ios/Info.plist 2>/dev/null \
+            || /usr/libexec/PlistBuddy -c "Set :ITSAppUsesNonExemptEncryption false" ios/Info.plist
+          # Unity writes "<true />", which some plist readers refuse: rewrite the entitlements in the usual form.
+          if [ -f ios/Crosswind.entitlements ]; then plutil -convert xml1 ios/Crosswind.entitlements; cat ios/Crosswind.entitlements; fi
+
+    - eas/configure_ios_credentials
+    - eas/configure_ios_version
+    - eas/generate_gymfile_from_template:
+        inputs:
+          credentials: ${ eas.job.secrets.buildCredentials }
+    - eas/run_fastlane
+    - eas/find_and_upload_build_artifacts
+
+    # Straight to TestFlight from this Mac with Apple's own uploader (minutes; EAS Submit's free queue can take over
+    # an hour). It uses the account-wide EAS secrets ASC_API_KEY_P8 (a file) and ASC_API_ISSUER_ID; when they are
+    # missing the step is skipped and `eas submit -p ios --latest` does the same job.
+    - run:
+        name: Send to TestFlight
+        command: |
+          set -euo pipefail
+          if [ -z "${ASC_API_KEY_P8:-}" ] || [ -z "${ASC_API_KEY_ID:-}" ] || [ -z "${ASC_API_ISSUER_ID:-}" ]; then
+            echo "no App Store Connect key in the environment: not uploaded (run eas submit -p ios --latest)"; exit 0
+          fi
+          KEYS="$HOME/.appstoreconnect/private_keys"
+          mkdir -p "$KEYS" && cp "$ASC_API_KEY_P8" "$KEYS/AuthKey_${ASC_API_KEY_ID}.p8"
+          IPA="$(find . -name '*.ipa' -not -path './node_modules/*' | head -1)"
+          [ -n "$IPA" ] || { echo "the build left no .ipa"; exit 1; }
+          ls -lh "$IPA"
+          xcrun altool --upload-app -f "$IPA" -t ios --apiKey "$ASC_API_KEY_ID" --apiIssuer "$ASC_API_ISSUER_ID"
+          rm -f "$KEYS/AuthKey_${ASC_API_KEY_ID}.p8"

@@ -41,6 +41,16 @@
                 "com.unity3d.player.UnityPlayerActivity"
             ]
         },
-        "DrawableResources": []
+        "DrawableResources": [
+            {
+                "Id": "icon_0",
+                "Type": 0,
+                "Asset": {
+                    "fileID": 2800000,
+                    "guid": "bea06bd0a07238f70a6e1334f11ac178",
+                    "type": 3
+                }
+            }
+        ]
     }
 }

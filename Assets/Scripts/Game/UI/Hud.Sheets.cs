@@ -188,6 +188,15 @@ namespace Crosswind.Game
             var sh = l.gameObject.AddComponent<Shadow>(); sh.effectColor = new Color(0, 0, 0, 0.4f); sh.effectDistance = new Vector2(0, -2);
         }
 
+        /// <summary>Whether a route keeps flying with the app closed, and if not, the service that still needs a manager.</summary>
+        string AwayNote(RouteDef r)
+        {
+            if (!_sim.Active(r.Airline)) return "";
+            foreach (var n in r.Needs)
+                if (!_sim.Automated(n)) return "\n<color=#FFC83D>Stops while you're away: " + Content.Facilities[Content.ServiceFacility(n)].Name.ToLower() + " has no manager</color>";
+            return "\n<color=#7CE08A>Flies while you're away, at this pay</color>";
+        }
+
         void RefreshSheet()
         {
             if (_tab < 0) return;
@@ -275,7 +284,7 @@ namespace Crosswind.Game
                         string blocked = s.UpgradeBlocked(id);
                         string why = blocked == null ? null : blocked.StartsWith("Need ") ? blocked : blocked;
                         Ico(FacilityIcon(id), FacilityTint(id)).Entry(d.Name, (level > 0 ? "LEVEL " + level : "NOT BUILT") + (secs > 0 ? " · " + Format.Time(secs) : ""), d.Blurb, level >= d.MaxLevel ? "MAX" : (level > 0 ? "UPGRADE\n" : "BUILD\n") + "<size=34>" + Format.Money(s.Cost(id)) + "</size>",
-                            blocked != null && blocked.StartsWith("Need ") ? blocked : why, () => { if (s.Upgrade(id)) if (secs > 60) Reminders.AskOnce(); Toast(secs > 0 ? d.Name + ": the crew has started" : d.Name + (level > 0 ? " upgraded to level " + (level + 1) : " built")); });
+                            blocked != null && blocked.StartsWith("Need ") ? blocked : why, () => { if (!s.Upgrade(id)) return; if (secs > 60) Reminders.AskOnce(); Toast(secs > 0 ? d.Name + ": the crew has started" : d.Name + (level > 0 ? " upgraded to level " + (level + 1) : " built")); });
                     }
                 }
             }
@@ -285,11 +294,11 @@ namespace Crosswind.Game
                 foreach (var c in s.State.contracts.ToList())
                 {
                     var r = Content.Routes[c.route]; var plane = Content.Aircraft[r.Class];
-                    if (r.Airline == "own") { Ico("stands", Palette.Hex(Sim.LiveryHex[Mathf.Clamp(s.State.livery, 0, Sim.LiveryHex.Length - 1)])).Entry(r.Destination, "YOUR AIRLINE", plane.Name + "  ·  " + s.Owned(r.Class) + " aircraft  ·  " + Format.Money(s.FlightValue(r) * Sim.OwnPay) + " a flight on time", null, null, null); continue; }
+                    if (r.Airline == "own") { Ico("stands", Palette.Hex(Sim.LiveryHex[Mathf.Clamp(s.State.livery, 0, Sim.LiveryHex.Length - 1)])).Entry(r.Destination, "YOUR AIRLINE", plane.Name + "  ·  " + s.Owned(r.Class) + " aircraft  ·  " + Format.Money(s.FlightValue(r) * s.RoutePay(r, c.terms, c.slot)) + " a flight on time" + AwayNote(r), null, null, null); continue; }
                     float mood = s.Relation(r.Airline);
                     int nextTerms = (c.terms + 1) % 3;
                     Ico("stands", Models.AirlineColor(r.Airline)).Entry(r.Destination, Content.Airlines[r.Airline].Name + " · " + Sim.Mood(mood).ToUpper(),
-                        plane.Name + "  ·  " + Mathf.RoundToInt(r.FlightsPerHour * Sim.TermsFlights(c.terms)) + " flights an hour  ·  " + Format.Money(s.FlightValue(r) * Sim.TermsPay(c.terms) * s.RelationPay(r.Airline)) + " a flight on time  ·  terms: " + Sim.TermsName[c.terms],
+                        plane.Name + "  ·  " + Mathf.RoundToInt(r.FlightsPerHour * Sim.TermsFlights(c.terms)) + " flights an hour  ·  " + Format.Money(s.FlightValue(r) * s.RoutePay(r, c.terms, c.slot)) + " a flight on time  ·  terms: " + Sim.TermsName[c.terms] + AwayNote(r),
                         "SWITCH TO\n<size=30>" + Sim.TermsName[nextTerms] + "</size>", null, () => { s.SetTerms(r.Id, nextTerms); Toast(r.Destination + ": " + Sim.TermsBlurb[nextTerms]); }, Ui.Card);
                 }
                 PlanSection();
@@ -327,11 +336,12 @@ namespace Crosswind.Game
                 {
                     var plane = Content.Aircraft[r.Class];
                     string needs = string.Join(", ", r.Needs.Select(n => Content.Facilities[Content.ServiceFacility(n)].Name));
-                    Ico("arrival", Models.AirlineColor(r.Airline)).Entry(r.Destination, Content.Airlines[r.Airline].Name, plane.Name + " (" + plane.Seats + " seats)  ·  " + r.FlightsPerHour + " an hour  ·  needs " + needs
+                    bool sig = r.Id == s.Signature;
+                    Ico(sig ? "star" : "arrival", sig ? TintGold : Models.AirlineColor(r.Airline)).Entry(r.Destination, sig ? "YOUR SIGNATURE ROUTE  ·  +" + Mathf.RoundToInt((float)(Sim.SignaturePay - 1) * 100) + "% PAY" : Content.Airlines[r.Airline].Name, (sig ? Content.Airlines[r.Airline].Name + "  ·  " : "") + plane.Name + " (" + plane.Seats + " seats)  ·  " + r.FlightsPerHour + " an hour  ·  needs " + needs
                         + (r.SigningBonus > 0 ? "  ·  signing bonus " + Format.Money(r.SigningBonus) : ""),
                         "SIGN", s.SignBlocked(r.Id), () => { if (s.Sign(r.Id)) Toast(Content.Airlines[r.Airline].Name + " now flies to " + r.Destination); }, Ui.Blue);
                 }
-                var next = Content.Routes.Values.Where(r => !s.Signed(r.Id) && r.Stars > s.Stars).OrderBy(r => r.Stars).FirstOrDefault();
+                var next = Content.Routes.Values.Where(r => !s.Signed(r.Id) && r.Stars > s.Stars && r.Id != s.Signature).OrderBy(r => r.Stars).FirstOrDefault();
                 if (next != null) Ico("lock").Entry(Content.Airlines[next.Airline].Name, "AT " + next.Stars + " STARS", "\"" + Content.Airlines[next.Airline].Motto + "\"  They are watching how you run the place.", null, null, null);
             }
             else if (_tab == 3) ResearchSheet();
@@ -355,7 +365,7 @@ namespace Crosswind.Game
                             "HIRE\n<size=34>" + Format.Money(s.ManagerCost(id)) + "</size>", s.HireBlocked(id), () => { if (s.Hire(id)) Toast(d.Name + " now runs itself"); }, Ui.Gold);
                 }
                 CrewSection();
-                Ico("clock", TintGold).Entry("Earning while away", null, "With every service on a route managed, that route keeps flying for up to " + Format.Time(s.OfflineCapSeconds) + " with the app closed. Right now: " + Format.Money(s.IdleRate() * 60) + " a minute.", null, null, null);
+                Ico("clock", TintGold).Entry("Earning while away", null, "With every service on a route managed, that route keeps flying for up to " + Format.Time(s.OfflineCapSeconds) + " with the app closed. Right now: " + Format.Money(s.IdleRate() * 60) + " a minute.\n<color=#FFFFFFB0>Counted while away: each route's terms and slot, your fees, the airline's relationship, partnership and reputation, your own aircraft's upkeep, and a running boost. Not counted: rush hours, weather and day-report bonuses.</color>", null, null, null);
             }
             _sheetList.sizeDelta = new Vector2(0, _rowY);
         }
@@ -473,7 +483,7 @@ namespace Crosswind.Game
                     "MOVE", s.SellBlocked(m.Id), () => ConfirmSell(m), Ui.Gold);
             }
 
-            Header("SHOP" + (Store.Testing ? Store.Available ? " (TEST PURCHASES)" : " (NOT OPEN YET)" : Store.Available ? "" : " (CONNECTING TO THE APP STORE)"));
+            Header("SHOP" + (Store.Testing ? Store.Available ? " (TEST PURCHASES)" : " (NOT OPEN YET)" : Store.Available ? "" : " (CONNECTING TO " + Device.StoreName.ToUpper() + ")"));
             foreach (var prod in Sim.Products)
             {
                 // A product the App Store doesn't offer yet (the Express Lane until it is set up there) isn't shown.
@@ -487,8 +497,9 @@ namespace Crosswind.Game
                 Ico(prod.Once ? "crown" : prod.WarpHours > 0 ? "clock" : "cart", TintGold).Entry(prod.Name, kind, blurb, owned ? null : "SEE\n<size=34>" + Store.Price(prod) + "</size>", null,
                     () => OpenOffer(p), Ui.Gold);
             }
-            Ico("cart").Entry("Restore purchases", null, "Brings back the Founder's Pack and Golden Runway on a new iPhone or iPad. Gems you bought travel with your iCloud save.", "RESTORE", null,
+            Ico("cart").Entry("Restore purchases", null, Device.Android ? "Brings back the Founder's Pack and Golden Runway on a new phone or tablet, bought with the same Google account." : "Brings back the Founder's Pack and Golden Runway on a new iPhone or iPad. Gems you bought travel with your iCloud save.", "RESTORE", null,
                 () => Store.Restore(msg => { Toast(msg); _dirty = true; }), Ui.Card);
+            PurchaseRecordRows();
             JournalSection();
             HallOfFameSection();
             Header("SETTINGS");
@@ -497,10 +508,12 @@ namespace Crosswind.Game
             Ico("bolt", TintSocial).Entry("Battery saver", FrameBudget.BatterySaver ? "ON" : "OFF", "30 frames a second instead of 60: a cooler phone and a longer charge.", FrameBudget.BatterySaver ? "TURN OFF" : "TURN ON", null, () => { FrameBudget.BatterySaver = !FrameBudget.BatterySaver; }, Ui.Blue);
             Ico("chartbar").Entry("Share anonymous play statistics", Telemetry.Sharing ? "ON" : "OFF", "Tells us where players get stuck and what they use: the tutorial, goals and stars reached, features tried, frame rate. Nothing about you, never your purchases, no tracking.", Telemetry.Sharing ? "TURN OFF" : "TURN ON", null, () => { Telemetry.Sharing = !Telemetry.Sharing; }, Ui.Card);
             Ico("bell").Entry("Reminders", Reminders.On ? "ON" : "OFF", "A notification when the builders or research finish, a free crate is ready, or the airport has earned all it can.", Reminders.On ? "TURN OFF" : "TURN ON", null, () => { Reminders.On = !Reminders.On; }, Ui.Card);
-            Ico("cloud", TintAir).Entry("iCloud save", CloudSave.Available ? "ON" : "OFF", CloudSave.Available ? "Your airport is kept in your own iCloud and follows you to a new phone." + (CloudSave.LastPushed > 0 ? " Last saved " + Format.Time(System.Math.Max(0, SaveSystem.Now - CloudSave.LastPushed)) + " ago." : "")
+            if (Ads.PrivacyOptionsRequired) Ico("eye", TintSocial).Entry("Advert privacy choices", null, "Change what you agreed to for the adverts you choose to watch.", "OPEN", null, () => Ads.ShowPrivacyOptions(m => { if (m != null) Toast(m); }), Ui.Card);
+            if (Device.Android) Ico("cloud", TintAir).Entry("Your save", "ON THIS DEVICE", "Your airport is kept on this phone or tablet only and saved every few seconds. It is not backed up: a new phone, or removing the game, starts a new airport.", null, null, null);
+            else Ico("cloud", TintAir).Entry("iCloud save", CloudSave.Available ? "ON" : "OFF", CloudSave.Available ? "Your airport is kept in your own iCloud and follows you to a new phone." + (CloudSave.LastPushed > 0 ? " Last saved " + Format.Time(System.Math.Max(0, SaveSystem.Now - CloudSave.LastPushed)) + " ago." : "")
                 : "Sign in to iCloud in the iPhone's Settings to keep your airport safe and move it to a new phone.", null, null, null);
-            Ico("star", TintGold).Entry("Rate Crosswind", null, "Enjoying the game? A rating on the App Store helps other players find it.", "RATE", null, OpenStoreReview, Ui.Gold);
-            Ico("trash", TintRed).Entry("Erase everything", null, "Deletes your airports, team and progress from this device and from your iCloud, and gives the statistics a new anonymous id. This can't be undone.", "ERASE", null, ConfirmErase, Ui.Red);
+            Ico("star", TintGold).Entry("Rate Crosswind", null, "Enjoying the game? A rating on " + Device.StoreName + " helps other players find it.", "RATE", null, OpenStoreReview, Ui.Gold);
+            Ico("trash", TintRed).Entry("Erase everything", null, "Deletes your airports, team and progress from this device" + (Device.Android ? "" : " and from your iCloud") + ", and gives the statistics a new anonymous id. This can't be undone.", "ERASE", null, ConfirmErase, Ui.Red);
             Header("CREDITS");
             Ico("users", TintSocial).Entry("People, vehicles and buildings", "CC0", "Characters and cars by Quaternius. Ground and floor textures and the sky from Poly Haven and ambientCG. Interface sounds and small icons by Kenney. Aircraft, airport vehicles and buildings are our own.", null, null, null);
             Ico("pen").Entry("Icons and lettering", null, "Flat glyphs from Font Awesome Free (CC BY 4.0, fontawesome.com). Lettering in Barlow by Jeremy Tribby (SIL Open Font License).", null, null, null);
@@ -525,21 +538,61 @@ namespace Crosswind.Game
             if (_confirm != null) Destroy(_confirm.gameObject);
             _confirm = Ui.Img("Confirm", _root, new Color(0, 0, 0, 0.7f)).rectTransform;
             _confirm.Fill(); _confirm.GetComponent<Image>().raycastTarget = true;
+            var options = _sim.PerkOptions(m.Id);
+            if (_perkPick >= options.Count) _perkPick = 0;
+            float optH = 104, listH = options.Count * (optH + 8);
             var box = Ui.Img("Box", _confirm, Ui.Panel, true).rectTransform;
-            box.Place(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(920, 720));
-            Ui.Label("T", box, "MOVE TO " + m.Name.ToUpper() + "?", 58, Color.white).rectTransform.Place(new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -40), new Vector2(840, 80));
-            Ui.Label("B", box, "You sell " + _sim.Map.Name + " for <color=#FFC83D>" + _sim.WingsOnSale + " Wings</color> (+" + Mathf.RoundToInt(_sim.WingsOnSale * Content.WingBonus * 100) + "% income, for good).\n\n"
-                + "Its buildings, routes, managers and money stay behind.\nYour Wings, gems, research and achievements come with you.\n\n" + m.Twist, 36, Ui.Dim, TextAnchor.UpperCenter, false)
-                .rectTransform.Place(new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -140), new Vector2(820, 380));
+            box.Place(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(1060, Mathf.Min(840, 470 + (options.Count > 0 ? 54 + listH : 0))));
+            Ui.Label("T", box, "MOVE TO " + m.Name.ToUpper() + "?", 54, Color.white).rectTransform.Place(new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -26), new Vector2(980, 70));
+            var say = Ui.Label("B", box, "You sell " + _sim.Map.Name + " for <color=#FFC83D>" + _sim.WingsOnSale + " Wings</color> (+" + Mathf.RoundToInt(_sim.WingsOnSale * Content.WingBonus * 100) + "% income, for good).\n"
+                + "Its buildings, routes, managers and money stay behind. Your Wings, gems, research and achievements come with you.\n<color=#FFFFFF>" + m.Twist + "</color>", 30, Ui.Dim, TextAnchor.UpperCenter, false);
+            say.rectTransform.Place(new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -104), new Vector2(980, 170));
+            say.resizeTextForBestFit = true; say.resizeTextMinSize = 20; say.resizeTextMaxSize = 30;
+            // One piece of this airport comes along: pick which.
+            if (options.Count > 0)
+            {
+                Ui.Label("H", box, "TAKE ONE THING WITH YOU", 28, new Color(0.45f, 0.8f, 1f), TextAnchor.MiddleLeft).rectTransform.Place(new Vector2(0, 1), new Vector2(0, 1), new Vector2(44, -284), new Vector2(700, 40));
+                for (int i = 0; i < options.Count; i++)
+                {
+                    int k = i; var o = options[i]; bool on = i == _perkPick;
+                    var row = Ui.Button("Perk", box, null, on ? new Color(0.16f, 0.3f, 0.2f, 1f) : new Color(1, 1, 1, 0.06f), () => { _perkPick = k; Sfx.Play("click", 0.5f); ConfirmSell(m); }, 20);
+                    var rt = (RectTransform)row.transform;
+                    rt.Place(new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -330 - i * (optH + 8)), new Vector2(980, optH));
+                    var edge = Ui.Img("Edge", rt, on ? Ui.Green : new Color(1, 1, 1, 0.15f), true).rectTransform; edge.anchorMin = new Vector2(0, 0); edge.anchorMax = new Vector2(0, 1); edge.offsetMin = Vector2.zero; edge.offsetMax = new Vector2(10, 0);
+                    var dot = Ui.Img("Dot", rt, on ? Ui.Green : new Color(1, 1, 1, 0.14f), true).rectTransform; dot.Place(new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(28, 0), new Vector2(54, 54));
+                    var ic = Ui.Img("Ic", dot, on ? Color.white : Ui.Dim); ic.sprite = Ui.Ic(o.Kind == Sim.PerkManager ? "manager" : o.Kind == Sim.PerkRoute ? "star" : "layers"); ic.preserveAspect = true; ic.rectTransform.Fill(9); ic.raycastTarget = false;
+                    var name = Ui.Label("N", rt, o.Name, 32, on ? Color.white : new Color(1, 1, 1, 0.85f), TextAnchor.UpperLeft);
+                    name.rectTransform.Fill(); name.rectTransform.offsetMin = new Vector2(100, 0); name.rectTransform.offsetMax = new Vector2(-16, -8); name.raycastTarget = false;
+                    var text = Ui.Label("X", rt, o.Text, 24, Ui.Dim, TextAnchor.UpperLeft, false);
+                    text.rectTransform.Fill(); text.rectTransform.offsetMin = new Vector2(100, 6); text.rectTransform.offsetMax = new Vector2(-16, -46); text.raycastTarget = false;
+                    text.resizeTextForBestFit = true; text.resizeTextMinSize = 16; text.resizeTextMaxSize = 24; text.verticalOverflow = VerticalWrapMode.Truncate;
+                }
+            }
             var yes = Ui.Button("Yes", box, "SELL AND MOVE", Ui.Gold, () =>
             {
-                if (_sim.SellAndMove(m.Id, LastPhotoPath())) { Toast("Welcome to " + m.Name); GameRoot.Instance.Save(); OpenTab(-1); }
+                KeepPhotoHere();
+                var pick = _perkPick >= 0 && _perkPick < options.Count ? options[_perkPick] : null;
+                if (_sim.SellAndMove(m.Id, pick != null ? pick.Kind : "", pick != null ? pick.Arg : ""))
+                {
+                    Toast("Welcome to " + m.Name + (pick != null ? ". " + pick.Name + " came with you" : "")); _toastT = 5f;
+                    Telemetry.Feature("relocation_perk", pick != null ? pick.Kind : "none");
+                    GameRoot.Instance.Save(); OpenTab(-1);
+                }
                 Destroy(_confirm.gameObject); _confirm = null;
-            }, 46);
-            ((RectTransform)yes.transform).Place(new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(210, 50), new Vector2(400, 120));
-            var no = Ui.Button("No", box, "STAY", Ui.Off, () => { Destroy(_confirm.gameObject); _confirm = null; }, 46);
-            ((RectTransform)no.transform).Place(new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(-210, 50), new Vector2(400, 120));
+            }, 44);
+            ((RectTransform)yes.transform).Place(new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(300, 28), new Vector2(400, 104));
+            yes.GetComponentInChildren<Text>().color = Ui.Ink;
+            var no = Ui.Button("No", box, "STAY", Ui.Off, () => { Destroy(_confirm.gameObject); _confirm = null; }, 44);
+            ((RectTransform)no.transform).Place(new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(-330, 28), new Vector2(340, 104));
+            // One last picture for the hall of fame: the final departure, then back to this card.
+            var last = Ui.Button("Last", box, null, Ui.Blue, () => { Destroy(_confirm.gameObject); _confirm = null; OpenTab(-1); FinalPhoto(m); }, 30);
+            ((RectTransform)last.transform).Place(new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(-40, 28), new Vector2(230, 104));
+            var cam = Ui.Img("Ic", last.transform, Color.white); cam.sprite = Ui.Ic("camera"); cam.preserveAspect = true; cam.raycastTarget = false;
+            cam.rectTransform.Place(new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(18, 4), new Vector2(46, 46));
+            var lt = Ui.Label("T", last.transform, _sim.State.photoNote == "The final departure" ? "LAST PHOTO\nTAKEN" : "LAST\nPHOTO", 28, Color.white); lt.raycastTarget = false;
+            lt.rectTransform.Fill(); lt.rectTransform.offsetMin = new Vector2(66, 12); lt.rectTransform.offsetMax = new Vector2(-8, -6); lt.resizeTextForBestFit = true; lt.resizeTextMinSize = 16; lt.resizeTextMaxSize = 28;
         }
+        int _perkPick;
 
         void ConfirmErase()
         {
@@ -549,7 +602,7 @@ namespace Crosswind.Game
             var box = Ui.Img("Box", _confirm, Ui.Panel, true).rectTransform;
             box.Place(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(920, 620));
             Ui.Label("T", box, "ERASE EVERYTHING?", 58, Color.white).rectTransform.Place(new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -40), new Vector2(840, 80));
-            Ui.Label("B", box, "Every airport, your team, gems, Wings and research are deleted from this device and from your iCloud.\n\nYou start again with a grass strip. This can't be undone.", 36, Ui.Dim, TextAnchor.UpperCenter, false)
+            Ui.Label("B", box, "Every airport, your team, gems, Wings and research are deleted from this device" + (Device.Android ? "" : " and from your iCloud") + ".\n\nYou start again with a grass strip. This can't be undone.", 36, Ui.Dim, TextAnchor.UpperCenter, false)
                 .rectTransform.Place(new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -140), new Vector2(820, 280));
             var yes = Ui.Button("Yes", box, "ERASE", Ui.Red, () =>
             {
@@ -569,7 +622,7 @@ namespace Crosswind.Game
         public void OfferCloud()
         {
             var cloud = GameRoot.Instance.PendingCloud; var meta = GameRoot.Instance.PendingMeta;
-            if (cloud == null || _cloud != null) return;
+            if (cloud == null || _cloud != null || GameRoot.Guesting) return;
             _cloud = Ui.Img("Cloud", _root, new Color(0, 0, 0, 0.7f)).rectTransform;
             _cloud.Fill(); _cloud.GetComponent<Image>().raycastTarget = true;
             var box = Ui.Img("Box", _cloud, Ui.Panel, true).rectTransform;
@@ -592,15 +645,15 @@ namespace Crosswind.Game
         /// <summary>Shows what the airport earned while the app was closed, if it earned anything worth a card.</summary>
         public void OfferAway()
         {
-            double away = GameRoot.Instance.AwaySeconds;
-            double earned = _sim.OfflineEarnings(away);
-            if (away < 60 || earned < 1) { GameRoot.Instance.ClearAway(); return; }
-            // A few minutes away is not an occasion: pay it and say so quietly.
-            if (away < 600)
+            if (GameRoot.Guesting) return;
+            double away = _sim.AwayFor;
+            double earned = _sim.AwayOwed;      // settled on return and kept in the save: exactly what COLLECT pays
+            // Nothing worth a card, or a few minutes away (not an occasion): pay it and say so quietly.
+            if (away < 600 || earned < 1)
             {
-                double got = _sim.CollectOffline(away);
-                GameRoot.Instance.ClearAway();
-                if (got > 0) Toast("While you were away: +" + Format.Money(got));
+                double got = _sim.CollectAway();
+                GameRoot.Instance.Save();
+                if (got >= 1 && away >= 60) Toast("While you were away: +" + Format.Money(got));
                 return;
             }
             if (_away != null) Destroy(_away.gameObject);
@@ -619,13 +672,16 @@ namespace Crosswind.Game
             rays.gameObject.AddComponent<Spin>().Speed = 14;
             var coin = Ui.ArtImg("Coin", box, "coin", Color.white, 0).rectTransform;
             coin.Place(new Vector2(0.5f, 0.5f), new Vector2(1, 0.5f), new Vector2(-150, 16), new Vector2(120, 120));
-            var m = Ui.Label("M", box, "+" + Format.Money(earned), 120, Ui.Gold, TextAnchor.MiddleLeft);
+            // What COLLECT puts in the bank account: with a loan out, the bank's share is shown, not paid out as if it were the airport's.
+            double bank = _sim.BankShare(earned);
+            var m = Ui.Label("M", box, "+" + Format.Money(earned - bank), 120, Ui.Gold, TextAnchor.MiddleLeft);
+            if (bank >= 1) Ui.Label("Bank", box, "after " + Format.Money(bank) + " to the bank toward your loan", 28, Ui.Dim)
+                .rectTransform.Place(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, -100), new Vector2(800, 40));
             m.rectTransform.Place(new Vector2(0.5f, 0.5f), new Vector2(0, 0.5f), new Vector2(-130, 16), new Vector2(560, 150));
             Outline(m);
             var ok = Ui.Button("Collect", box, "COLLECT", Ui.Green, () =>
             {
-                double got = _sim.CollectOffline(GameRoot.Instance.AwaySeconds);
-                GameRoot.Instance.ClearAway();
+                double got = _sim.CollectAway();
                 GameRoot.Instance.Save();
                 Destroy(_away.gameObject); _away = null;
                 if (got > 0) { Reward(got, 0); Sfx.Play("claim"); }
@@ -638,10 +694,9 @@ namespace Crosswind.Game
                 ((RectTransform)ok.transform).Place(new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(-218, 46), new Vector2(410, 124));
                 var twice = Ui.Button("Double", box, "DOUBLE IT\n<size=30>EXPRESS LANE</size>", Ui.Gold, () =>
                 {
-                    double got = _sim.CollectOfflineByAd(GameRoot.Instance.AwaySeconds);
+                    double got = _sim.CollectAwayByAd();
                     if (got <= 0) return;
                     Telemetry.Feature("adpass_reward", "double_away");
-                    GameRoot.Instance.ClearAway();
                     GameRoot.Instance.Save();
                     Destroy(_away.gameObject); _away = null;
                     Reward(got, 0); Sfx.Play("claim");
@@ -655,9 +710,8 @@ namespace Crosswind.Game
                     Ads.Show(watched =>
                     {
                         if (!watched) { Toast("The advert wasn't finished: collect, or try again."); return; }
-                        double got = _sim.CollectOfflineByAd(GameRoot.Instance.AwaySeconds);
+                        double got = _sim.CollectAwayByAd();
                         if (got <= 0) return;
-                        GameRoot.Instance.ClearAway();
                         GameRoot.Instance.Save();
                         Destroy(_away.gameObject); _away = null;
                         Reward(got, 0); Sfx.Play("claim");

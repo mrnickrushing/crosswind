@@ -31,10 +31,13 @@ namespace Crosswind.Core
         {
             State = state;
             State.Repair();
+            RepairMoments();
             // A save from before a service existed keeps flying the routes it signed.
             foreach (var c in State.contracts)
                 foreach (var n in Content.Routes[c.route].Needs)
                     if (Level(Content.ServiceFacility(n)) == 0) SetLevel(Content.ServiceFacility(n), 1);
+            // A guide that had stopped on a step this airport can never do moves on.
+            SkipImpossibleGoals();
             // A new airport, or one from before the fuel market, opens with full tanks.
             if (State.fuelStock < 0) State.fuelStock = FuelCapacity;
             // And one from before wide-bodies needed their own stand keeps the stands it was already using for them.
@@ -114,7 +117,14 @@ namespace Crosswind.Core
         public int RunwayLanes { get { return Level("tower") >= 8 ? 2 : 1; } }
         public float RunwaySpeed { get { return (1 + (Level("runway") - 1) * 0.06f) * (1 + Fx(Effect.RunwaySpeed)) * WeatherFactor * SurfaceFactor; } }
         public float TaxiSpeed { get { return (1 + Level("taxiways") * 0.08f) * (1 + Fx(Effect.TaxiSpeed)) * (0.5f + 0.5f * WeatherFactor) * StandBoost; } }
-        public int Crews(Service s) { int l = Level(Content.ServiceFacility(s)); return l <= 0 ? 0 : 1 + (l - 1) / 3; }
+        public int Crews(Service s)
+        {
+            int l = Level(Content.ServiceFacility(s));
+            if (l <= 0) return 0;
+            // A VIP shift is flown with one tug in the workshop (Sim.Shifts).
+            if (s == Service.Pushback && ShiftOn && State.shift.id == "vip") return 1;
+            return 1 + (l - 1) / 3;
+        }
         public float CrewSpeed(Service s)
         {
             int l = Level(Content.ServiceFacility(s));
@@ -236,7 +246,7 @@ namespace Crosswind.Core
             RouteDef r;
             if (!Content.Routes.TryGetValue(route, out r)) return "Unknown";
             if (Signed(route)) return "Already signed";
-            if (Stars < r.Stars) return "Needs a " + r.Stars + "-star airport";
+            if (Stars < r.Stars && route != Signature) return "Needs a " + r.Stars + "-star airport";
             var plane = Content.Aircraft[r.Class];
             if (Level("runway") < plane.RunwayLevel) return "Runway too short for the " + plane.Name + " (level " + plane.RunwayLevel + ")";
             if (Heavy(r.Class) && HeavyStands == 0) return "Needs a Wide-body Stand for the " + plane.Name;
@@ -255,7 +265,7 @@ namespace Crosswind.Core
             return true;
         }
 
-        public IEnumerable<RouteDef> Offers { get { return Content.Routes.Values.Where(r => !Signed(r.Id) && Stars >= r.Stars); } }
+        public IEnumerable<RouteDef> Offers { get { string sig = Signature; return Content.Routes.Values.Where(r => !Signed(r.Id) && (Stars >= r.Stars || r.Id == sig)); } }
 
         // ------------------------------------------------------------------ the tick
 
@@ -275,11 +285,16 @@ namespace Crosswind.Core
             if (shut && !RunwayClosed) RunwayReopened?.Invoke();
             TickReach();
             Live(dt);
-            Arrivals();
-            int runwayBusy = State.flights.Count(f => f.phase == Phase.Landing || f.phase == Phase.Takeoff);
+            if (!Guest) Arrivals();     // a challenge shift's airport has only its wave
+            // Runway use: one movement at a time on one runway; with the parallel runway (RunwayLanes 2) arrivals land on
+            // it and departures leave from the first, one of each at a time, so no two ever share a runway.
+            var runways = new int[2];
+            foreach (var f in State.flights) if (f.phase == Phase.Landing) runways[1]++; else if (f.phase == Phase.Takeoff) runways[0]++;
             // Departures go before arrivals: clearing the ground is what frees a stand.
-            foreach (var f in State.flights.OrderBy(f => f.phase == Phase.TaxiOut ? 0 : 1).ThenBy(f => f.id).ToList())
-                Advance(f, dt, ref runwayBusy);
+            // (A shift's aircraft are brought in ahead of the pattern: the tower clears the stack first.)
+            bool shiftOn = ShiftOn;
+            foreach (var f in State.flights.OrderBy(f => f.phase == Phase.TaxiOut ? 0 : 1).ThenBy(f => shiftOn && f.shift ? 0 : 1).ThenBy(f => f.id).ToList())
+                Advance(f, dt, runways);
             State.flights.RemoveAll(f => f.phase == Phase.Gone);
             State.incomeRate *= Math.Pow(0.5, dt / 60.0);       // the rate forgets with a one-minute half-life
         }
@@ -298,25 +313,33 @@ namespace Crosswind.Core
                 // Never more waiting than the tower can watch: a full pattern sends the next one round again.
                 if (State.flights.Count >= TowerSlots) { c.nextArrival = State.time + Math.Min(gap, 5); continue; }
                 c.nextArrival = State.time + gap * (0.85 + Rand() * 0.3);
-                var f = new FlightState { id = State.nextFlightId++, route = r.Id, phase = Phase.Approach, arrivedAt = State.time, slot = c.slot };
+                var f = new FlightState { id = State.nextFlightId++, route = r.Id, phase = Phase.Approach, arrivedAt = State.time, slot = c.slot, termsAt = c.terms + 1 };
                 f.number = 100 + (Hash(r.Id) % 80 * 10 + f.id % 10) % 900;
                 State.flights.Add(f);
                 FlightChanged?.Invoke(f);
             }
         }
 
-        void Advance(FlightState f, float dt, ref int runwayBusy)
+        /// <summary>Whether a landing (or a take-off) can have the runway now, given what is on the runways.</summary>
+        bool RunwayFree(int[] runways, bool landing)
+        {
+            if (RunwayClosed) return false;
+            if (RunwayLanes >= 2) return runways[landing ? 1 : 0] == 0;
+            return runways[0] + runways[1] == 0;
+        }
+
+        void Advance(FlightState f, float dt, int[] runways)
         {
             var r = Content.Routes[f.route];
             var plane = Content.Aircraft[r.Class];
             switch (f.phase)
             {
                 case Phase.Approach:
-                    if (runwayBusy >= RunwayLanes || RunwayClosed) return;
+                    if (!RunwayFree(runways, true)) return;
                     int stand = f.contract != 0 ? BookedStand(f, r.Class) : FreeStand(r.Class);
                     if (stand < 0) return;
                     f.stand = stand;
-                    runwayBusy++;
+                    runways[1]++;
                     Enter(f, Phase.Landing, plane.RunwaySeconds / RunwaySpeed);
                     WearRunway(r.Class);
                     NoteLanding(r.Class);
@@ -328,6 +351,7 @@ namespace Crosswind.Core
                 case Phase.TaxiIn:
                     if (!Count(f, dt)) return;
                     f.parkedAt = State.time;
+                    ParkedMoment(f);
                     f.slowBoard = TerminalSlows(plane);
                     Enter(f, Phase.Deplane, BoardTime(plane));
                     return;
@@ -341,7 +365,7 @@ namespace Crosswind.Core
                     foreach (var j in f.jobs)
                     {
                         if (j.done) continue;
-                        if (!j.dispatched) { if (Automated(j.service) && CrewFree(j.service)) j.dispatched = true; else { Waited(f, j.service, dt); continue; } }
+                        if (!j.dispatched) { if (Sends(f, j)) j.dispatched = true; else { Waited(f, j.service, dt); continue; } }
                         j.left -= dt * CrewSpeed(j.service);
                         if (j.left <= 0) { j.done = true; Changed?.Invoke(); }
                     }
@@ -355,6 +379,9 @@ namespace Crosswind.Core
                         // Doors closed. In snow it is sprayed first (with a pad to do it); a jet then needs its tug.
                         if (Weather == Weather.Snow && Crews(Service.Deice) > 0) f.jobs.Add(new ServiceJob { service = Service.Deice, left = plane.ServiceSeconds * Content.ServiceShare(Service.Deice) });
                         if (r.Needs.Contains(Service.Pushback)) f.jobs.Add(new ServiceJob { service = Service.Pushback, left = plane.ServiceSeconds * Content.ServiceShare(Service.Pushback) });
+                        // An order given ahead for something it turns out not to need (the snow stopped) comes off the list.
+                        int wanted = 0; foreach (var j in f.jobs) if (!j.done) wanted |= Bit(j.service);
+                        f.orders &= wanted;
                         FlightChanged?.Invoke(f);
                         Changed?.Invoke();
                     }
@@ -363,7 +390,7 @@ namespace Crosswind.Core
                     if (next != null)
                     {
                         if (next.service == Service.Deice) f.held += dt;      // the weather's delay, not the airport's
-                        if (!next.dispatched) { if (Automated(next.service) && CrewFree(next.service)) next.dispatched = true; else { if (next.service != Service.Deice) Waited(f, next.service, dt); return; } }
+                        if (!next.dispatched) { if (Sends(f, next)) next.dispatched = true; else { if (next.service != Service.Deice) Waited(f, next.service, dt); return; } }
                         next.left -= dt * CrewSpeed(next.service);
                         if (next.left <= 0) { next.done = true; Changed?.Invoke(); }
                         return;
@@ -375,8 +402,8 @@ namespace Crosswind.Core
                     return;
                 case Phase.TaxiOut:
                     if (f.timer > 0) { f.timer -= dt; return; }
-                    if (runwayBusy >= RunwayLanes || RunwayClosed) return;         // holding short
-                    runwayBusy++;
+                    if (!RunwayFree(runways, false)) return;                         // holding short
+                    runways[0]++;
                     f.stand = -1;
                     Enter(f, Phase.Takeoff, plane.RunwaySeconds / RunwaySpeed);
                     WearRunway(r.Class);
@@ -396,12 +423,13 @@ namespace Crosswind.Core
         {
             f.waited += dt;
             State.dayWait[(int)s] += dt;
+            ShiftWaited(f, s, dt);
         }
 
         void Enter(FlightState f, Phase p, float seconds)
         {
             f.phase = p;
-            f.timer = seconds;
+            f.timer = seconds; f.total = seconds;
             FlightChanged?.Invoke(f);
         }
 
@@ -450,12 +478,13 @@ namespace Crosswind.Core
             get
             {
                 foreach (var f in State.flights)
-                    if (f.phase == Phase.Service) { foreach (var j in f.jobs) if (!j.dispatched && !j.done) yield return (f, j); }
-                    else if (f.phase == Phase.Board && f.boarded) { var j = f.jobs.Find(x => !x.done); if (j != null && !j.dispatched) yield return (f, j); }
+                    if (f.phase == Phase.Service) { foreach (var j in f.jobs) if (!j.dispatched && !j.done && !Ordered(f, j.service)) yield return (f, j); }
+                    else if (f.phase == Phase.Board && f.boarded) { var j = f.jobs.Find(x => !x.done); if (j != null && !j.dispatched && !Ordered(f, j.service)) yield return (f, j); }
             }
         }
 
-        /// <summary>The player sends a crew: false when every crew of that service is busy.</summary>
+        /// <summary>The player sends a crew. With every crew of that service busy, the dispatcher holds the order
+        /// (<see cref="Ordered"/>: the crew goes when one is free); false when it can't, or before there is a dispatcher.</summary>
         public bool Dispatch(int flightId, Service s)
         {
             var f = State.flights.Find(x => x.id == flightId);
@@ -463,7 +492,14 @@ namespace Crosswind.Core
             var j = f.jobs.Find(x => x.service == s && !x.dispatched && !x.done);
             if (j == null) return false;
             if (f.phase == Phase.Board && f.jobs.Find(x => !x.done) != j) return false;      // the spray comes before the tug
-            if (!CrewFree(s)) { Toast?.Invoke("Every " + Content.Facilities[Content.ServiceFacility(s)].Name.ToLower() + " crew is busy"); return false; }
+            if (Ordered(f, s)) return false;      // already on the list
+            if (!CrewFree(s))
+            {
+                if (Order(flightId, s)) return true;
+                string why = DispatcherOpen ? OrderBlocked(flightId, s) : null;
+                Toast?.Invoke("Every " + Content.Facilities[Content.ServiceFacility(s)].Name.ToLower() + " crew is busy" + (why != null ? ". " + why : ""));
+                return false;
+            }
             j.dispatched = true;
             Changed?.Invoke();
             return true;

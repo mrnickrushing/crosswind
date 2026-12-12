@@ -26,9 +26,19 @@ namespace Crosswind.Game
         int _tab = -1;
         bool _dirty = true;
         float _refreshIn, _toastT, _bannerT;
+        ScrollRect _sheetScroll;
+        const int EmpireTab = 4;
+
+        /// <summary>A finger is on the screen, or the drawer's list is still coasting.</summary>
+        bool SheetInHand()
+        {
+            var p = UnityEngine.InputSystem.Pointer.current;
+            if (p != null && p.press.isPressed) return true;
+            return _sheetScroll != null && Mathf.Abs(_sheetScroll.velocity.y) > 20f;
+        }
         double _shownMoney;
 
-        sealed class ServiceButton { public RectTransform Rt; public Image Bg, Tail, Icon; public Text Label; public int Flight; public Service Service; }
+        sealed class ServiceButton { public RectTransform Rt; public Image Bg, Tail, Icon; public Text Label, Clock; public int Flight; public Service Service; }
         sealed class Pop { public RectTransform Rt; public CanvasGroup Group; public Vector3 World; public Vector2 At, Drift; public bool Screen; public float Age, Life = 1.7f; }
 
         static readonly string[] TabNames = { "BUILD", "AIRLINES", "STAFF", "RESEARCH", "EMPIRE", "FRIENDS", "OPS" };
@@ -63,6 +73,7 @@ namespace Crosswind.Game
             h._sim.Toast += h.Toast;
             h._sim.FlightPaid += h.OnPaid;
             h._sim.StarGained += h.OnStar;
+            h._sim.Moment += h.OnMoment;
             h._sim.RouteLost += r => { h._dirty = true; Sfx.Play("error"); };
             h._sim.ContractDone += r => { h._dirty = true; if (GameRoot.Speed <= 3) Sfx.Play(r.dropped ? "close" : "claim", 0.7f); };
             h._sim.BuildDone += f => { h._dirty = true; if (GameRoot.Speed <= 3) Sfx.Play("build"); };
@@ -82,6 +93,12 @@ namespace Crosswind.Game
         void OnDestroy()
         {
             if (_sim != null) { _sim.Changed -= OnChanged; _sim.Toast -= Toast; _sim.FlightPaid -= OnPaid; _sim.StarGained -= OnStar; }
+            // What this interface made outside its own canvas, or holds that Unity does not free with it.
+            foreach (var go in new[] { _ghost, _ghostItem, _paxRing })
+                if (go != null) { var mr = go.GetComponent<MeshRenderer>(); if (go == _paxRing && mr != null && mr.sharedMaterial != null) Destroy(mr.sharedMaterial); Destroy(go); }
+            foreach (var m in new[] { _ghostMat, _ghostItemMat, _tutMat }) if (m != null) Destroy(m);
+            if (_photoTex != null) Destroy(_photoTex);
+            FreeBeforeAfter();
             if (Instance == this) Instance = null;
         }
 
@@ -189,7 +206,7 @@ namespace Crosswind.Game
             _weather.rectTransform.anchorMin = new Vector2(0, 0.46f); _weather.rectTransform.anchorMax = new Vector2(1, 1); _weather.rectTransform.offsetMin = new Vector2(10, 0); _weather.rectTransform.offsetMax = new Vector2(-10, -6);
             _weather.resizeTextForBestFit = true; _weather.resizeTextMinSize = 18; _weather.resizeTextMaxSize = 30;
             // Under the clock: how the airport is doing, always in view (tap for the books).
-            var vitals = Ui.Button("Vitals", clock, null, new Color(0, 0, 0, 0), () => OpenOps(4), 20);
+            var vitals = Ui.Button("Vitals", clock, null, new Color(0, 0, 0, 0), () => { if (!GameRoot.Guesting) OpenOps(4); }, 20);
             ((RectTransform)vitals.transform).Fill();
             _vitals = Ui.Label("Vitals", clock, "", 24, Ui.Dim, TextAnchor.MiddleCenter, false);
             _vitals.rectTransform.anchorMin = new Vector2(0, 0); _vitals.rectTransform.anchorMax = new Vector2(1, 0.46f); _vitals.rectTransform.offsetMin = new Vector2(10, 8); _vitals.rectTransform.offsetMax = new Vector2(-10, 0);
@@ -206,6 +223,7 @@ namespace Crosswind.Game
             Outline(_chips);
 
             BuildBoard();
+            BuildShift();
 
             // An opportunity: a button at the bottom right that counts down.
             var opp = Ui.Button("Opportunity", _safe, "", Ui.Gold, () => { if (_sim.TakeOpportunity()) { _dirty = true; Sfx.Play("confirm"); } }, 34);
@@ -232,7 +250,7 @@ namespace Crosswind.Game
             _sheetList = Ui.Rect("List", view);
             _sheetList.anchorMin = new Vector2(0, 1); _sheetList.anchorMax = new Vector2(1, 1); _sheetList.pivot = new Vector2(0.5f, 1);
             _sheetList.offsetMin = Vector2.zero; _sheetList.offsetMax = Vector2.zero;
-            var scroll = view.gameObject.AddComponent<ScrollRect>();
+            var scroll = _sheetScroll = view.gameObject.AddComponent<ScrollRect>();
             scroll.content = _sheetList; scroll.viewport = view; scroll.horizontal = false; scroll.movementType = ScrollRect.MovementType.Clamped; scroll.scrollSensitivity = 40;
             _sheet.gameObject.SetActive(false);
 
@@ -243,6 +261,7 @@ namespace Crosswind.Game
             // Toast and the star banner.
             BuildFeedback();
             BuildPhoto();
+            BuildGuest();
         }
 
         RectTransform _safe;
@@ -345,10 +364,18 @@ namespace Crosswind.Game
             UpdateAmbition();
             UpdateStarShots();
             UpdateTutorial();
-            if ((_refreshIn -= Time.unscaledDeltaTime) <= 0 || _dirty) { _refreshIn = 0.5f; if (_tab >= 0) RefreshSheet(); _dirty = false; }
+            // A drawer is rebuilt row by row: never on the clock while a finger is down or the list is still moving
+            // (EMPIRE's seventy rows took the frame a flick happened in), and the long EMPIRE list less often.
+            _refreshIn -= Time.unscaledDeltaTime;
+            if (_dirty || (_refreshIn <= 0 && !SheetInHand())) { _refreshIn = _tab == EmpireTab ? 2f : 0.5f; if (_tab >= 0) RefreshSheet(); _dirty = false; }
             UpdateFeedback();
             UpdateRate();
             UpdateCoop();
+            UpdateCharter();
+            UpdateShift();
+            UpdateMoment();
+            UpdateGuest();
+            UpdateBack();
         }
 
         static void Outline(Text t) { var o = t.gameObject.AddComponent<Outline>(); o.effectColor = new Color(0, 0, 0, 0.75f); o.effectDistance = new Vector2(2, -2); }
@@ -389,9 +416,16 @@ namespace Crosswind.Game
                         if (c.z < 0) { k++; continue; }
                         var b = ButtonAt(used++);
                         b.Flight = f.id; b.Service = j.service;
-                        b.Bg.color = _sim.CrewFree(j.service) ? ServiceColor(j.service) : Ui.Off;
+                        // Held by the dispatcher: a quiet bubble (tap to take the order back). A busy crew: grey, and with a
+                        // dispatcher a tap queues it.
+                        bool ordered = _sim.Ordered(f, j.service);
+                        b.Bg.color = ordered ? QueuedTint : _sim.CrewFree(j.service) ? ServiceColor(j.service) : Ui.Off;
                         b.Tail.color = b.Bg.color;
-                        b.Label.text = ServiceWord(j.service);
+                        b.Label.text = ordered ? "QUEUED" : ServiceWord(j.service);
+                        // From the second flight on, the time it has left to leave on time rides on the bubble.
+                        bool clock = _sim.DispatcherOpen && k == 0;
+                        if (b.Clock.gameObject.activeSelf != clock) b.Clock.gameObject.SetActive(clock);
+                        if (clock) { Color tc; b.Clock.text = TimeLeftText(f, out tc); b.Clock.color = tc; }
                         b.Icon.sprite = Ui.Art(ServiceIcon(j.service));
                         b.Rt.anchoredPosition = new Vector2(c.x + (k - (waiting - 1) / 2f) * 150, c.y + 20 + Mathf.Sin(Time.unscaledTime * 5 + f.id) * 6);
                         k++;
@@ -413,12 +447,25 @@ namespace Crosswind.Game
                 sb.Tail.rectTransform.Place(new Vector2(0.5f, 0), new Vector2(0.5f, 0.5f), new Vector2(0, 10), new Vector2(46, 46));
                 sb.Bg = Ui.ArtImg("Bubble", sb.Rt, "bubble", Color.white);
                 sb.Bg.rectTransform.Fill(); sb.Bg.rectTransform.offsetMin = new Vector2(0, 18);
+                // A dark edge round the bubble and its tail, so it holds its shape over snow, fog and wet concrete.
+                foreach (var img in new[] { sb.Bg, sb.Tail })
+                {
+                    var edge = img.gameObject.AddComponent<UnityEngine.UI.Outline>();
+                    edge.effectColor = new Color(0.03f, 0.05f, 0.09f, 0.8f); edge.effectDistance = new Vector2(3, -3); edge.useGraphicAlpha = true;
+                }
                 sb.Icon = Ui.Img("Icon", sb.Bg.transform, Color.white); sb.Icon.preserveAspect = true;
                 sb.Icon.rectTransform.Place(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, 18), new Vector2(84, 84));
                 sb.Label.transform.SetParent(sb.Bg.transform, false); sb.Label.transform.SetAsLastSibling();
                 sb.Label.rectTransform.Place(new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 16), new Vector2(140, 34));
                 sb.Label.fontSize = 28; Outline(sb.Label);
-                b.onClick.AddListener(() => { if (_sim.Dispatch(sb.Flight, sb.Service)) { _dirty = true; Sfx.Play("dispatch", 0.7f); TutorialDispatched(); } else Sfx.Play("error", 0.5f); });
+                sb.Clock = Ui.Label("Clock", sb.Rt, "", 30, Amber, TextAnchor.MiddleCenter); sb.Clock.raycastTarget = false;
+                sb.Clock.rectTransform.Place(new Vector2(0.5f, 1), new Vector2(0.5f, 0), new Vector2(0, 2), new Vector2(150, 36));
+                Outline(sb.Clock);
+                b.onClick.AddListener(() =>
+                {
+                    var fl = _sim.State.flights.Find(x => x.id == sb.Flight);
+                    DoJob(sb.Flight, _sim.Ordered(fl, sb.Service) ? Job.Queued : Job.Send, sb.Service);
+                });
                 _serviceButtons.Add(sb);
             }
             _serviceButtons[i].Rt.gameObject.SetActive(true);

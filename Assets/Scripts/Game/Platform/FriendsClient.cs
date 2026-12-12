@@ -55,13 +55,14 @@ namespace Crosswind.Game
         }
 
         /// <summary>
-        /// Signs in: creates the player or, when the account exists, gets its code back with a new token (a token
-        /// held by another device stops working; that device registers again). done(true, code) or done(false, why).
+        /// Signs in with a fresh Apple identity token (<see cref="AppleAccount.IdentityToken"/>), which the server checks
+        /// with Apple: creates the player or, when the account exists, gets its code back, with a session for this device
+        /// (other devices stay signed in). done(true, code) or done(false, why).
         /// </summary>
-        public static IEnumerator Register(string account, string name, string map, int stars, int flights, Action<bool, string> done)
+        public static IEnumerator Register(string identityToken, string name, string map, int stars, int flights, Action<bool, string> done)
         {
-            if (string.IsNullOrEmpty(account)) { Tell(done, false, SignInAgain); yield break; }
-            var body = new RegisterBody { account = account, name = FriendRules.CleanName(name), map = map ?? "", stars = Mathf.Max(0, stars), flights = Mathf.Max(0, flights) };
+            if (string.IsNullOrEmpty(identityToken)) { Tell(done, false, Application.isEditor ? "Friends needs Sign in with Apple on an iPhone or iPad" : SignInAgain); yield break; }
+            var body = new RegisterBody { identityToken = identityToken, name = FriendRules.CleanName(name), map = map ?? "", stars = Mathf.Max(0, stars), flights = Mathf.Max(0, flights) };
             Reply reply = null; string error = null;
             yield return Send("POST", "/v1/register", JsonUtility.ToJson(body), false, (r, e) => { reply = r; error = e; });
             if (error == null && (reply == null || string.IsNullOrEmpty(reply.token) || string.IsNullOrEmpty(reply.code))) error = TryLater;
@@ -150,20 +151,38 @@ namespace Crosswind.Game
         }
 
         /// <summary>What the server said of the co-op week (<see cref="ReportCoop"/>).</summary>
-        public sealed class CoopGroup { public int Week; public long Total, Mine; public int Members; }
+        public sealed class CoopGroup
+        {
+            public int Week; public long Total, Mine; public int Members; public int Streak, FriendStreak; public string StreakBy, TopName; public long TopPassengers;
+            public int LastWeek = -1; public long LastTotal, LastMine; public int LastMembers, LastStreak, LastFriendStreak;     // last week (Sim.SettleCoopWeek)
+            public bool LastFinal;      // the server takes no more reports for last week
+        }
 
         /// <summary>
         /// Sends this week's passenger count for the co-op goal and gets back the group's total over this player and
         /// their friends. Quiet: signed out, offline or refused, nothing happens and done is not called (the game keeps
         /// its last total and tries again later).
         /// </summary>
-        public static IEnumerator ReportCoop(int week, long passengers, Action<CoopGroup> done)
+        public static IEnumerator ReportCoop(int week, long passengers, int streak, Action<CoopGroup> done) { return ReportCoop(week, passengers, streak, -1, 0, 0, done); }
+
+        /// <summary>The same, carrying last week's own count too (<paramref name="prevWeek"/> -1: none): what was played
+        /// at the end of that week with no connection. The server takes it for two days after the week ends.</summary>
+        public static IEnumerator ReportCoop(int week, long passengers, int streak, int prevWeek, long prevPassengers, int prevStreak, Action<CoopGroup> done)
         {
             if (!SignedIn) yield break;
             Reply reply = null; string error = null;
-            yield return Send("POST", "/v1/coop/report", JsonUtility.ToJson(new CoopBody { week = week, passengers = Math.Max(0, passengers) }), true, (r, e) => { reply = r; error = e; });
+            var body = new CoopBody { week = week, passengers = Math.Max(0, passengers), streak = Math.Max(0, streak) };
+            if (prevWeek >= 0) body.prev = new CoopPrev { week = prevWeek, passengers = Math.Max(0, prevPassengers), streak = Math.Max(0, prevStreak) };
+            yield return Send("POST", "/v1/coop/report", JsonUtility.ToJson(body), true, (r, e) => { reply = r; error = e; });
             if (error != null || reply == null || !reply.ok || done == null) yield break;
-            var g = new CoopGroup { Week = reply.week, Total = Math.Max(0, reply.total), Mine = Math.Max(0, reply.mine), Members = Math.Max(1, reply.members) };
+            var g = new CoopGroup { Week = reply.week, Total = Math.Max(0, reply.total), Mine = Math.Max(0, reply.mine), Members = Math.Max(1, reply.members),
+                Streak = Math.Max(0, reply.streak), FriendStreak = Math.Max(0, reply.friendStreak), StreakBy = reply.streakBy ?? "", TopName = reply.topName ?? "", TopPassengers = Math.Max(0, reply.topPassengers) };
+            if (reply.last != null && reply.last.week > 0)
+            {
+                g.LastWeek = reply.last.week; g.LastTotal = Math.Max(0, reply.last.total); g.LastMine = Math.Max(0, reply.last.mine);
+                g.LastMembers = Math.Max(1, reply.last.members); g.LastStreak = Math.Max(0, reply.last.streak); g.LastFriendStreak = Math.Max(0, reply.last.friendStreak);
+                g.LastFinal = reply.last.final;
+            }
             try { done(g); } catch (Exception e) { Debug.LogException(e); }
         }
 
@@ -171,13 +190,26 @@ namespace Crosswind.Game
         /// done(false) when nothing was erased: the server couldn't be reached, or this device holds no working token
         /// (never registered, or replaced by a sign-in elsewhere). The caller registers again and retries then, so
         /// "Account deleted" is only ever said when the server has really erased it.</summary>
-        public static IEnumerator DeleteAccount(Action<bool> done)
+        public static IEnumerator DeleteAccount(Action<bool> done) { return DeleteAccount(null, done); }
+
+        /// <summary>The server ended Sign in with Apple for this app as part of the last account deletion.</summary>
+        public static bool AppleRevoked { get; private set; }
+
+        /// <summary>The same, with Apple's authorization code so the server can also revoke Sign in with Apple.</summary>
+        public static IEnumerator DeleteAccount(string appleCode, Action<bool> done)
         {
             if (!SignedIn) { Tell(done, false); yield break; }
-            string error = null;
-            yield return Send("POST", "/v1/delete", "{}", true, (r, e) => { error = e; });
+            string error = null; AppleRevoked = false;
+            yield return Send("POST", "/v1/delete", JsonUtility.ToJson(new DeleteBody { code = appleCode ?? "" }), true, (r, e) => { error = e; if (r != null) AppleRevoked = r.appleRevoked; });
             if (error == null) Forget();
             Tell(done, error == null);
+        }
+
+        /// <summary>Signs this device out: ends its session on the server (other devices stay signed in), then forgets it here.</summary>
+        public static IEnumerator SignOutHere()
+        {
+            if (SignedIn) yield return Send("POST", "/v1/signout", "{}", true, (r, e) => { });
+            Forget();
         }
 
         /// <summary>Forgets the token, code and cached friends on this device only (signing out).</summary>
@@ -283,10 +315,13 @@ namespace Crosswind.Game
         // ---- JSON shapes (JsonUtility: public fields named as on the wire) ----
 #pragma warning disable 0649   // filled in by JsonUtility
 
-        [Serializable] sealed class RegisterBody { public string account; public string name; public string map; public int stars; public int flights; }
+        [Serializable] sealed class RegisterBody { public string identityToken; public string name; public string map; public int stars; public int flights; }
         [Serializable] sealed class ProfileBody { public string name; public string map; public int stars; public int flights; }
         [Serializable] sealed class CodeBody { public string code; }
-        [Serializable] sealed class CoopBody { public int week; public long passengers; }
+        [Serializable] sealed class DeleteBody { public string code; }
+        [Serializable] sealed class CoopBody { public int week; public long passengers; public int streak; public CoopPrev prev = new CoopPrev(); }
+        /// <summary>Last week's own count, when the server has not acknowledged it yet (week -1: nothing owed).</summary>
+        [Serializable] sealed class CoopPrev { public int week = -1; public long passengers; public int streak; }
 
         [Serializable]
         sealed class FriendDto
@@ -309,7 +344,12 @@ namespace Crosswind.Game
             public FriendDto friend;
             public FriendDto[] friends;
             public int week; public long total; public long mine; public int members;   // co-op week (the tiers are worked out by Sim.CoopTargets)
+            public int streak, friendStreak; public string streakBy, topName; public long topPassengers;   // its second half, and who helped (absent from an older server: zeros)
+            public bool appleRevoked;       // account deletion: Sign in with Apple was revoked too
+            public CoopLast last;           // last week's final figures (absent from an older server)
         }
+
+        [Serializable] sealed class CoopLast { public int week = -1; public long mine, total; public int members, streak, friendStreak; public bool final; }
 #pragma warning restore 0649
     }
 }

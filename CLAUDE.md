@@ -43,7 +43,7 @@ and in the game); never paid AI art without asking.
   `Crosswind.EditorTools.UrpSetup.Run()`. `World/Aircraft` builds every aircraft in code with a livery per airline
   (the imported Sketchfab planes and the Kenney works buildings were removed). `World/Interior` is the terminal cutaway at
   `Interior.Origin` (INSIDE button, `CameraRig.SetInside`): furniture by level, a crowd drawn with
-  `Graphics.DrawMeshInstanced`. `UI/Hud.Guide` is the tap-an-aircraft card. `UI/Hud.Tutorial` is the first-run tutorial voiced by Priya Nand (welcome card, then a coach bubble through first flight, money, goal, 3 flights, second stand, finish card): it dims the screen with `Shaders/Spotlight.shader` (a rounded hole over the target, gold rim), points with `Resources/UI/Fx/hand.png` (`Tools/art/coach_art.py`, Font Awesome), lets taps through only inside the hole on blocking steps (`TutHole`), keeps its step in `GameState.tutorialStep`, hides behind other modals and can be skipped; saves past goal 3 never see it. `UI/Hud.Rate` asks once for an App Store rating after a star-up banner (3 stars and up, nothing else on screen): RATE IT brings up Apple's own sheet (`Device.RequestStoreReview`), RATE IT or NO THANKS stops it for good on that device (PlayerPrefs `cw_rate_asked`); Settings has a Rate row to the App Store review page.
+  `Graphics.DrawMeshInstanced`. `UI/Hud.Guide` is the tap-an-aircraft card. `UI/Hud.Tutorial` is the first-run tutorial voiced by Priya Nand (welcome card, then a coach bubble through first flight, money, goal, 3 flights, second stand, finish card): it dims the screen with `Shaders/Spotlight.shader` (a rounded hole over the target, gold rim), points with `Resources/UI/Fx/hand.png` (`Tools/art/coach_art.py`, Font Awesome), lets taps through only inside the hole on blocking steps (`TutHole`), keeps its step in `GameState.tutorialStep`, hides behind other modals and can be skipped; saves past goal 3 never see it. `UI/Hud.Rate` asks iOS once for Apple's own rating sheet after a star-up banner (3 stars and up, nothing else on screen; `Device.RequestStoreReview`, PlayerPrefs `cw_rate_asked`). The game never shows a rating question of its own (guideline 5.6.1); Android has no automatic ask; Settings has a Rate row to the store page.
   `App/Store` buys through RevenueCat on device and a test store in the Editor only (`Sim.Grant`
   is the real grant, once per transaction); Game Center is `Platform/GameCenter`. Purchases, Game Center, the App
   Store Connect setup scripts (`Tools/appstore`), the Codemagic jobs and the listing: see `docs/STORE.md`.
@@ -77,7 +77,7 @@ Tools/unity-test.sh                          # EditMode tests in the Editor, or 
 - Since 2026-11-10 the game is LANDSCAPE (iPhone and iPad; canvas 1920x1080, `Ui.SafeArea`). HUD (`UI/Hud.cs`): a navigation rail on the left (`TabNames`, plus TERMINAL/AIRFIELD), a compact status block and the guide card top-left, clock top-centre, the flight board top-right (`Hud.Board.cs`), drawers down the right side. Scratch captures use 1920x1080.
 - The camera looks from the airfield toward the terminal (`CameraRig.Yaw = 128`): stands are one row of at most six, nose in, with jet bridges (`Sim.MaxStands`, `Layout.PerColumn`); stand levels past six speed every turnaround instead (`Sim.StandBoost`).
 - The terminal is furnished by the player (`Core/Sim.Terminal.cs`): 23 `Amenities` placed on the concourse grid (`FloorCols` x `FloorRows`, 2 m cells; `Place`, `MoveAmenity`, `UpgradeAmenity` to level 3, `SellAmenity`, `PlaceAnywhere` for bots), eight `Needs` (queues + `Want`s) behind `Satisfaction`; `RetailPull`/`LoungeLevel` replace the old shops/lounge facility levels (the shops, seating, info and lounge facilities are gone). `World/Interior.cs` draws them (`Amenity`, `FloorPoint`, `CellAt`, `ItemAt`, `AgentNear`); `UI/Hud.Terminal.cs` is the SHOP, placing (tap floor, ROTATE, PLACE), the item card (upgrade/move/sell), the ratings strip and the passenger card (a tap on a passenger: their own star ratings and a remark).
-- Accounts and friends: `Platform/AppleAccount.cs` (Sign in with Apple via `com.lupidan.apple-signin-unity`; a stand-in account in the Editor), `Platform/FriendsClient.cs` -> the Worker `crosswind-friends` (`Tools/friends-worker`, D1 `crosswind-friends`, https://crosswind-friends.mrnickrushing.workers.dev), rules in `Core/Friends.cs`, `Core/Sim.Social.cs` (name, a gift of gems from each friend every 20 h), UI `Hud.Friends.cs` (code, add/remove, ranking, sign out, delete account; `Prompt` is the text-entry box). Names are screened on both sides (`FriendRules.Rude`, `rude` in worker.js: keep the word lists in step); MANAGE > REMOVE on a friend offers REMOVE, BLOCK (`/v1/friends/block`: they can't add you again) and REPORT (`/v1/friends/report`: a row in `reports` with the name, plus a block). Delete account registers again first when the token is missing or stale, so it never says "deleted" without the server erasing it. Not done: revoking the Apple token on account deletion (needs a server-side Apple key).
+- Accounts and friends: `Platform/AppleAccount.cs` (Sign in with Apple via `com.lupidan.apple-signin-unity`; a stand-in account in the Editor), `Platform/FriendsClient.cs` -> the Worker `crosswind-friends` (`Tools/friends-worker`, D1 `crosswind-friends`, https://crosswind-friends.mrnickrushing.workers.dev), rules in `Core/Friends.cs`, `Core/Sim.Social.cs` (name, a gift of gems from each friend every 20 h), UI `Hud.Friends.cs` (code, add/remove, ranking, sign out, delete account; `Prompt` is the text-entry box). Names are screened on both sides (`FriendRules.Rude`, `rude` in worker.js: keep the word lists in step); MANAGE > REMOVE on a friend offers REMOVE, BLOCK (`/v1/friends/block`: they can't add you again) and REPORT (`/v1/friends/report`: a row in `reports` with the name, plus a block). Delete account registers again first when the token is missing or stale, so it never says "deleted" without the server erasing it. Delete account sends a fresh Apple authorization code (`AppleAccount.AuthorizationCode`); the worker exchanges and revokes it when the secrets `APPLE_TEAM_ID`, `APPLE_KEY_ID`, `APPLE_PRIVATE_KEY` are set (`revokeApple`), and answers `appleRevoked`; without them the account is still erased and the game tells the player where to remove the app in iPhone Settings.
 - Finance (`Core/Sim.Finance.cs`, EMPIRE): fee policy (`SetFees`, five levels from 3 stars), one bank loan at a time repaid from a fifth of every payment (`TakeLoan`, `RepayLoan`), income by source (`State.incomeBy`).
 - People are Quaternius characters (CC0; `Tools/art/people.py` downloads, `Tools/art/models.py` poses and slims them to `person_N_*`, `worker_*`); The staff's faces are painted portraits, not these models: `Tools/art/portraits.py` (Higgsfield GPT Image 2.5, one sheet of busts on a clear background per `gen`, 1 credit at medium/2k: ask first) cuts `art-src/portraits/<sheet>.png` into `Resources/UI/Faces/<id>.png` (team ids, `mgr_<facility>`), and `Hud.FaceTile` sets one in its frame (`UI/Fx/face_bg`, `face_frame`, tinted by rarity or department; `Badge` for the level; a dark shape for someone not met). Row buttons are laid out by `Hud.ButtonFace` (action, price, and the reason on a strip when blocked, each line its own best-fit label): don't put `<size>` tags in a button label, best fit ignores them and the text spills out.
 - If the Editor stops answering the pipeline after a restart, look for a modal dialog (`wmctrl -l`), e.g. "URP Material upgrade"; keep `ProjectSettings/URPProjectSettings.asset` committed as the Editor writes it.
@@ -306,3 +306,190 @@ Tools/unity-test.sh                          # EditMode tests in the Editor, or 
 - Express Lane (`Sim.AdPass` = `crosswind.adpass`, non-consumable, `Sim.AdFree`): the rewarded adverts' rewards (boost,
   doubled time away) without the advert, within the same `AdsPerDay`. The shop hides it on device until the App Store
   offers it (`iap.py` creates it; ask before running the setup job).
+
+## Audit fixes (after 1.0)
+
+- **Selling an airport** (`Sim.SellAndMove`, `SellTests`): every `GameState` field is either an airport's or the career's
+  (`Sim.AirportFields` / `Sim.CareerFields`; a test fails when a new field is in neither). `StartAirport` copies every
+  airport field from a fresh state, so nothing of the old airport (a runway closure, wear, fuel, loans, the day's
+  tallies, bookings) arrives at the new one. A new field: add its name to one of the two lists.
+- **Saves** (`Core/SaveFiles.cs`, `SaveFileTests`): written to `.tmp`, flushed, then swapped in with the old save kept as
+  `.bak`; loading takes the newest complete copy of the three. Never delete the save before the new one is in place.
+- **Purchases** (`Sim.Store.cs`, `App/Store.cs`, `StoreTests`): each attempt has an id; cancelling or failing one ends
+  only that one. What a one-time pack paid is `State.oncePaid`, apart from owning it, so a restore before the receipt
+  settles still pays its gems once. The shop's wait ends after `AnswerWait` seconds if the store never answers.
+- **Friends sign-in** (`Tools/friends-worker`): `/v1/register` takes the Sign in with Apple identity token and the
+  server verifies it (signature, issuer, audience, expiry); each device has its own row in `sessions`
+  (`migrations/0002_sessions.sql`), `/v1/signout` ends one. `AppleAccount.IdentityToken` fetches a fresh token.
+- **Away earnings** (`Sim.SettleAway`, `CollectAway`): worked out once on return, kept in the save (`awayOwed`,
+  `awayFor`) until collected; a boost only counts for the part of the time away it covered.
+- **Co-op**: `coopEarned` keeps tiers reached when the goal grows; the server's higher count of yours wins; tiers left
+  unclaimed at the week's end wait in `coopCarryGems` (`ClaimCoopCarry`).
+- **Planner and OPS** both judge crowding on `HourlyTraffic` (`WorstHour`, `AutoPlan`, the planner chart).
+  `IdleRate` counts a route's terms (`TermsFlights`, `TermsPay`).
+- **Terminal walks** (`Interior.Walk`): returns false for a place walled off; nobody walks through what stands between
+  (a step of at most `StepIn` into the thing they use is fine). `CoverageGain` is signed (moving to a worse spot shows
+  the loss). The hall of fame photo is `State.photo`, the last one taken at that airport (a file name in `Photos`).
+- **iOS export** (`Tools/ios-export.sh`, `Tools/check-export.py`): publishes only a committed state on main, with
+  `ios-export.json` (commit, version, run, zip SHA-256). The Codemagic job (train repo, branch `codemagic/crosswind`)
+  runs `check-export.py` before signing; start it with `EXPECT_COMMIT=<sha>`.
+
+- **Second audit** (2026-12-10): Settings > Erase everything also drops a cloud save waiting on the offer card
+  (`GameRoot.Restart`). `SaveSystem.Save` returns false on a failed write and leaves `savedAt` at the last good save;
+  `GameRoot.Save` then skips iCloud and toasts (every 5 min at most). `MeshBuilder.ToObject` adds `OwnedMesh`, which
+  frees the object's mesh with it: never point a `ToObject` object at a shared or cached mesh. The co-op run and an
+  airline's goodwill count a departure only when it was actually on time; a late shift flight still costs no goodwill
+  and no day grade.
+
+- **Third audit** (2026-12-10): a save copy is trusted only if `GameState.SaveProblem` finds nothing (every field
+  in `SaveKeys`, a version up to `SaveVersion`, a sane `savedAt`); otherwise an older whole copy wins. `Store.Buy`
+  refuses to open the store when the attempt can't be saved (`GameRoot.Save` returns bool). `SettleAway` pays from
+  `awaySettledTo`, so a span away is paid once. A flight keeps the terms it was sent in under (`termsAt`,
+  `FlightTerms`). Route AUTO PLAN restarts a moved route's arrivals; contract AUTO PLAN keeps the player's plan if a
+  fresh one would unplace anything. A contract hour that passes with no flight is `missed` (toast, BOOK column).
+  `PassengerDemand` leaves paused airlines out. `PlacedAmenity.paid` caps a sale at half the price paid. COLLECT and
+  the contract toast give what reaches the airport after the loan's share (`BankShare`). Ground meshes and the rain
+  material are freed with their objects. A running shift keeps a clock chip in OPS and while placing, and photo mode
+  holds the game during a shift (`Hud.HoldsTime`).
+- **Builds after the third audit**: `Tools/ios-export.sh` also publishes `ios-<commit 12>`; the EAS recipe fetches the
+  export of `EAS_BUILD_GIT_COMMIT_HASH` and `check-export.py` requires `EXPECT_COMMIT`. Android bundles are test
+  builds (test adverts, test statistics, define `CW_TEST_DISTRIBUTION`) unless `ANDROID_DISTRIBUTION=production`.
+  Version codes must keep rising: pass `ANDROID_VERSION_CODE` above the last uploaded (169 after this audit).
+  Android SHARE sends a read-only content link (`CrosswindShare$Provider`), SAVE writes to Pictures/Crosswind; the
+  app opts out of auto-backup.
+- **Parallel runway** (tower level 8, `RunwayLanes` = 2): arrivals land on a second runway `Layout.ParallelGap` west of
+  the first (`Layout.ArrivalX`), departures leave from the first; one of each at a time (`Sim.RunwayFree`). The view
+  draws both (`AirportView` `Strip`), a lit link between them at the exit, and moves the west fence and scenery edge
+  to `Layout.WestX`.
+- **Co-op week rollover**: `/v1/coop/report` also returns `last` (the week before, final: totals, head count, runs).
+  `RollCoop` keeps what the old week was credited with (`coopPrev*`); `Sim.SettleCoopWeek` adds any tier a friend's
+  late report reached to `coopCarryGems`, once.
+
+- **Fourth audit** (2026-12-10, `fix/audit-4`): a purchase attempt remembers the transactions the store already
+  listed when it began (`PendingPurchase.known`; `Store.Buy` reads the receipts first) and recovery only takes a
+  receipt dated from the attempt on (`ClockTight`); an earlier-dated one is paid after `AmbiguousWait` with the
+  attempt left watching. A charter in the day's last hour is noted missed first thing next day. Contract AUTO PLAN
+  keeps `plannedAt` (and so a miss) for a booking it did not move; a flight on its way in keeps the stand it was
+  sent to (`FlightState.kept`). `HourlyCapacity` counts charters. Selling resets `coopStreak`. A landing keeps the
+  runway it began on (`PlaneView._landX`). The coach bubble is sized to its wrapped line with the dots' row below.
+  Android tries OpenGL ES 3 before Vulkan (the API 37 emulator ran out of memory under Vulkan; check real Adreno
+  and Mali phones before changing it back). `Tools/android-build.sh` refuses uncommitted changes, deletes the old
+  bundle first and writes `android/crosswind.aab.json` (commit, version code, SHA-256).
+- **Launch audit** (2026-12-10, `fix/launch-audit`): purchases are one payout per attempt. A receipt settles an
+  attempt at once only when stamped at or after it began (`ClockTight` is gone); one stamped up to `ClockSlack`
+  earlier settles it only after `AmbiguousWait`, and then closes it. A new receipt no attempt is left to take is
+  never paid: it goes in `State.purchaseLog` (`Sim.PurchaseLog`, `PurchaseUnmatched`, `PurchaseRef` = the "CW-" code
+  the shop shows under YOUR PURCHASES ON THIS DEVICE). A store answer with no transaction id is never given a
+  made-up or guessed id: it goes through `Store.Deliver`. Accepting a cloud save carries open attempts across
+  (`Sim.CarryPurchases`). Adverts wait for Google's consent flow (`Ads.Start` -> UMP update, form if required,
+  `CanRequestAds` before the SDK starts or loads; Settings row when `Ads.PrivacyOptionsRequired`): the consent
+  message itself is made in the AdMob account (Privacy & messaging). CHALLENGE A FRIEND shows only when the
+  worker's `/shift/<id>` page answered this session (`Hud.GuestLinkLive`).
+- **Release recheck** (2026-12-10, `fix/billing-race`): an attempt's payout is kept in the save
+  (`State.settled`, `Sim.Settle`, `AttemptSettled`): `Grant` with an attempt that is already settled pays nothing and
+  writes the late transaction in the purchase record as not added, and such a transaction is never a `Candidate`
+  for a later attempt. The app reads receipts while `Sim.WatchingReceipts` (an attempt open, or one begun within
+  `PendingFor`), so a late receipt is recorded even with nothing pending. A challenge link opens the briefing card
+  (`Hud.OfferGuestFromLink`: READY, and the friend's score to beat from `?s=`, `Sim.GuestTargetFromLink`), never
+  the shift itself; the share link and the worker page carry `?s=<score>`.
+- **Co-op settlement** (worker `migrations/0004_coop_settle.sql`: `former`, `coop_final`): last week is counted over
+  the friends each player had when it ended, takes late reports for `COOP_LATE` (48 h; the game sends last week's
+  count as `prev` until acknowledged, `Sim.CoopOwed` / `AckCoopPrev`), then is written once and answered from
+  `coop_final` (`last.final`). Run the migration before deploying the worker.
+
+- **Final audit** (2026-12-11, `fix/final-audit`, `FinalAuditTests`): a save whose every copy is dated ahead of the
+  device clock (a wrong date, or moved on and back) is kept and dated now, never replaced by a new game
+  (`SaveSystem.Load`'s second pass); `Sim.SettleClock` (called where a save becomes the game) pulls back timers left
+  ahead. A cloud save with a `SaveProblem` is never adopted or offered. `SellAndMove` fills the tanks, clears UNDO and
+  is refused with a loan outstanding (`SellBlocked`). The guide and ambitions skip what the map's runway can never
+  take (`GoalPossible`, `SkipImpossibleGoals`, `AmbitionPossible`; `PerkOptions(toMap)` for the signature route).
+  `research_26` asks for every project (25; the id stays, Game Center ids can't change). Furniture sold within
+  `SellCountsBack` of being bought or upgraded gives back the rating and counts it earned (`PlacedAmenity.at`).
+  Streak gems roll over with the bonus (`DayReport.gemsCarried`). A receipt stamped before an attempt whose store
+  list was read is recorded as unplaced rather than dropped (`knewAtAttempt`, `SkewAllowed`). Starting a shift clears
+  `FlightState.shift` on stragglers. Time Warp also moves the next shift and the specialism cooldown. Photos are
+  pruned to the hall of fame's plus the newest `PhotosKept`; Erase everything deletes `Photos` and `Stars`. A watched
+  advert waits up to 1.5 s for its reward after closing (`Ads.AfterClose`); a failed consent update is retried.
+  View: `AirportView.DropStrays` removes aircraft whose flight is gone (a sale drops every flight with no
+  `FlightChanged`); `FlightState.total` is a phase's whole length, so a view made mid-phase starts where the aircraft
+  is. The shift panel sits under the ambition card. `Hud.OnDestroy` frees what the HUD made outside its canvas (the
+  placing ghost, passenger ring, photo and before/after textures); `GameRoot.Show` clears `CameraRig.Angle`. Android
+  back (`Hud.Back`) closes prompts, crate, incident, before/after and terminal cards, and leaves must-answer cards
+  alone. `AirportView` checks its rebuild key five times a second (a full rebuild measured 51 ms in the Editor).
+
+- **Challenge shift** (`Core/Sim.Guest.cs`, `GuestTests`, `UI/Hud.Guest.cs`): ninety seconds at a fixed airport that
+  is the same for everyone (`Sim.Guests`: `bowser`, `whiteout`, `stands`; the week's is `GuestOfWeek`). It is the
+  ordinary shift machinery with id `"guest"` on a state built by `Sim.GuestState(id)` (`State.guest` set: no arrivals,
+  weather turns, incidents or day's end). `GameRoot.BeginGuest` saves the player's airport, holds it in
+  `GameRoot.Home` (a simulation nobody listens to) and puts the challenge's on screen as `GameRoot.Sim`;
+  `EndGuest` brings it back. **Anything that saves, buys, reminds or reports uses `GameRoot.Home`** (Store,
+  Reminders, Telemetry, GameCenter, `Save`); HUD features that talk to a server check `GameRoot.Guesting`. Score
+  (`GuestOutcome`): 1000 a departure on time, 250 late, up to 240 for not keeping aircraft waiting, 10 a spare second
+  with all away; `GuestWhy` names the longest wait (`ShiftState.worstWait/Stand/Service`). The best is kept in the
+  player's save (`guestBest`, `NoteGuest`). The result card has RETRY (straight back in), CHALLENGE A FRIEND
+  (`GuestPicture`: a 1080 x 1350 card drawn by its own camera, shared with `GuestBrag` and `Hud.GuestWeb` + id) and
+  DONE. Links: `crosswind://shift/<id>` (iOS URL scheme, Android intent filter, `GameRoot.OnLink`) opens one
+  directly; the worker serves `/shift/<id>` (a page with that link and both stores). Changing a scenario changes
+  everyone's scores: tune with `GuestTests` (a quick hand clears all six with a few seconds spare, a slow one does
+  not) and keep `SHIFTS` in worker.js in step.
+
+## Running the airport (after 1.0)
+
+- **Dispatcher** (`Core/Sim.Dispatcher.cs`): after the first flight handled by hand (`DispatcherFlights`), a job whose
+  crew is busy, or that isn't wanted yet, can be queued (`Order`, `FlightState.orders`, `DispatcherSlots` = 2 + tower / 2);
+  the crew goes the moment it is free and the aircraft is ready (`Sends`). Managed services are never queued (their
+  manager sends them). `Dispatch` on a busy crew queues instead of refusing.
+- **Flight board** (`Hud.Board.cs`): a dispatch queue. Urgent rows (`QueueRank`) carry the stand, the next job as a
+  button (`JobFor`: SEND / QUEUE / QUEUED / BUSY) and the time left (`Sim.TimeLeft`); a tap anywhere else on the row
+  centres the aircraft and opens its card with the same button (`OpenFlight`, `Hud.Guide.cs`). The compact view stays.
+  Service bubbles show the same clock and a QUEUED state.
+- **First charter** (`Core/Sim.FirstCharter.cs`, `Hud.Charter.cs`; `State.firstCharter` is its stage): when contracts
+  open, one charter from an airline already flying here stays at the top of the market until signed. It is **not**
+  auto-placed: the player picks its stand and hour in the planner. When it has left, a card gives the three marks and
+  the decision behind each (`DebriefWhy`), then the airline offers two follow-ups (`CharterChoice`: the busiest part of
+  the day at `PeakPay`, or the quietest). Airports that already flew contracts skip it. Tests about the ordinary market
+  set `firstCharter = CharterOver`.
+- **Forecasts**: `RoutePay(route, terms, slot)` is the one multiplier both a landed flight (`Pay`) and the away
+  estimate (`IdleRate`) use. `HourlyCapacity(out limit)` counts service crews and names what limits the hour;
+  `PlanNote` says why AUTO PLAN left a route where it was. The AIRLINES sheet says on each route whether it flies
+  while away (`AwayNote`).
+- **Shifts** (`Core/Sim.Shifts.cs`, `Hud.Shift.cs`; `State.shift`): a wave of aircraft against a clock, offered one at
+  a time once the airport runs (`ShiftsOpen`) and waiting until started. Kinds come round in turn (`backlog` in rain,
+  `vip` with `Crews(Pushback)` held at 1, `freight` with the cargo terminal); an airport after the first opens with
+  its own (`opening`: the map's weather held, or twice the wave on Coral Cay and Meridian City). A shift's aircraft
+  (`FlightState.shift`) are never sent by managers while it runs (`Managed`), land ahead of the pattern, lead the
+  board, and their lateness is not held against the airline or the day. The clock is `ShiftSeconds` (what a wave
+  takes with every crew sent at once, half as much again; waves are trimmed to `ShiftLongest`). The panel under the
+  guide card is the offer, the running objective and the result. A standing order outranks a manager (`Sends`).
+- **Relocation perk** (`Core/Sim.Relocate.cs`; `State.perk`, `perkArg`, `blueprint`): `SellAndMove(map, perk, arg)`
+  takes one thing along, chosen on the sale card (`PerkOptions`): a manager (hired from the start at their level), a
+  signature route (`Signature`: signable whatever the stars, `SignaturePay`), or the terminal's blueprint (half
+  price per piece up to the old count, `BuildBlueprint` from the terminal catalogue). The next sale replaces it.
+- **Co-op's second half** (`Sim.Coop.cs`): each flight on time lengthens `coopStreak`; a joint tier needs its
+  passenger tier and a run of `CoopStreaks[i]` at any one airport of the group (`CoopPairGems`). The worker stores
+  `streak` and names the friend with the longest run and the one with the most passengers (`CoopHelpers`). Needs
+  worker migration `0003_coop_streak.sql`; against an older worker the run is your own.
+- **Planner** (`Hud.Ops.cs` `PlannerPage`, `Sim.PlanPreview`): a tap on an hour holds the picked contract there
+  (`_opsAimStand/_opsAimHour`): a ghost of the whole block, `+1`/`-1` on the bars, the stand's hours before and
+  after, then SET DOWN (or a second tap). Free hours are coloured by what the hour would become (fits, tight,
+  over). A tap on a day-part's band zooms the grid to its six hours (`_opsZoom`). `Glow` makes a graphic breathe.
+- **Terminal overlays** (`FloorMap`, `Hud.Needs.cs`): a tap on a rating lights the floor at once (no second tap);
+  QUEUES lights the parts of the hall and looks at the one holding the flow back; a want's map adds a bar across
+  each gate lounge (`Sim.GateState`: covered, uncovered, shut) and the card names the gates with none in reach
+  (`UncoveredGates`).
+- **Apron signals** (`World/StandSignals.cs`): unlit sprites, so they carry through night and weather. A bar and a
+  symbol at the head of each stand show its next job (`StateOf`: waiting for a crew, in hand, ready to go); guard
+  lights flash at the two holding points (painted in `AirportView`, on a black panel with red stop lights); `Halo`
+  is the pool of light under a working vehicle. Vehicles wear their department's colour on the roof (`Gse`) and are
+  drawn a fifth over scale.
+- **Approach view and moments** (`Scenery.Landmark`, tower caps in `AirportView`, `Sim.Moments.cs`, `Hud.Moments.cs`):
+  each map has a landmark beyond the north end of the runway and its own tower roof; photo mode's APPROACH angle
+  looks up the centre line at it. The first jet to park raises a card (`Sim.Moment`, `State.firstJet`), and the sale
+  card has LAST PHOTO; either picture's note (`State.photoNote`) goes into the hall of fame with the photo.
+- **Android / Google Play** (`docs/ANDROID.md`): `Tools/android-build.sh` builds `android/crosswind.aab` in batch
+  mode from the `../crosswind-android` checkout (`Editor/AndroidBuild.cs`). Android branches: `Ads`, `Reminders`,
+  `Store` (`GoogleKey`), `Hud.Back`, `Hud.Photo` share (`Plugins/Android/CrosswindShare.java`), `Device.Android` for
+  wording. No cloud save, Game Center or friends on Android yet.
+- **TestFlight builds go through Expo** (`.eas/build/ios-unity.yml`, `eas.json`, `app.json`; `docs/STORE.md`):
+  `Tools/ios-export.sh`, then `eas build -p ios --profile production --non-interactive --no-wait`. `app.json`'s
+  version must equal the game's. Ask before starting a build. Codemagic is the fallback.

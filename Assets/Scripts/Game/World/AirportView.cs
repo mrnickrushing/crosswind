@@ -34,6 +34,7 @@ namespace Crosswind.Game
             v.Rebuild();
             Life.Create(go.transform);
             WeatherFx.Create(go.transform);
+            StandSignals.Create(go.transform);
             Interior.Create(go.transform);
             foreach (var f in v._sim.State.flights) v.OnFlight(f);
             return v;
@@ -46,6 +47,15 @@ namespace Crosswind.Game
         }
 
         public IEnumerable<PlaneView> Planes { get { return _planes.Values; } }
+
+        float _keyIn;
+        readonly List<int> _strays = new List<int>();
+        void DropStrays(Sim s)
+        {
+            _strays.Clear();
+            foreach (var kv in _planes) if (kv.Value == null || !s.State.flights.Contains(kv.Value.Flight)) _strays.Add(kv.Key);
+            foreach (int id in _strays) { if (_planes[id] != null) Destroy(_planes[id].gameObject); _planes.Remove(id); }
+        }
 
         void OnFlight(FlightState f)
         {
@@ -118,9 +128,20 @@ namespace Crosswind.Game
         {
             // The levels that shape the airport, as one key: rebuild only when it changes.
             var s = _sim;
+            // Looked at five times a second, not every frame: the key is twenty look-ups and a string.
+            if (_built != null && (_keyIn -= Time.unscaledDeltaTime) > 0)
+            {
+                if (_planes.Count > 0 && _planes.Count != s.State.flights.Count) DropStrays(s);
+                if (_closed != null && _closed.activeSelf != s.RunwayClosed) _closed.SetActive(s.RunwayClosed);
+                return;
+            }
+            _keyIn = 0.2f;
             string key = s.Level("runway") + "|" + s.Level("stands") + "|" + s.Level("heavy") + "|" + s.Level("taxiways") + "|" + s.Level("tower") + "|" + s.Level("fuel") + "|" + s.Level("baggage") + "|"
                  + s.Level("catering") + "|" + s.Level("cleaning") + "|" + s.Level("pushback") + "|" + s.Level("deice") + "|" + s.Level("checkin") + "|" + s.Level("security") + "|" + s.Level("gates") + "|" + s.Level("shops") + "|" + s.Level("lounge") + "|" + s.Level("parking") + "|" + s.Level("hangar") + "|" + s.Level("cargo") + "|" + s.Level("ils") + "|" + s.Stars + "|" + s.State.map;
             if (key != _built) Rebuild();
+            // An airport sold for another keeps this view but drops every flight at once, with no word per flight: their
+            // aircraft (and trucks, and service bubbles) go with them rather than standing on the new apron.
+            if (_planes.Count > 0 && _planes.Count != s.State.flights.Count) DropStrays(s);
             if (_closed != null && _closed.activeSelf != s.RunwayClosed) _closed.SetActive(s.RunwayClosed);
             _built = key;
         }
@@ -174,31 +195,37 @@ namespace Crosswind.Game
                 mb.Smoothness = 0.08f;
                 mb.Box(new Vector3(40, -0.27f, 0), new Vector3(470, 0.5f, 470), ground);
             }
-            if (green) g.Rect("Grass", Layout.RunwayX, 0, w + 16, half * 2 + 34, -0.03f, 0, new Color(0.82f, 0.86f, 0.78f)); else mb.Box(new Vector3(Layout.RunwayX, -0.04f, 0), new Vector3(w + 14, 0.04f, half * 2 + 30), MeshBuilder.Darken(ground, 0.86f));
-            // (No mowing stripes across the whole country: only the runway strip is kept short.)
-
-            // Runway: grass strip, gravel, asphalt, then concrete with full markings.
+            // Runway: grass strip, gravel, asphalt, then concrete with full markings. Drawn at x: the runway, and from
+            // tower level 8 the parallel arrivals runway west of it (Layout.ArrivalX).
             Color surface = rl <= 1 ? Palette.GrassWorn : rl <= 2 ? Palette.Gravel : rl <= 9 ? Palette.Asphalt : Palette.AsphaltPale;
-            if (rl >= 3) { g.Rect("Asphalt", Layout.RunwayX, 0, w, half * 2, 0.03f); g.Rect("Tarmac", Layout.RunwayX, 0, w + 3, half * 2 + 6, 0.015f, 0, new Color(1.25f, 1.25f, 1.25f)); }
-            else mb.Box(new Vector3(Layout.RunwayX, 0.0f, 0), new Vector3(w, 0.06f, half * 2), surface);
-            if (rl >= 3)
+            void Strip(float x)
             {
-                for (float z = -half + 14; z < half - 14; z += 9) mb.Box(new Vector3(Layout.RunwayX, 0.04f, z), new Vector3(0.35f, 0.02f, 4.5f), Palette.Paint);
-                foreach (float e in new[] { -1f, 1f })
-                    for (int k = 0; k < 6; k++) mb.Box(new Vector3(Layout.RunwayX - w * 0.38f + k * w * 0.152f, 0.04f, e * (half - 5)), new Vector3(0.5f, 0.02f, 6f), Palette.Paint);
-                if (rl >= 6)
-                    foreach (float sx in new[] { -1f, 1f }) mb.Box(new Vector3(Layout.RunwayX + sx * (w * 0.5f - 0.4f), 0.04f, 0), new Vector3(0.25f, 0.02f, half * 2 - 4), Palette.Paint);
-            }
-            else
-                foreach (float e in new[] { -1f, 1f })   // a grass strip is marked by white boards at its corners
-                    foreach (float sx in new[] { -1f, 1f }) mb.Box(new Vector3(Layout.RunwayX + sx * w * 0.5f, 0.15f, e * half), new Vector3(0.9f, 0.3f, 0.5f), Palette.Paint);
-            if (rl >= 5)   // edge lights
-                for (float z = -half; z <= half; z += 10)
+                if (green) g.Rect("Grass", x, 0, w + 16, half * 2 + 34, -0.03f, 0, new Color(0.82f, 0.86f, 0.78f)); else mb.Box(new Vector3(x, -0.04f, 0), new Vector3(w + 14, 0.04f, half * 2 + 30), MeshBuilder.Darken(ground, 0.86f));
+
+                if (rl >= 3) { g.Rect("Asphalt", x, 0, w, half * 2, 0.03f); g.Rect("Tarmac", x, 0, w + 3, half * 2 + 6, 0.015f, 0, new Color(1.25f, 1.25f, 1.25f)); }
+                else mb.Box(new Vector3(x, 0.0f, 0), new Vector3(w, 0.06f, half * 2), surface);
+                if (rl >= 3)
                 {
-                    mb.Glow = true;
-                    foreach (float sx in new[] { -1f, 1f }) mb.Box(new Vector3(Layout.RunwayX + sx * (w * 0.5f + 0.6f), 0.2f, z), new Vector3(0.45f, 0.4f, 0.45f), Palette.Hex(0xFFE9A8));
-                    mb.Glow = false;
+                    for (float z = -half + 14; z < half - 14; z += 9) mb.Box(new Vector3(x, 0.04f, z), new Vector3(0.35f, 0.02f, 4.5f), Palette.Paint);
+                    foreach (float e in new[] { -1f, 1f })
+                        for (int k = 0; k < 6; k++) mb.Box(new Vector3(x - w * 0.38f + k * w * 0.152f, 0.04f, e * (half - 5)), new Vector3(0.5f, 0.02f, 6f), Palette.Paint);
+                    if (rl >= 6)
+                        foreach (float sx in new[] { -1f, 1f }) mb.Box(new Vector3(x + sx * (w * 0.5f - 0.4f), 0.04f, 0), new Vector3(0.25f, 0.02f, half * 2 - 4), Palette.Paint);
                 }
+                else
+                    foreach (float e in new[] { -1f, 1f })   // a grass strip is marked by white boards at its corners
+                        foreach (float sx in new[] { -1f, 1f }) mb.Box(new Vector3(x + sx * w * 0.5f, 0.15f, e * half), new Vector3(0.9f, 0.3f, 0.5f), Palette.Paint);
+                if (rl >= 5)   // edge lights
+                    for (float z = -half; z <= half; z += 10)
+                    {
+                        mb.Glow = true;
+                        foreach (float sx in new[] { -1f, 1f }) mb.Box(new Vector3(x + sx * (w * 0.5f + 0.6f), 0.2f, z), new Vector3(0.45f, 0.4f, 0.45f), Palette.Hex(0xFFE9A8));
+                        mb.Glow = false;
+                    }
+            }
+            // (No mowing stripes across the whole country: only the runway strips are kept short.)
+            Strip(Layout.RunwayX);
+            if (Layout.Parallel(s)) Strip(Layout.ArrivalX(s));
 
             // Taxiway and its links to the runway.
             int tl = s.Level("taxiways");
@@ -211,6 +238,16 @@ namespace Crosswind.Game
             foreach (float z in new[] { lineUp, exit })
                 if (taxiPaved) g.Rect("Tarmac", (Layout.RunwayX + Layout.TaxiX) * 0.5f, z, Layout.TaxiX - Layout.RunwayX, tw, 0.035f); else mb.Box(new Vector3((Layout.RunwayX + Layout.TaxiX) * 0.5f, 0.01f, z), new Vector3(Layout.TaxiX - Layout.RunwayX, 0.06f, tw), taxi);
             if (taxiPaved) mb.Box(new Vector3(Layout.TaxiX, 0.05f, (lineUp + Mathf.Max(exit, 46)) * 0.5f), new Vector3(0.2f, 0.02f, Mathf.Max(exit, 46) - lineUp), Palette.PaintYellow);
+            if (Layout.Parallel(s))
+            {
+                // The arrivals runway's exit: a link east across the grass to the departures runway, which arrivals cross.
+                float ax = Layout.ArrivalX(s), span = Layout.RunwayX - ax;
+                g.Rect("Tarmac", ax + span * 0.5f, exit, span, tw, 0.035f);
+                mb.Box(new Vector3(ax + span * 0.5f, 0.05f, exit), new Vector3(span - w, 0.02f, 0.2f), Palette.PaintYellow);
+                mb.Glow = true;
+                for (float x = ax + w * 0.5f + 2; x < Layout.RunwayX - w * 0.5f - 1; x += 4) mb.Box(new Vector3(x, 0.09f, exit), new Vector3(0.26f, 0.06f, 0.26f), Palette.Hex(0x4CFF7A));
+                mb.Glow = false;
+            }
             if (tl >= 2)
             {
                 mb.Glow = true;
@@ -220,6 +257,31 @@ namespace Crosswind.Game
                 for (float z = lineUp + 2; z <= Mathf.Max(exit, 46) - 2; z += 4) mb.Box(new Vector3(Layout.TaxiX, 0.09f, z), new Vector3(0.26f, 0.06f, 0.26f), Palette.Hex(0x4CFF7A));
                 foreach (float z in new[] { lineUp, exit })
                     for (float x = Layout.RunwayX + 6; x < Layout.TaxiX - 1; x += 4) mb.Box(new Vector3(x, 0.09f, z), new Vector3(0.26f, 0.06f, 0.26f), Palette.Hex(0x4CFF7A));
+                mb.Glow = false;
+            }
+
+            // The two holding points, where the links meet the runway: on a black panel so the paint reads on wet,
+            // frosted or snow-covered ground, two solid lines on the holding side and two broken ones on the runway's,
+            // a row of red stop lights in the pavement before the departure hold, and a guard-light post either side
+            // (their lamps flash: StandSignals).
+            {
+                float hw = Layout.RunwayWidth(s), hx = Layout.RunwayX + hw * 0.5f + 2.6f, span = tw - 0.3f;
+                foreach (float z in new[] { lineUp, exit })
+                {
+                    mb.Box(new Vector3(hx, 0.05f, z), new Vector3(2.3f, 0.02f, span + 0.5f), Palette.Hex(0x121417));
+                    foreach (float ox in new[] { 0.78f, 0.34f }) mb.Box(new Vector3(hx + ox, 0.062f, z), new Vector3(0.2f, 0.02f, span), Palette.PaintYellow);
+                    foreach (float ox in new[] { -0.34f, -0.78f })
+                        for (float dz = -span * 0.5f + 0.4f; dz < span * 0.5f - 0.3f; dz += 1.3f) mb.Box(new Vector3(hx + ox, 0.062f, z + dz + 0.15f), new Vector3(0.2f, 0.02f, 0.7f), Palette.PaintYellow);
+                    foreach (float side in new[] { -1f, 1f })
+                    {
+                        var gp = new Vector3(hx + 0.2f, 0, z + side * (StandSignals.HoldHalf(s) + 0.9f));
+                        mb.Box(gp + Vector3.up * 0.45f, new Vector3(0.16f, 0.9f, 0.16f), Palette.SteelDark);
+                        mb.Box(gp + Vector3.up * 1.25f, new Vector3(0.3f, 0.62f, 1.1f), Palette.Hex(0x16181B));
+                        mb.Box(gp + new Vector3(0, 1.62f, 0), new Vector3(0.5f, 0.06f, 1.2f), Palette.PaintYellow);
+                    }
+                }
+                mb.Glow = true;
+                for (float dz = -span * 0.5f + 0.3f; dz <= span * 0.5f - 0.2f; dz += 0.62f) mb.Box(new Vector3(hx + 1.3f, 0.09f, lineUp + dz), new Vector3(0.26f, 0.07f, 0.26f), Palette.Hex(0xFF3B30));
                 mb.Glow = false;
             }
 
@@ -312,22 +374,23 @@ namespace Crosswind.Game
             if (paved)
             {
                 // Chain-link fence along the airside boundary (posts and a faint mesh band).
-                float fx = Layout.RunwayX - w * 0.5f - 16, fz0 = -half - 30, fz1 = half + 30;
+                float fx = Layout.WestX(s) - w * 0.5f - 16, fz0 = -half - 30, fz1 = half + 30;
                 for (float z = fz0; z <= fz1; z += 6) mb.Box(new Vector3(fx, 1.1f, z), new Vector3(0.12f, 2.2f, 0.12f), Palette.Steel);
                 mb.Box(new Vector3(fx, 1.3f, (fz0 + fz1) * 0.5f), new Vector3(0.04f, 1.7f, fz1 - fz0), new Color(0.62f, 0.66f, 0.7f, 1));
             }
             if (rl >= 4)
             {
-                // Threshold numbers (blocks of paint), aiming points, and PAPI lights beside the touchdown zone.
+                // Threshold numbers (blocks of paint), aiming points, and PAPI lights beside the touchdown zone (both runways).
+                foreach (float rx in Layout.Parallel(s) ? new[] { Layout.RunwayX, Layout.ArrivalX(s) } : new[] { Layout.RunwayX })
                 foreach (float e in new[] { -1f, 1f })
                 {
                     foreach (float sx in new[] { -1f, 1f })
                     {
-                        mb.Box(new Vector3(Layout.RunwayX + sx * w * 0.14f, 0.045f, e * (half - 16)), new Vector3(w * 0.1f, 0.02f, 5f), Palette.Paint);
-                        mb.Box(new Vector3(Layout.RunwayX + sx * w * 0.27f, 0.045f, e * (half - 32)), new Vector3(w * 0.14f, 0.02f, 9f), Palette.Paint);
+                        mb.Box(new Vector3(rx + sx * w * 0.14f, 0.045f, e * (half - 16)), new Vector3(w * 0.1f, 0.02f, 5f), Palette.Paint);
+                        mb.Box(new Vector3(rx + sx * w * 0.27f, 0.045f, e * (half - 32)), new Vector3(w * 0.14f, 0.02f, 9f), Palette.Paint);
                     }
                     for (int k = 0; k < 4; k++)
-                        mb.Box(new Vector3(Layout.RunwayX - w * 0.5f - 3 - k * 1.3f, 0.3f, e * (half - 30)), new Vector3(0.7f, 0.5f, 0.7f), k < 2 ? Palette.Hex(0xE8372E) : Palette.White);
+                        mb.Box(new Vector3(rx - w * 0.5f - 3 - k * 1.3f, 0.3f, e * (half - 30)), new Vector3(0.7f, 0.5f, 0.7f), k < 2 ? Palette.Hex(0xE8372E) : Palette.White);
                 }
             }
             if (paved)
@@ -554,7 +617,7 @@ namespace Crosswind.Game
             {
                 // Approach lights off the south end, and the radar by the tower.
                 for (int k = 1; k <= 4 + s.Level("ils"); k++)
-                    mb.Box(new Vector3(Layout.RunwayX, 0.4f, -half - k * 7), new Vector3(k % 3 == 0 ? 6 : 0.4f, 0.8f, 0.4f), Palette.PaintYellow);
+                    mb.Box(new Vector3(Layout.ArrivalX(s), 0.4f, -half - k * 7), new Vector3(k % 3 == 0 ? 6 : 0.4f, 0.8f, 0.4f), Palette.PaintYellow);
             }
 
             // Tower: a tapered concrete shaft, a base building, a glass cab with a walkway, antennas and a beacon.
@@ -597,11 +660,53 @@ namespace Crosswind.Game
             }
             mb.Cylinder(tp + Vector3.up * (th + 1.4f), tp + Vector3.up * (th + 1.46f), 3.66f, 3.66f, 14, Palette.Steel, false);
             mb.Cylinder(tp + Vector3.up * (th + 3.3f), tp + Vector3.up * (th + 3.36f), 3.9f, 3.9f, 14, Palette.Hex(0xC9CED3));
-            // Radar: a pedestal and a curved bar antenna (it faces down the runway).
-            mb.Cylinder(tp + new Vector3(0, th + 4.2f, 0), tp + new Vector3(0, th + 5.0f, 0), 0.14f, 6, Palette.Steel);
-            mb.Push().Translate(tp + new Vector3(0, th + 5.1f, 0)).RotateY(25);
-            mb.Box(Vector3.zero, new Vector3(3.2f, 0.5f, 0.12f), Palette.Hex(0xE8372E)); mb.Box(new Vector3(0, 0.05f, 0.2f), new Vector3(2.8f, 0.3f, 0.3f), Palette.Hex(0xD9D9D9));
-            mb.Pop();
+            // The roof is the airport's own, so the tower's outline says where you are: a radar on the meadow, a wide
+            // thatched cone on the island, a steep chalet roof in the mountains, a glass crown and spire in the capital,
+            // a radome in the Arctic, a sandstone dome with a gold finial in the desert.
+            var cap = tp + Vector3.up * (th + 3.36f);
+            switch (s.State.map)
+            {
+                case "coral":
+                    mb.Smoothness = 0.05f;
+                    mb.Cylinder(cap, cap + Vector3.up * 3.6f, 5.6f, 0.5f, 14, Palette.Hex(0xC9A45C));
+                    mb.Cylinder(cap + Vector3.up * 0.02f, cap + Vector3.up * 0.3f, 5.75f, 5.6f, 14, Palette.Hex(0x9C7A3C));
+                    mb.Cylinder(cap + Vector3.up * 3.6f, cap + Vector3.up * 4.6f, 0.5f, 0.2f, 6, Palette.Hex(0x7A5A2A));
+                    break;
+                case "alpine":
+                    mb.Smoothness = 0.1f;
+                    mb.Push().Translate(cap).RotateY(45);
+                    mb.Cylinder(Vector3.zero, Vector3.up * 6.2f, 5.6f, 0.25f, 4, Palette.Hex(0x7A3B2E));
+                    mb.Cylinder(Vector3.up * 3.3f, Vector3.up * 6.3f, 2.72f, 0.3f, 4, Palette.Hex(0xF2F5F8));            // snow on the upper half
+                    mb.Pop();
+                    mb.Cylinder(cap + Vector3.up * 6.2f, cap + Vector3.up * 8.4f, 0.08f, 4, Palette.Steel);
+                    break;
+                case "metro":
+                    mb.Smoothness = 0.9f;
+                    mb.Cylinder(cap, cap + Vector3.up * 2.2f, 3.3f, 2.2f, 10, Palette.Hex(0x4E90B8));
+                    mb.Smoothness = 0.5f;
+                    mb.Cylinder(cap + Vector3.up * 2.2f, cap + Vector3.up * 2.5f, 2.5f, 2.5f, 10, Palette.Hex(0xC9CED3));
+                    mb.Cylinder(cap + Vector3.up * 2.5f, cap + Vector3.up * 11.5f, 0.7f, 0.06f, 6, Palette.Hex(0xD9DEE3));
+                    mb.Glow = true; mb.Sphere(cap + Vector3.up * 11.6f, Vector3.one * 0.32f, 6, Palette.Hex(0xFF4A3A)); mb.Cylinder(cap + Vector3.up * 2.5f, cap + Vector3.up * 2.75f, 2.2f, 2.2f, 10, Palette.Hex(0x9FE0FF)); mb.Glow = false;
+                    break;
+                case "polar":
+                    mb.Smoothness = 0.35f;
+                    mb.Sphere(cap + Vector3.up * 2.3f, Vector3.one * 3.4f, 12, Palette.Hex(0xF4F6F8));
+                    mb.Cylinder(cap, cap + Vector3.up * 0.7f, 3.0f, 3.1f, 12, Palette.Hex(0xE8552E));
+                    mb.Cylinder(cap + Vector3.up * 2.2f, cap + Vector3.up * 2.5f, 3.42f, 3.42f, 12, Palette.Hex(0xE8552E));
+                    break;
+                case "dune":
+                    mb.Smoothness = 0.12f;
+                    mb.Cylinder(cap, cap + Vector3.up * 0.5f, 4.4f, 4.2f, 14, Palette.Hex(0xC79A62));
+                    mb.Sphere(cap + Vector3.up * 1.2f, new Vector3(3.3f, 3.0f, 3.3f), 12, Palette.Hex(0xE2BE8A));
+                    mb.Mat(0.8f, 0.9f); mb.Cylinder(cap + Vector3.up * 4.0f, cap + Vector3.up * 6.2f, 0.3f, 0.03f, 6, Palette.Hex(0xE8B93A)); mb.Sphere(cap + Vector3.up * 4.3f, Vector3.one * 0.5f, 6, Palette.Hex(0xE8B93A)); mb.Mat(0.3f);
+                    break;
+                default:
+                    // Radar: a pedestal and a curved bar antenna (it faces down the runway).
+                    // The antenna itself turns (Life.Radar, at TowerTop): only its pedestal is part of the roof. A second,
+                    // fixed bar used to be drawn here and the turning one swept through it.
+                    mb.Cylinder(tp + new Vector3(0, th + 4.0f, 0), tp + new Vector3(0, th + 4.4f, 0), 0.2f, 6, Palette.Steel);
+                    break;
+            }
             mb.Smoothness = 0.3f;
 
             // A windsock by the runway: every airfield has one.
@@ -611,7 +716,7 @@ namespace Crosswind.Game
 
             // The country round the field, right up to the fence: four blocks (west, east, south, north) and, landside,
             // the land past either end of the town. Each map fills them its own way (see Scenery).
-            float clearX0 = Layout.RunwayX - 26, clearX1 = roadX + 132, clearZ0 = Mathf.Min(-half - 90, -175), clearZ1 = half + 114;
+            float clearX0 = Layout.WestX(s) - 26, clearX1 = roadX + 132, clearZ0 = Mathf.Min(-half - 90, -175), clearZ1 = half + 114;
             float townZ1 = -150 + (blocks / 5 + 1) * 24 + 14;
             var country = new List<Rect>
             {
@@ -623,7 +728,7 @@ namespace Crosswind.Game
             Scenery.Build(mb, g, map, country, ground, tree);
             // The airside fence: posts and a top rail round the runway and the apron.
             {
-                float fx0 = Layout.RunwayX - 24, fx1 = termX - 1, fz0 = -half - 88, fz1 = half + 112;
+                float fx0 = Layout.WestX(s) - 24, fx1 = termX - 1, fz0 = -half - 88, fz1 = half + 112;
                 mb.Smoothness = 0.4f;
                 Color post = Palette.Hex(0x8C949C);
                 void Run(Vector3 a, Vector3 b)

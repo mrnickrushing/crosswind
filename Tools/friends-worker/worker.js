@@ -1,15 +1,24 @@
-// Crosswind friends: sign in with an opaque account id, get a short friend code, add friends by code and see their
-// airports (Game/Platform/FriendsClient.cs; rules shared with Core/Friends.cs). Stored in D1 (schema.sql). The account
-// id and the bearer token are kept only as SHA-256 hashes; no IPs, emails or other request details are stored or
+// Crosswind friends: sign in with Apple, get a short friend code, add friends by code and see their airports
+// (Game/Platform/FriendsClient.cs; rules shared with Core/Friends.cs). Stored in D1 (schema.sql). Registering needs an
+// Apple identity token, checked here against Apple's published keys (issuer, audience = the app's bundle id, expiry):
+// the account is the token's subject, never an id the caller names. Each device gets its own session token
+// (sessions), revoked by signing out there or by deleting the account. The account id and the session tokens are kept
+// only as SHA-256 hashes; no IPs, emails or other request details are stored or
 // logged. The only free text is the display name, cleaned and screened by cleanName; players can block and report
 // one another (blocks, reports). The co-op week (coop): each player's passengers this week, summed over them and their
 // mutual friends (Core/Sim.Coop.cs claims the tiers). See README.md.
 
+const APPLE_ISSUER = "https://appleid.apple.com", APPLE_KEYS = "https://appleid.apple.com/auth/keys";
+const APP_IDS = ["com.rushingtech.crosswind"];   // the audience an identity token must be for
+const MAX_SESSIONS = 10;                          // devices signed in at once; the oldest goes when an eleventh signs in
 const MAX_BODY = 4 * 1024, MAX_FRIENDS = 50, NAME_MAX = 20, MAP_MAX = 24;
-const MAX_STARS = 99, MAX_FLIGHTS = 2_000_000_000, MAX_PASSENGERS = 2_000_000_000;
+const MAX_STARS = 99, MAX_FLIGHTS = 2_000_000_000, MAX_PASSENGERS = 2_000_000_000, MAX_STREAK = 1_000_000;
 // The co-op week's tiers for one player; each other member adds four fifths. Keep in step with Sim.CoopBase and
 // Sim.CoopTarget (Core/Sim.Coop.cs): the game claims by its own copy, these are reported for anyone reading the reply.
 const COOP_BASE = [2500, 10000, 30000, 80000], COOP_MAX_MEMBERS = MAX_FRIENDS + 1;
+// A week that has ended still takes reports for two days (a Sunday played offline, sent on Monday), then it is final.
+// Ended friendships are kept three weeks, long enough for any week they were part of to be settled.
+const COOP_LATE = 48 * 3600, FORMER_KEPT = 21 * 86400;
 const ALPHABET = "ABCDEFGHJKLMNPQRSTUVWXYZ23456789";   // no 0/O/1/I; 32 symbols, so a byte maps onto it evenly
 const CODE_LEN = 6;
 const DEFAULT_NAME = "Airport Manager";
@@ -44,6 +53,7 @@ export default {
 async function route(req, env) {
   const path = new URL(req.url).pathname;
   if (path === "/v1/health") return new Response("ok");
+  if (path.startsWith("/shift/")) return shiftPage(path.slice(7), new URL(req.url).searchParams.get("s"));
 
   if (path === "/v1/friends") {
     if (req.method !== "GET") return fail(405, "GET only");
@@ -52,7 +62,7 @@ async function route(req, env) {
     return listFriends(env, me);
   }
 
-  const handler = { "/v1/register": register, "/v1/profile": profile, "/v1/friends/add": add,
+  const handler = { "/v1/register": register, "/v1/signout": signout, "/v1/profile": profile, "/v1/friends/add": add,
     "/v1/friends/remove": remove, "/v1/friends/block": block, "/v1/friends/report": report, "/v1/coop/report": coopReport, "/v1/delete": del }[path];
   if (!handler) return fail(404, "Not found");
   if (req.method !== "POST") return fail(405, "POST only");
@@ -73,26 +83,84 @@ async function route(req, env) {
 
 async function register(req, env, body) {
   if (await limited(req, "register")) return fail(429, "Too many tries, wait a few minutes");
-  const account = body.account;
-  if (typeof account !== "string" || account.length < 8 || account.length > 256) return fail(422, "Bad account");
-  const accountHash = await sha256("account:" + account);
+  // The account is whoever Apple says signed in. A game too old to send a token is asked to update.
+  if (typeof body.identityToken !== "string") return fail(426, "Update Crosswind to sign in to Friends");
+  const account = await appleSubject(body.identityToken);
+  if (!account) return fail(401, "Sign in with Apple again");
+  const accountHash = await sha256("account:" + account);   // as before: the Apple user id is the token's subject
   const token = randomHex(32), tokenHash = await sha256(token);
   const p = cleanProfile(body), t = now();
 
   for (let tries = 0; tries < 8; tries++) {
     try {
-      // An account that exists keeps its code and gets a new token (the old one stops working).
+      // An account that exists keeps its code; this device gets a session of its own and every other device keeps its.
+      // (players.token is the first session's hash, kept only because the column is NOT NULL UNIQUE.)
       const row = await env.DB.prepare(
         "INSERT INTO players (account, token, code, name, map, stars, flights, created, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) " +
-        "ON CONFLICT(account) DO UPDATE SET token = excluded.token, name = excluded.name, map = excluded.map, " +
-        "stars = excluded.stars, flights = excluded.flights, last_seen = excluded.last_seen RETURNING code")
+        "ON CONFLICT(account) DO UPDATE SET name = excluded.name, map = excluded.map, " +
+        "stars = excluded.stars, flights = excluded.flights, last_seen = excluded.last_seen RETURNING id, code")
         .bind(accountHash, tokenHash, newCode(), p.name, p.map, p.stars, p.flights, t, t).first();
+      await env.DB.batch([
+        env.DB.prepare("INSERT INTO sessions (token, player, created, last_used) VALUES (?, ?, ?, ?)").bind(tokenHash, row.id, t, t),
+        env.DB.prepare("DELETE FROM sessions WHERE player = ?1 AND token NOT IN (SELECT token FROM sessions WHERE player = ?1 ORDER BY created DESC, rowid DESC LIMIT ?2)")
+          .bind(row.id, MAX_SESSIONS),
+      ]);
       return json({ code: row.code, token });
     } catch (e) {
       if (!String(e && e.message).includes("UNIQUE")) throw e;   // the new code was taken: draw another
     }
   }
   return fail(503, "Try again");
+}
+
+// Ends this device's session only (signing out here); other devices stay signed in.
+async function signout(req, env) {
+  const m = /^Bearer ([0-9a-f]{64})$/.exec(req.headers.get("Authorization") || "");
+  if (m) await env.DB.prepare("DELETE FROM sessions WHERE token = ?").bind(await sha256(m[1])).run();
+  return json({ ok: true });
+}
+
+// ---- Sign in with Apple: the identity token (a JWT signed RS256 by one of Apple's published keys) ----
+
+let appleKeys = null, appleKeysAt = 0;
+
+async function appleKey(kid, again) {
+  if (!appleKeys || again || Date.now() - appleKeysAt > 3600_000) {
+    const res = await fetch(APPLE_KEYS);
+    if (!res.ok) return null;
+    const set = await res.json();
+    appleKeys = new Map((set.keys || []).map(k => [k.kid, k])); appleKeysAt = Date.now();
+  }
+  return appleKeys.get(kid) || null;
+}
+
+function b64url(s) {
+  const bin = atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4));
+  return Uint8Array.from(bin, c => c.charCodeAt(0));
+}
+
+// The Apple user id (the token's subject) when the token is genuine, unexpired and issued for this app; else null.
+async function appleSubject(jwt) {
+  if (jwt.length > 3000) return null;
+  const parts = jwt.split(".");
+  if (parts.length !== 3) return null;
+  let head, claims;
+  try { head = JSON.parse(new TextDecoder().decode(b64url(parts[0]))); claims = JSON.parse(new TextDecoder().decode(b64url(parts[1]))); }
+  catch { return null; }
+  if (!head || head.alg !== "RS256" || typeof head.kid !== "string" || !claims || typeof claims !== "object") return null;
+  let jwk = await appleKey(head.kid, false);
+  if (!jwk) jwk = await appleKey(head.kid, true);   // Apple rotates keys: one not seen yet means fetch the set again
+  if (!jwk) return null;
+  const key = await crypto.subtle.importKey("jwk", { kty: jwk.kty, n: jwk.n, e: jwk.e, alg: "RS256", ext: true },
+    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
+  const ok = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, b64url(parts[2]), new TextEncoder().encode(parts[0] + "." + parts[1]));
+  if (!ok) return null;
+  const t = now(), aud = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
+  if (claims.iss !== APPLE_ISSUER || !aud.some(a => APP_IDS.includes(a))) return null;
+  if (typeof claims.exp !== "number" || claims.exp < t - 60) return null;
+  if (typeof claims.iat === "number" && claims.iat > t + 300) return null;
+  if (typeof claims.sub !== "string" || claims.sub.length < 8 || claims.sub.length > 256) return null;
+  return claims.sub;
 }
 
 async function profile(_req, env, body, me) {
@@ -129,10 +197,7 @@ async function add(req, env, body, me) {
 async function remove(_req, env, body, me) {
   const code = validCode(body.code);
   const other = code ? await env.DB.prepare("SELECT id FROM players WHERE code = ?").bind(code).first() : null;
-  if (other) {
-    const del = env.DB.prepare("DELETE FROM friends WHERE player = ? AND friend = ?");
-    await env.DB.batch([del.bind(me.id, other.id), del.bind(other.id, me.id)]);
-  }
+  if (other) await env.DB.batch(endFriendship(env, me.id, other.id));
   return json({ ok: true });   // also when there was nothing to remove: the list ends up the same
 }
 
@@ -140,10 +205,19 @@ async function remove(_req, env, body, me) {
 async function block(_req, env, body, me) {
   const other = await byCode(env, body.code);
   if (!other || other.id === me.id) return fail(404, "No airport has that code");
-  const del = env.DB.prepare("DELETE FROM friends WHERE player = ? AND friend = ?");
-  await env.DB.batch([del.bind(me.id, other.id), del.bind(other.id, me.id),
+  await env.DB.batch([...endFriendship(env, me.id, other.id),
     env.DB.prepare("INSERT OR IGNORE INTO blocks (player, blocked, added) VALUES (?, ?, ?)").bind(me.id, other.id, now())]);
   return json({ ok: true });
+}
+
+// Ends a friendship both ways. The two rows are kept in `former` for three weeks, with when it began and ended: a
+// co-op week that had already closed is still counted over the friends each player had then (coopReport).
+function endFriendship(env, a, b) {
+  const t = now();
+  const keep = env.DB.prepare("INSERT OR IGNORE INTO former (player, friend, added, ended) SELECT player, friend, added, ?3 FROM friends WHERE player = ?1 AND friend = ?2");
+  const del = env.DB.prepare("DELETE FROM friends WHERE player = ? AND friend = ?");
+  return [keep.bind(a, b, t), keep.bind(b, a, t), del.bind(a, b), del.bind(b, a),
+    env.DB.prepare("DELETE FROM former WHERE ended < ?").bind(t - FORMER_KEPT)];
 }
 
 // A block, plus a note for the developer to look at: the name as it was shown, so it can be cleared or the
@@ -170,28 +244,100 @@ async function listFriends(env, me) {
   return json({ friends: rows.results.map(publicRow) });
 }
 
-// The co-op week: stores this player's passengers for the week (never lowered within it: a second device or an older
-// save reporting less leaves the best count) and answers with the group's total over them and their mutual friends
-// who flew this week. Only totals and a head count go back, nothing about any one friend. The week is the game's
-// (Sim.Week: days since 1970, turning on Monday), which may be one either side of the server's own.
+// The co-op week: stores this player's passengers and best on-time streak for the week (never lowered within it: a
+// second device or an older save reporting less leaves the best) and answers with the group's total over them and
+// their mutual friends who flew this week, and a head count. For the week's two halves (Sim.Coop: passengers
+// together, and a streak at any one airport) it also names who helped: the mutual friend with the longest streak
+// and the one who handled the most passengers, by the display names the caller already sees in their friends list.
+// The week is the game's (Sim.Week: days since 1970, turning on Monday), which may be one either side of the server's.
+//
+// A week that has ended (`last` in the reply: the week before the one reported):
+//   - its group is the mutual friends the player had when it ended (weekEnd), so adding or removing a friend
+//     afterwards changes nothing about it;
+//   - reports for it are still taken for COOP_LATE seconds after it ended (`prev` in the body: what the game played
+//     offline at the end of that week and could not send), never lowered;
+//   - after that it is written to coop_final once and answered from there for good (`final: true`).
 async function coopReport(req, env, body, me) {
   if (await limited(req, "coop")) return fail(429, "Too many tries, wait a few minutes");
-  const current = weekOf(now()), week = body.week;
+  const t = now(), current = weekOf(t), week = body.week;
   if (!Number.isInteger(week) || Math.abs(week - current) > 1) return fail(422, "Check the date on your device");
-  const passengers = clamp(body.passengers, MAX_PASSENGERS);
-  const [, , sums] = await env.DB.batch([
-    env.DB.prepare("INSERT INTO coop (player, week, passengers, updated) VALUES (?, ?, ?, ?) " +
-      "ON CONFLICT(player, week) DO UPDATE SET passengers = MAX(passengers, excluded.passengers), updated = excluded.updated")
-      .bind(me.id, week, passengers, now()),
+  const passengers = clamp(body.passengers, MAX_PASSENGERS), streak = clamp(body.streak, MAX_STREAK);
+  const open = w => t < weekEnd(w) + COOP_LATE;
+  const upsert = "INSERT INTO coop (player, week, passengers, streak, updated) VALUES (?, ?, ?, ?, ?) " +
+    "ON CONFLICT(player, week) DO UPDATE SET passengers = MAX(passengers, excluded.passengers), streak = MAX(streak, excluded.streak), updated = excluded.updated";
+  const nothing = env.DB.prepare("SELECT 1");
+  const prev = body.prev && typeof body.prev === "object" && body.prev.week === week - 1 && open(week - 1) ? body.prev : null;
+  const mutual = "FROM friends f JOIN friends b ON b.player = f.friend AND b.friend = f.player " +
+    "JOIN coop c ON c.player = f.friend AND c.week = ?2 JOIN players p ON p.id = f.friend WHERE f.player = ?1 ";
+  // Friendships as they stood at ?3: those still standing that began by then, and those ended since.
+  const then = "(SELECT player, friend FROM friends WHERE added <= ?3 UNION SELECT player, friend FROM former WHERE added <= ?3 AND ended > ?3)";
+  const [, , , sums, best, top, last, frozen] = await env.DB.batch([
+    open(week) ? env.DB.prepare(upsert).bind(me.id, week, passengers, streak, t) : nothing,   // a closed week takes no more
+    prev ? env.DB.prepare(upsert).bind(me.id, week - 1, clamp(prev.passengers, MAX_PASSENGERS), clamp(prev.streak, MAX_STREAK), t) : nothing,
     env.DB.prepare("DELETE FROM coop WHERE player = ? AND week < ?").bind(me.id, current - 2),   // old weeks: nothing reads them
     env.DB.prepare(
-      "SELECT (SELECT passengers FROM coop WHERE player = ?1 AND week = ?2) AS mine, COALESCE(SUM(c.passengers), 0) AS friends, " +
+      "SELECT (SELECT passengers FROM coop WHERE player = ?1 AND week = ?2) AS mine, (SELECT streak FROM coop WHERE player = ?1 AND week = ?2) AS streak, COALESCE(SUM(c.passengers), 0) AS friends, " +
       "COUNT(c.player) AS active FROM friends f JOIN friends b ON b.player = f.friend AND b.friend = f.player " +
       "JOIN coop c ON c.player = f.friend AND c.week = ?2 AND c.passengers > 0 WHERE f.player = ?1").bind(me.id, week),
+    env.DB.prepare("SELECT p.name AS name, c.streak AS n " + mutual + "AND c.streak > 0 ORDER BY c.streak DESC, p.name LIMIT 1").bind(me.id, week),
+    env.DB.prepare("SELECT p.name AS name, c.passengers AS n " + mutual + "AND c.passengers > 0 ORDER BY c.passengers DESC, p.name LIMIT 1").bind(me.id, week),
+    env.DB.prepare(
+      "SELECT (SELECT passengers FROM coop WHERE player = ?1 AND week = ?2) AS mine, (SELECT streak FROM coop WHERE player = ?1 AND week = ?2) AS streak, COALESCE(SUM(c.passengers), 0) AS friends, " +
+      "COUNT(c.player) AS active, COALESCE(MAX(c.streak), 0) AS friendStreak FROM " + then + " f JOIN " + then + " b ON b.player = f.friend AND b.friend = f.player " +
+      "JOIN coop c ON c.player = f.friend AND c.week = ?2 AND c.passengers > 0 WHERE f.player = ?1").bind(me.id, week - 1, weekEnd(week - 1)),
+    env.DB.prepare("SELECT mine, total, members, streak, friend_streak AS friendStreak FROM coop_final WHERE player = ? AND week = ?").bind(me.id, week - 1),
   ]);
-  const row = sums.results[0] || {};
+  const row = sums.results[0] || {}, b = best.results[0] || {}, tp = top.results[0] || {};
   const mine = row.mine || 0, members = Math.min(COOP_MAX_MEMBERS, 1 + (row.active || 0));
-  return json({ ok: true, week, mine, total: mine + (row.friends || 0), members, tiers: coopTiers(members) });
+  let final = frozen.results[0], settled = !!final;
+  if (!final) {
+    const l = last.results[0] || {}, lastMine = l.mine || 0;
+    final = { mine: lastMine, total: lastMine + (l.friends || 0), members: Math.min(COOP_MAX_MEMBERS, 1 + (l.active || 0)), streak: l.streak || 0, friendStreak: l.friendStreak || 0 };
+    if (!open(week - 1)) {     // late reports are over: this is how the week finished, for good
+      await env.DB.batch([
+        env.DB.prepare("INSERT OR IGNORE INTO coop_final (player, week, mine, total, members, streak, friend_streak, settled) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
+          .bind(me.id, week - 1, final.mine, final.total, final.members, final.streak, final.friendStreak, t),
+        env.DB.prepare("DELETE FROM coop_final WHERE player = ? AND week < ?").bind(me.id, current - 3),
+      ]);
+      settled = true;
+    }
+  }
+  return json({ ok: true, week, mine, total: mine + (row.friends || 0), members, tiers: coopTiers(members),
+    streak: row.streak || 0, friendStreak: b.n || 0, streakBy: b.name || "", topName: tp.name || "", topPassengers: tp.n || 0,
+    last: { week: week - 1, mine: final.mine, total: final.total, members: final.members, streak: final.streak, friendStreak: final.friendStreak, final: settled } });
+}
+
+// A shared challenge shift (the game's CHALLENGE A FRIEND; Core/Sim.Guest.cs has the same three). A page anyone can
+// open: it says what the challenge is, opens the game on it (crosswind://shift/<id>) and links both stores. It reads
+// and stores nothing, and sets no cookie.
+const SHIFTS = {
+  bowser: { name: "One Bowser", twist: "One fuel truck for six aircraft. Decide who it goes to first." },
+  whiteout: { name: "Whiteout", twist: "Snow: every aircraft is sprayed before it leaves, and the spray has one queue." },
+  stands: { name: "Two Stands", twist: "One stand is shut: six aircraft share the other two." },
+};
+const APP_STORE = "https://apps.apple.com/app/id6833564340", PLAY_STORE = "https://play.google.com/store/apps/details?id=com.rushingtech.crosswind";
+
+function shiftPage(id, s0) {
+  // "?s=5240": the sender's score, shown as the one to beat and passed on to the game. Digits only, or it is ignored.
+  const target = typeof s0 === "string" && /^[1-9][0-9]{0,4}$/.test(s0) ? Number(s0) : 0;
+  const q = target ? "?s=" + target : "";
+  const s = Object.hasOwn(SHIFTS, id) ? SHIFTS[id] : null;
+  if (!s) return new Response("Not found", { status: 404, headers: { "Content-Type": "text/plain; charset=utf-8" } });
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Crosswind challenge shift: ${s.name}</title>
+<meta property="og:title" content="Beat my shift: ${s.name}"><meta property="og:description" content="Ninety seconds, six aircraft, the same for everyone. ${s.twist}">
+<style>body{margin:0;background:#0d121c;color:#fff;font:18px/1.5 system-ui,sans-serif;display:grid;place-items:center;min-height:100vh}
+main{max-width:30rem;padding:2rem}small{color:#5cc7ff;letter-spacing:.08em;font-weight:700}h1{font-size:3rem;line-height:1.05;margin:.3rem 0 1rem;text-transform:uppercase}
+p{color:#ffffffd0}a{display:block;margin:.8rem 0;padding:1rem;border-radius:.8rem;text-align:center;font-weight:700;text-decoration:none;color:#fff;background:#1c2634}
+a.go{background:#40b86b;font-size:1.3rem}</style></head><body><main>
+<small>CROSSWIND · CHALLENGE SHIFT</small><h1>${s.name}</h1>
+<p>${s.twist}</p><p>Ninety seconds, six aircraft, the same airport for everyone. No account needed.</p>
+${target ? `<p><b>Score to beat: ${target.toLocaleString("en-US")}</b></p>` : ""}<a class="go" href="crosswind://shift/${id}${q}">Play this shift</a>
+<p><b>Have Crosswind already?</b> The button above opens this shift in the game. <b>New here?</b> Get the game below, open it once, then come back to this page and tap the button: the link keeps working.</p>
+<a href="${APP_STORE}">Get Crosswind for iPhone and iPad</a><a href="${PLAY_STORE}">Get Crosswind for Android</a>
+</main></body></html>`;
+  return new Response(html, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "public, max-age=3600",
+    "Content-Security-Policy": "default-src 'none'; style-src 'unsafe-inline'", "X-Content-Type-Options": "nosniff", "Referrer-Policy": "no-referrer" } });
 }
 
 function coopTiers(members) {
@@ -201,16 +347,58 @@ function coopTiers(members) {
 
 // Sim.Week: whole days since 1970 (UTC), weeks turning over on Monday (day 0 was a Thursday).
 function weekOf(unix) { return Math.floor((Math.floor(unix / 86400) + 3) / 7); }
+// The unix second a week ends (UTC): the start of the next one.
+function weekEnd(week) { return ((week + 1) * 7 - 3) * 86400; }
 
-async function del(_req, env, _body, me) {
+// Deleting the account also ends Sign in with Apple for this app (Apple's account-deletion rule): the game sends a
+// fresh authorization code with the request, the worker exchanges it for a refresh token and revokes that at once.
+// Nothing of it is stored. It needs the app's Sign in with Apple key as secrets (APPLE_TEAM_ID, APPLE_KEY_ID,
+// APPLE_PRIVATE_KEY: the .p8's text); without them, or if Apple can't be reached, the account is still erased here
+// and the reply says the Apple side was not revoked (`appleRevoked: false`), so the game can tell the player how to
+// do it in Settings.
+async function del(_req, env, body, me) {
+  let appleRevoked = false;
+  try { appleRevoked = await revokeApple(env, body && body.code); } catch { appleRevoked = false; }
   await env.DB.batch([
     env.DB.prepare("DELETE FROM coop WHERE player = ?").bind(me.id),
+    env.DB.prepare("DELETE FROM coop_final WHERE player = ?").bind(me.id),
+    env.DB.prepare("DELETE FROM former WHERE player = ?1 OR friend = ?1").bind(me.id),
     env.DB.prepare("DELETE FROM friends WHERE player = ?1 OR friend = ?1").bind(me.id),
     env.DB.prepare("DELETE FROM blocks WHERE player = ?1 OR blocked = ?1").bind(me.id),
     env.DB.prepare("DELETE FROM reports WHERE reporter = ?1 OR reported = ?1").bind(me.id),
+    env.DB.prepare("DELETE FROM sessions WHERE player = ?").bind(me.id),
     env.DB.prepare("DELETE FROM players WHERE id = ?").bind(me.id),
   ]);
-  return json({ ok: true });
+  return json({ ok: true, appleRevoked });
+}
+
+const APPLE_TOKEN = "https://appleid.apple.com/auth/token", APPLE_REVOKE = "https://appleid.apple.com/auth/revoke";
+
+async function revokeApple(env, code) {
+  if (typeof code !== "string" || code.length < 8 || code.length > 2048) return false;
+  if (!env.APPLE_TEAM_ID || !env.APPLE_KEY_ID || !env.APPLE_PRIVATE_KEY) return false;
+  const secret = await appleClientSecret(env), client = APP_IDS[0];
+  const form = o => ({ method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(o).toString() });
+  const got = await fetch(APPLE_TOKEN, form({ client_id: client, client_secret: secret, grant_type: "authorization_code", code }));
+  if (!got.ok) return false;
+  const tokens = await got.json();
+  const token = tokens.refresh_token || tokens.access_token;
+  if (typeof token !== "string") return false;
+  const res = await fetch(APPLE_REVOKE, form({ client_id: client, client_secret: secret, token, token_type_hint: tokens.refresh_token ? "refresh_token" : "access_token" }));
+  return res.ok;
+}
+
+// The client secret Apple asks for: a short-lived ES256 token signed with the app's Sign in with Apple key.
+async function appleClientSecret(env) {
+  const enc = o => btoa(JSON.stringify(o)).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
+  const t = now();
+  const head = enc({ alg: "ES256", kid: env.APPLE_KEY_ID }), body = enc({ iss: env.APPLE_TEAM_ID, iat: t, exp: t + 300, aud: APPLE_ISSUER, sub: APP_IDS[0] });
+  const pem = String(env.APPLE_PRIVATE_KEY).replace(/-----[A-Z ]+-----/g, "").replace(/\s+/g, "");
+  const der = Uint8Array.from(atob(pem), c => c.charCodeAt(0));
+  const key = await crypto.subtle.importKey("pkcs8", der, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);
+  const sig = new Uint8Array(await crypto.subtle.sign({ name: "ECDSA", hash: "SHA-256" }, key, new TextEncoder().encode(head + "." + body)));
+  let bin = ""; for (const b of sig) bin += String.fromCharCode(b);
+  return head + "." + body + "." + btoa(bin).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
 }
 
 // ---- helpers ----
@@ -218,7 +406,10 @@ async function del(_req, env, _body, me) {
 async function auth(req, env) {
   const m = /^Bearer ([0-9a-f]{64})$/.exec(req.headers.get("Authorization") || "");
   if (!m) return null;
-  return env.DB.prepare("SELECT id, code FROM players WHERE token = ?").bind(await sha256(m[1])).first();
+  const hash = await sha256(m[1]);
+  const me = await env.DB.prepare("SELECT p.id, p.code FROM sessions s JOIN players p ON p.id = s.player WHERE s.token = ?").bind(hash).first();
+  if (me) await env.DB.prepare("UPDATE sessions SET last_used = ? WHERE token = ?").bind(now(), hash).run();
+  return me;
 }
 
 function publicRow(r) {

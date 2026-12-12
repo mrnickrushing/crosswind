@@ -24,7 +24,10 @@ namespace Crosswind.Core
             return v + CrewFx(e);
         }
 
-        public bool Boosted { get { return RealNow() < State.boostUntil; } }
+        public bool Boosted { get { return _boostAs != 0 ? _boostAs > 0 : RealNow() < State.boostUntil; } }
+        /// <summary>For working out a payout over a time a boost only partly covered: 1 counts as boosted, -1 as not,
+        /// 0 as the clock says.</summary>
+        int _boostAs;
         public double BoostLeft { get { return Math.Max(0, State.boostUntil - RealNow()); } }
 
         /// <summary>Everything that multiplies what the airport earns: the map, research, Wings, and a running boost.</summary>
@@ -162,33 +165,85 @@ namespace Crosswind.Core
             if (m == null) return "Unknown";
             if (Stars < Content.SellStars) return "Reach " + Content.SellStars + " stars to sell your stake";
             if (State.wings + WingsOnSale < m.WingsToOpen) return "Needs " + m.WingsToOpen + " Wings";
+            // The sale would wipe the loan while what it bought (research, crew) is kept for good.
+            if (InDebt) return "Repay the bank loan first (EMPIRE)";
             return null;
         }
 
         /// <summary>
         /// Sells the stake in this airport for Wings and opens another: buildings, routes, money and rating start
-        /// again there; Wings, gems, research, achievements, the journal and the hall of fame stay (<paramref name="photo"/>: the last photo taken here, for its line).
+        /// again there; Wings, gems, research, achievements, the journal and the hall of fame stay (its line keeps <c>State.photo</c>, the last photo taken at this airport).
         /// </summary>
-        public bool SellAndMove(string toMap, string photo = null)
+        /// <summary>The save's fields that belong to one airport: a sale starts every one of them again from a new
+        /// airport's values. Every other field (<see cref="CareerFields"/>) is the player's and moves with them. A field
+        /// added to <see cref="GameState"/> must be put in one list or the other (SellTests checks).</summary>
+        public static readonly string[] AirportFields =
+        {
+            "time", "money", "ratingXp", "lifetimeEarned", "flightsHandled", "onTime", "late", "levels", "contracts", "flights",
+            "managers", "goalIndex", "incomeRate", "managerLevels", "relations", "fleet", "weather", "weatherUntil", "opportunity",
+            "nextOpportunityAt", "rushUntil", "incident", "nextIncidentAt", "moodShift", "moodUntil", "builds", "terminal",
+            "bays", "baysBought", "baysSet", "baysV2", "feeLevel", "loanOwed", "loanTotal", "incomeBy", "fuelStock", "fuelSaved",
+            "runwayWear", "runwayClosedUntil", "dayIndex", "dayFlights", "dayOnTime", "dayDry", "dayIncome", "dayWait",
+            "dayLateCrew", "dayLateQueue", "dayBuilt", "reachSet", "reachGraceUntil", "pinnedAmbition", "classesHere", "report",
+            "gradeStreak", "fleetHours", "fuelWarned", "deals", "partner", "market", "marketAt", "bookings", "record",
+            "rep", "paused", "ledger", "today", "dayOpenMoney", "awayOwed", "awayFor", "awaySettledTo", "photo", "photoNote", "firstJet", "charterDebrief", "charterChoice", "shift", "openingShift", "guest", "specialism", "specialismAt", "specialismChanges",
+        };
+
+        /// <summary>The save's fields that are the player's, kept through a sale (see <see cref="AirportFields"/>).</summary>
+        public static readonly string[] CareerFields =
+        {
+            "version", "savedAt", "gems", "nextFlightId", "goals", "seed", "map", "wings", "mapsRun", "researched", "research",
+            "boostUntil", "adDay", "adCount", "freeBoostAt", "achievements", "owned", "transactions", "pending", "settled", "purchaseLog", "lastAttemptAt", "knewAtAttempt", "knownAtAttempt", "oncePaid", "oncePaidSet", "tutorialDone",
+            "tutorialStep", "livery", "incidentSeed", "lastIncident", "incidentsDecided", "incidentLog", "taskDay", "tasks",
+            "upgradesBought", "signInDay", "signInStreak", "eventWeek", "eventClaimed", "eventId", "eventProgress", "sessionEarned",
+            "crew", "duty", "crates", "cratesOpened", "sinceEpic", "playerName", "gifts", "resurfaced", "ambitionsDone",
+            "ambitionsClaimed", "ambitionsSet", "cheapFills", "checksDone", "plansMade", "ordersGiven", "firstCharter", "firstCharterId", "shiftNextAt", "shiftTurn", "shiftsWon", "guestBest", "guestPlays", "shiftGemDay", "perk", "perkArg", "blueprint", "freeCrateAt", "marketSeed",
+            "nextBookingId", "contractsSigned", "contractsDone", "fullMarks", "recruitTokens", "wanted", "wantedMissed",
+            "boardWeek", "board", "boardHired", "momentsKept", "journal", "journalPaid", "journalSet", "legacy", "trophies", "coopWeek",
+            "coopPassengers", "coopFriends", "coopMembers", "coopClaimed", "coopEarned", "coopCarryGems", "coopStreak", "coopBestStreak", "coopFriendStreak", "coopStreakBy", "coopTopName", "coopTopPassengers", "coopPairClaimed", "coopPairEarned", "coopPrevWeek", "coopPrevEarned", "coopPrevPairs", "coopPrevBest", "coopPrevMine", "coopPrevOwed", "liveryPattern", "liveryTrim", "emblem", "fleetBest",
+            "airlineName", "daysAtA",
+        };
+
+        /// <summary>Puts a new airport's value in every airport field of <paramref name="s"/>.</summary>
+        static void StartAirport(GameState s, GameState fresh)
+        {
+            foreach (var name in AirportFields)
+            {
+                var f = typeof(GameState).GetField(name);
+                f.SetValue(s, f.GetValue(fresh));
+            }
+        }
+
+        public bool SellAndMove(string toMap) { return SellAndMove(toMap, "", ""); }
+
+        /// <summary>Sells this airport and opens the next, taking one thing along (Sim.Relocate; "" for nothing).</summary>
+        public bool SellAndMove(string toMap, string perk, string perkArg)
         {
             if (SellBlocked(toMap) != null) return false;
-            KeepLegacy(photo);
+            int managerLevel = perk == PerkManager ? ManagerLevel(perkArg) : 0;
+            var terminal = State.terminal.ToList();
+            if (perk == PerkRoute && !Signed(perkArg)) perk = "";
+            KeepLegacy(State.photo);
             int gained = WingsOnSale;
             var old = State;
             if (!old.mapsRun.Contains(old.map)) old.mapsRun.Add(old.map);
             var fresh = GameState.New();
             old.wings += gained;
             old.map = toMap;
-            old.time = fresh.time; old.money = Content.StartMoney * Content.Maps.Find(x => x.Id == toMap).CostScale;
-            old.ratingXp = 0; old.lifetimeEarned = 0; old.flightsHandled = 0; old.onTime = 0; old.late = 0;
-            old.levels = fresh.levels; old.contracts = fresh.contracts; old.flights = fresh.flights;
-            old.managers = new List<string>(); old.managerLevels = new List<LevelEntry>(); old.terminal = new List<PlacedAmenity>(); old.bays = new List<int>(); old.baysBought = 0; old.baysSet = false; old.baysV2 = true; old.feeLevel = 2; old.incomeBy = new double[5];
-            old.fleet = new List<LevelEntry>(); old.relations = new List<LevelEntry>(); old.builds = new List<BuildJob>();
+            // Everything that belongs to the airport left behind starts again from a new airport's state: its runway and
+            // any closure, its fuel, loan and books, its day being counted and its last report, the charters and
+            // bookings under way (none can stay airborne with no aircraft), and the rest of AirportFields.
+            StartAirport(old, fresh);
+            old.money = Content.StartMoney * Content.Maps.Find(x => x.Id == toMap).CostScale;
             old.goalIndex = Math.Min(Goals.All.Count, 7);    // the guide runs again at each airport, without the first-minute steps
-            old.incomeRate = 0; old.weather = 0; old.weatherUntil = 0; old.opportunity = null; old.nextOpportunityAt = 210; old.rushUntil = 0; old.incident = null; old.nextIncidentAt = 600; old.moodShift = 0; old.moodUntil = 0;
-            old.specialism = ""; old.specialismChanges = 0; old.specialismAt = 0;    // a new airport chooses again, the first time free
-            old.classesHere = new List<string>(); old.pinnedAmbition = "";        // a new airport has its own ambitions (kept as "map:id")
+            old.coopStreak = 0;                              // a run of on-time departures is one airport's: the week's best stays
+            old.baysV2 = true;
+            old.reachSet = true; old.reachGraceUntil = 0;    // an empty concourse: nothing placed before reach existed
+            old.fuelStock = FuelCapacity;                    // full tanks, as any new airport opens (the fresh state's -1 means "not filled yet")
+            _undo.Clear();                                   // an UNDO from the airport left behind has nothing to put back here
             EnsureBays();
+            CarryPerk(perk, perkArg, managerLevel, terminal);
+            SkipImpossibleGoals();
             Count("sell", 1);
             Changed?.Invoke();
             return true;

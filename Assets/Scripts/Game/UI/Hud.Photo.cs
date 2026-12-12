@@ -31,6 +31,8 @@ namespace Crosswind.Game
         {
             new View { Name = "CLASSIC", Pitch = 40, Yaw = 128 }, new View { Name = "LOW", Pitch = 14, Yaw = 128 }, new View { Name = "HIGH", Pitch = 68, Yaw = 128 },
             new View { Name = "LEFT", Pitch = 30, Yaw = 96 }, new View { Name = "RIGHT", Pitch = 30, Yaw = 160 },
+            // Down the approach: from the south end looking up the runway, the airport's own country on the horizon.
+            new View { Name = "APPROACH", Pitch = 6, Yaw = 8 },
         };
         static readonly View[] Indoors =
         {
@@ -77,6 +79,16 @@ namespace Crosswind.Game
             ((RectTransform)share.transform).Place(new Vector2(0, 0), new Vector2(0, 0), new Vector2(16, 14), new Vector2(240, 80));
             var close = Ui.Button("Close", _photoDone, "OK", Ui.Off, () => _photoDone.gameObject.SetActive(false), 30);
             ((RectTransform)close.transform).Place(new Vector2(1, 0), new Vector2(1, 0), new Vector2(-16, 14), new Vector2(170, 80));
+#if UNITY_ANDROID && !UNITY_EDITOR
+            // Android's share sheet has no "save to gallery" of its own: SAVE is a button of its own, between the two.
+            if (AndroidShare(s => s.CallStatic<bool>("canSave")))
+            {
+                ((RectTransform)share.transform).sizeDelta = new Vector2(150, 80);
+                ((RectTransform)close.transform).sizeDelta = new Vector2(120, 80);
+                var save = Ui.Button("Save", _photoDone, "SAVE", Ui.Blue, SavePhoto, 30);
+                ((RectTransform)save.transform).Place(new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(15, 14), new Vector2(140, 80));
+            }
+#endif
             _photoDone.gameObject.SetActive(false);
             _photo.gameObject.SetActive(false);
         }
@@ -92,13 +104,14 @@ namespace Crosswind.Game
                 CameraRig.Angle = null;
                 Telemetry.Feature("photo_mode", CameraRig.Inside ? "terminal" : "airfield");
             }
-            else { CameraRig.Angle = null; _photoDone.gameObject.SetActive(false); }
+            else { CameraRig.Angle = null; _photoDone.gameObject.SetActive(false); _photoCaption = null; _photoNote = null; }
             _safe.gameObject.SetActive(!on);
             _world.gameObject.SetActive(!on);
             _photo.gameObject.SetActive(on);
             _photo.SetAsLastSibling();
             _photoAngle.text = "ANGLE: " + Views[_angle].Name;
             Sfx.Play(on ? "open" : "close", 0.5f);
+            if (!on && _afterPhoto != null) { var after = _afterPhoto; _afterPhoto = null; after(); }
         }
 
         void NextAngle()
@@ -115,7 +128,10 @@ namespace Crosswind.Game
             _shooting = true;
             var s = _sim;
             string who = string.IsNullOrEmpty(s.State.playerName) ? "" : s.State.playerName + "'s ";
-            _photoName.text = who + s.Map.Name.ToUpper();
+            // A moment's words ride above the name, on a taller plate.
+            bool moment = !string.IsNullOrEmpty(_photoCaption);
+            _photoPlate.sizeDelta = new Vector2(620, moment ? 172 : 128);
+            _photoName.text = (moment ? "<size=26><color=#FFC83D>" + _photoCaption + "</color></size>\n" : "") + who + s.Map.Name.ToUpper();
             _photoStars.text = new string('★', s.Stars) + "<color=#FFFFFF40>" + new string('★', Mathf.Max(0, Content.MaxStars - s.Stars)) + "</color>   <color=#FFFFFFB0><size=24>CROSSWIND  ·  " + Format.Money(s.State.flightsHandled) + " FLIGHTS</size></color>";
             _photoBar.gameObject.SetActive(false); _photoDone.gameObject.SetActive(false);
             // Feedback lives on the root canvas, outside what photo mode hides: a toast or a banner up now must not be in the picture.
@@ -136,6 +152,9 @@ namespace Crosswind.Game
                 Directory.CreateDirectory(dir);
                 File.WriteAllBytes(file, tex.EncodeToPNG());
                 LastPhoto = file;
+                _sim.State.photo = Path.GetFileName(file);      // this airport's photo, for its hall of fame line
+                _sim.NotePhoto(_photoNote);                     // and what it shows (the first jet, the final departure)
+                PrunePhotos(GameRoot.Home.State);
             }
             catch (System.Exception e) { Debug.LogWarning("Photo not saved: " + e.Message); file = null; }
             if (_photoTex != null) Destroy(_photoTex);
@@ -148,13 +167,50 @@ namespace Crosswind.Game
             if (_starAfterShot > 0) { int st = _starAfterShot; _starAfterShot = 0; OnStar(st); }
         }
 
+        const int PhotosKept = 24;
+        /// <summary>The Photos folder keeps the pictures the save points at (each airport's hall of fame photo), the
+        /// challenge cards and the newest <see cref="PhotosKept"/> others; older ones are in the player's gallery if they
+        /// saved or shared them. Without this every photo ever taken stayed on the device at full resolution.</summary>
+        public static void PrunePhotos(Crosswind.Core.GameState st)
+        {
+            try
+            {
+                string dir = Path.Combine(Application.persistentDataPath, "Photos");
+                if (!Directory.Exists(dir)) return;
+                var keep = new System.Collections.Generic.HashSet<string>();
+                if (st != null)
+                {
+                    if (!string.IsNullOrEmpty(st.photo)) keep.Add(Path.GetFileName(st.photo));
+                    foreach (var l in st.legacy) if (l != null && !string.IsNullOrEmpty(l.photo)) keep.Add(Path.GetFileName(l.photo));
+                }
+                var files = new DirectoryInfo(dir).GetFiles("crosswind_*.png");
+                System.Array.Sort(files, (x, y) => y.LastWriteTimeUtc.CompareTo(x.LastWriteTimeUtc));
+                int kept = 0;
+                foreach (var f in files)
+                {
+                    if (keep.Contains(f.Name) || kept++ < PhotosKept) continue;
+                    f.Delete();
+                }
+            }
+            catch (System.Exception e) { Debug.LogWarning("Photos not tidied: " + e.Message); }
+        }
+
         void SharePhoto()
         {
             string file = LastPhoto;
             if (string.IsNullOrEmpty(file) || !File.Exists(file)) { Toast("The photo is gone: take another"); return; }
             Telemetry.Feature("photo_shared");
+            ShareFile(file, "My airport in Crosswind");
+        }
+
+        /// <summary>Hands a picture and a line of text to the system's share sheet.</summary>
+        void ShareFile(string file, string text)
+        {
 #if UNITY_IOS && !UNITY_EDITOR
-            CWShareImage(file, "My airport in Crosswind");
+            CWShareImage(file, text);
+#elif UNITY_ANDROID && !UNITY_EDITOR
+            // Android's share sheet, given a read-only link to a copy of the picture (nothing goes in the gallery).
+            if (!AndroidShare(s => s.CallStatic<bool>("share", Activity(), file, text))) Toast("Couldn't share the picture. Try again.");
 #else
             Toast("Saved: " + file);
 #endif
@@ -162,6 +218,28 @@ namespace Crosswind.Game
 
 #if UNITY_IOS && !UNITY_EDITOR
         [System.Runtime.InteropServices.DllImport("__Internal")] static extern void CWShareImage(string path, string text);
+#endif
+#if UNITY_ANDROID && !UNITY_EDITOR
+        void SavePhoto()
+        {
+            string file = LastPhoto;
+            if (string.IsNullOrEmpty(file) || !File.Exists(file)) { Toast("The photo is gone: take another"); return; }
+            Toast(AndroidShare(s => s.CallStatic<bool>("save", Activity(), file)) ? "Saved to Pictures / Crosswind" : "Couldn't save the photo to your gallery");
+        }
+
+        static AndroidJavaObject _activity;
+        static AndroidJavaObject Activity()
+        {
+            if (_activity == null) using (var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer")) _activity = player.GetStatic<AndroidJavaObject>("currentActivity");
+            return _activity;
+        }
+
+        /// <summary>Calls the share plugin (Plugins/Android/CrosswindShare.java); false if the call itself failed.</summary>
+        static bool AndroidShare(System.Func<AndroidJavaClass, bool> call)
+        {
+            try { using (var share = new AndroidJavaClass("com.rushingtech.crosswind.CrosswindShare")) return call(share); }
+            catch (System.Exception e) { Debug.LogWarning("[Crosswind] share: " + e.Message); return false; }
+        }
 #endif
     }
 }

@@ -25,15 +25,20 @@ namespace Crosswind.Core
         public string route;
         public Phase phase;
         public float timer;             // seconds left in the current timed phase
+        public float total;             // how long that phase is in all (0: a save from before this was kept), so a view made mid-phase starts where the aircraft is
         public int stand = -1;
+        public int termsAt;             // the route's terms + 1 when this flight was sent in (0: an older save, read the route's now)
         public int slot;                // the planner slot it was scheduled in (its pay follows it)
         public double arrivedAt;        // game time it joined the approach
         public double parkedAt;         // game time it reached the stand
         public bool boarded;            // everyone is aboard: what is left is de-icing, the tug, and the wait for its slot
         public float held;              // seconds not counted against it: waiting at the gate by choice, and de-icing
         public int contract;            // the contract this flight belongs to (0: a route's ordinary flight)
+        public int kept;                // the stand kept for it when it was sent in, plus one (0: none, or an older save): moving the contract's plan afterwards is for its next flight
         public int number;              // its flight number (after the airline's two letters)
         public float waited;            // seconds a job of its stood waiting for a crew to be sent (the day report's "why late")
+        public int orders;              // the dispatcher's standing orders for it, as bits of Service (Sim.Dispatcher)
+        public bool shift;              // part of a shift's wave: its crews are the player's to send, never a manager's (Sim.Shifts)
         public bool slowBoard;          // the terminal could not move its passengers as fast as the aircraft could take them
         public List<ServiceJob> jobs = new List<ServiceJob>();
     }
@@ -107,6 +112,8 @@ namespace Crosswind.Core
         public List<string> owned = new List<string>();            // one-time purchases
         public List<string> transactions = new List<string>();     // store transactions already granted
         public List<PendingPurchase> pending = new List<PendingPurchase>();   // purchases started and not yet paid out
+        public List<string> oncePaid = new List<string>();          // one-time packs whose gems have been paid (apart from owning them)
+        public bool oncePaidSet;                                     // an older save's packs have been counted as paid (once)
         public bool tutorialDone;
         public int tutorialStep;                                     // how far the first-run tutorial has got (Hud.Tutorial)
 
@@ -137,6 +144,12 @@ namespace Crosswind.Core
         public string eventId = "";                                 // the event that week started with (Sim.Events)
         public double eventProgress;                    // the last day claimed, and days in a row
         public double sessionEarned;
+        public bool firstJet;                                        // a jet has parked at this airport (Sim.Moments)
+        public bool momentsKept;                                     // moments are kept from here on (false: a save from before them)
+        public string photoNote = "";                                // what this airport's photo shows ("": nothing special)
+        public string photo = "";                                    // the last photo taken at this airport (a file name in the device's Photos folder)
+        public double awaySettledTo;                                 // real time up to which time away is already in awayOwed (each span is paid once)
+        public double awayOwed, awayFor;                             // the welcome-back payout worked out on return, and the time away it covers (Sim.SettleAway)
         public List<LevelEntry> crew = new List<LevelEntry>();       // the team: id and copies held
         public List<string> duty = new List<string>();               // who is on duty, in order
         public int crates = 1, cratesOpened, sinceEpic;               // unopened crates (one to start), and the count toward a sure Epic
@@ -173,6 +186,16 @@ namespace Crosswind.Core
         public List<AirlineDeal> deals = new List<AirlineDeal>();    // each airline's punctuality deal in progress
         public List<LevelEntry> partner = new List<LevelEntry>();    // partner level with each airline, 0..3 (kept at this airport)
         public int plansMade;                                        // times the day was planned (by AUTO PLAN or by hand)
+        public int ordersGiven;                                      // standing orders given to the dispatcher, ever
+        public int firstCharter, firstCharterId;                     // the first charter's stage (Sim.CharterNone..CharterOver) and its contract
+        public CharterDebrief charterDebrief = new CharterDebrief(); // what happened on it, until its card is closed (no airline: none; Unity's JSON keeps no nulls)
+        public List<Booking> charterChoice = new List<Booking>();    // the two follow-ups on the table
+        public ShiftState shift = new ShiftState();                  // the shift on offer, under way or just ended (empty id: none; Sim.Shifts)
+        public double shiftNextAt;                                   // real time the next one may be offered
+        public int shiftTurn, shiftsWon, shiftGemDay = -1;           // whose turn it is among the kinds, shifts won ever, and the day the daily gems were last paid
+        public bool openingShift;                                    // this airport's opening shift has been won
+        public string perk = "", perkArg = "";                       // what came along from the airport sold last (Sim.Relocate): its kind, and the manager or route
+        public List<PlacedAmenity> blueprint = new List<PlacedAmenity>();   // the old terminal's layout, when that is what came along
         public double freeCrateAt;                                   // real time the next free crate is ready
 
         // Contracts, reputation and the books (Sim.Contracts, Sim.Ledger).
@@ -214,15 +237,59 @@ namespace Crosswind.Core
         public long coopFriends;                                     // the friends' part of the group total, as last reported
         public int coopMembers = 1;                                  // players the group goal is set for (you and friends who flew)
         public int coopClaimed;                                      // tiers claimed this week
+        public int coopEarned;                                       // tiers reached this week (never lowered when the goal grows)
+        public int coopCarryGems;                                    // gems of earlier weeks' tiers reached and not claimed
+        // The week's second half (Sim.Coop): a run of on-time departures at any one airport of the group.
+        public int coopStreak, coopBestStreak;                       // your run of on-time departures now, and your longest this week
+        public int coopFriendStreak;                                 // the longest among your friends this week, as last reported
+        public string coopStreakBy = "", coopTopName = "";           // the friend who holds that run, and the friend who handled the most passengers
+        public long coopTopPassengers;                               // that friend's passengers this week
+        public int coopPairClaimed, coopPairEarned;                  // joint tiers claimed and reached this week
+        // Last week as credited when it turned over (Sim.SettleCoopWeek): a friend's late report can still add a tier.
+        public int coopPrevWeek = -1, coopPrevEarned, coopPrevPairs, coopPrevBest;
+        public long coopPrevMine;
+        public List<PurchaseNote> purchaseLog = new List<PurchaseNote>();   // the last purchases settled or left unplaced (Sim.Store)
+        public List<SettledAttempt> settled = new List<SettledAttempt>();   // attempts that have had their one payout (Sim.Settle)
+        public double lastAttemptAt;                                  // when this device last began a purchase
+        public List<string> knownAtAttempt = new List<string>();     // the store's transactions for that product at that moment
+        public bool knewAtAttempt;                                    // that list could be read then (so anything not in it is newer than the attempt)
+        public string guest = "";                                    // a challenge shift's airport (Sim.Guest), never the player's own save
+        public List<LevelEntry> guestBest = new List<LevelEntry>();  // the player's best score at each challenge
+        public int guestPlays;
+        public bool coopPrevOwed;                                    // last week's count has not been acknowledged by the server yet (it is sent with each report until it is)
 
         // Your airline's look and name (Sim.Livery): zero is the Classic look with matched trim and no emblem.
         public int liveryPattern, liveryTrim, emblem;                // indexes into Sim.LiveryPatterns, Sim.Trims, Sim.Emblems
         public int fleetBest;                                        // the most aircraft owned at once, at any airport (opens livery items)
         public string airlineName = "";                              // empty: "Your airline"
 
+        /// <summary>The save format this build writes; a save from a newer build is never loaded over a backup it can read.</summary>
+        public const int SaveVersion = 1;
+
+        /// <summary>Fields every whole save writes: a copy missing any of them was not written by the game.</summary>
+        public static readonly string[] SaveKeys = { "version", "time", "savedAt", "money", "levels", "flights" };
+
+        /// <summary>
+        /// Why a copy of the save can't be trusted (null when it can): <paramref name="json"/> is the text,
+        /// <paramref name="s"/> what it parsed to, <paramref name="now"/> real time. A parseable object with a fresh
+        /// timestamp is not enough: a copy also needs every field the game writes, a version this build knows, a
+        /// time it could have been saved and sane numbers, or it loses to an older copy that has them.
+        /// </summary>
+        public static string SaveProblem(string json, GameState s, double now)
+        {
+            if (s == null) return "not a save";
+            foreach (var k in SaveKeys) if (json.IndexOf("\"" + k + "\":", StringComparison.Ordinal) < 0) return "no " + k;
+            if (s.version < 1 || s.version > SaveVersion) return "version " + s.version;
+            if (!(s.savedAt > 0) || double.IsInfinity(s.savedAt) || s.savedAt > now + 2 * 86400) return "saved at " + s.savedAt;
+            if (double.IsNaN(s.money) || double.IsInfinity(s.money)) return "money " + s.money;
+            if (!(s.time >= 0) || double.IsInfinity(s.time)) return "time " + s.time;
+            if (s.levels == null || s.levels.Count == 0) return "no facilities";
+            return null;
+        }
+
         public static GameState New()
         {
-            var s = new GameState { money = Content.StartMoney, time = 60 };      // a new airport opens at eight in the morning
+            var s = new GameState { money = Content.StartMoney, time = 60, oncePaidSet = true, momentsKept = true };      // a new airport opens at eight in the morning
             foreach (var id in Content.FacilityOrder)
                 if (Content.Facilities[id].StartLevel > 0) s.levels.Add(new LevelEntry { id = id, level = Content.Facilities[id].StartLevel });
             s.contracts.Add(new ContractState { route = "puffin_isles", nextArrival = 62 });
@@ -259,6 +326,24 @@ namespace Crosswind.Core
             if (owned == null) owned = new List<string>();
             if (transactions == null) transactions = new List<string>();
             if (pending == null) pending = new List<PendingPurchase>();
+            if (purchaseLog == null) purchaseLog = new List<PurchaseNote>();
+            purchaseLog.RemoveAll(n => n == null);
+            if (knownAtAttempt == null) knownAtAttempt = new List<string>();
+            if (settled == null) settled = new List<SettledAttempt>();
+            settled.RemoveAll(n => n == null);
+            if (guestBest == null) guestBest = new List<LevelEntry>();
+            guestBest.RemoveAll(g => g == null || string.IsNullOrEmpty(g.id));
+            if (guest == null) guest = "";
+            pending.RemoveAll(x => x == null);
+            for (int i = 0; i < pending.Count; i++) if (string.IsNullOrEmpty(pending[i].attempt)) pending[i].attempt = "old" + i + "-" + (long)pending[i].since;
+            foreach (var x in pending) { if (x.known == null) x.known = new List<string>(); if (x.loose == null) x.loose = ""; }
+            if (oncePaid == null) oncePaid = new List<string>();
+            if (!oncePaidSet)
+            {
+                // Before oncePaid, a one-time pack's gems were paid with ownership: count every pack owned then as paid.
+                foreach (var id in owned) if (!oncePaid.Contains(id)) oncePaid.Add(id);
+                oncePaidSet = true;
+            }
             pending.RemoveAll(x => x == null || string.IsNullOrEmpty(x.product));
             if (relations == null) relations = new List<LevelEntry>();
             if (fleet == null) fleet = new List<LevelEntry>();
@@ -292,6 +377,18 @@ namespace Crosswind.Core
             if (marketSeed == 0) marketSeed = 8675309;
             if (market == null) market = new List<Booking>();
             if (bookings == null) bookings = new List<Booking>();
+            if (charterDebrief == null) charterDebrief = new CharterDebrief();
+            if (shift == null) shift = new ShiftState();
+            if (perk == null) perk = "";
+            if (photoNote == null) photoNote = "";
+            if (coopStreakBy == null) coopStreakBy = "";
+            if (coopTopName == null) coopTopName = "";
+            if (perkArg == null) perkArg = "";
+            if (blueprint == null) blueprint = new List<PlacedAmenity>();
+            blueprint.RemoveAll(p => p == null || p.id == null);
+            if (shift.id == null) shift.id = "";
+            if (charterChoice == null) charterChoice = new List<Booking>();
+            charterChoice.RemoveAll(b => b == null || b.airline == null || !Content.Airlines.ContainsKey(b.airline) || b.plane < 0 || b.plane > 4 || b.flights < 1);
             market.RemoveAll(b => b == null || b.airline == null || !Content.Airlines.ContainsKey(b.airline) || b.plane < 0 || b.plane > 4 || b.flights < 1);
             bookings.RemoveAll(b => b == null || b.airline == null || !Content.Airlines.ContainsKey(b.airline) || b.plane < 0 || b.plane > 4 || b.flights < 1);
             foreach (var b in bookings) b.airborne = flights.Exists(f => f.contract == b.id);
@@ -325,6 +422,7 @@ namespace Crosswind.Core
             if (legacy == null) legacy = new List<LegacyRecord>();
             legacy.RemoveAll(l => l == null || string.IsNullOrEmpty(l.map));
             foreach (var l in legacy) { if (l.photo == null) l.photo = ""; if (l.bestAirline == null) l.bestAirline = ""; }
+            if (photo == null) photo = "";
             Sim.BackfillJournal(this);
             if (coopMembers < 1) coopMembers = 1;
             if (coopPassengers < 0 || coopFriends < 0 || coopClaimed < 0) { coopPassengers = 0; coopFriends = 0; coopClaimed = 0; }

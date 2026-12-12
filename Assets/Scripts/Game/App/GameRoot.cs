@@ -9,8 +9,17 @@ namespace Crosswind.Game
     {
         public static GameRoot Instance { get; private set; }
         public static Sim Sim { get; private set; }
+        /// <summary>The player's own airport: the save. The same as <see cref="Sim"/> except during a challenge shift,
+        /// when <see cref="Sim"/> is the challenge's airport. Purchases, saves, reminders and Game Center use this one.</summary>
+        public static Sim Home { get { return _home ?? Sim; } }
+        static Sim _home;
+        /// <summary>A challenge shift's airport is on screen (Core/Sim.Guest); the player's own waits, untouched.</summary>
+        public static bool Guesting { get { return _home != null; } }
+        /// <summary>A challenge a link asked for, to open as soon as the game can (null: none).</summary>
+        public static string PendingGuest;
         /// <summary>What the airport earned while the app was closed, waiting for the welcome-back card (0: nothing).</summary>
-        public double AwaySeconds { get; private set; }
+        /// <summary>The time away the waiting welcome-back payout covers (0: nothing waiting).</summary>
+        public double AwaySeconds { get { return Sim != null ? Sim.AwayFor : 0; } }
         /// <summary>Game seconds per real second (the Editor play bot runs faster).</summary>
         public static float Speed = 1f;
 
@@ -26,6 +35,10 @@ namespace Crosswind.Game
         void Awake()
         {
             Instance = this;
+            // A link to a challenge shift (crosswind://shift/<id>, or a web address ending /shift/<id>): opened as soon
+            // as the game is up, whoever it is, with nothing to sign in to first.
+            Application.deepLinkActivated -= OnLink; Application.deepLinkActivated += OnLink;
+            OnLink(Application.absoluteURL);
             Application.targetFrameRate = 60;
             QualitySettings.vSyncCount = 0;
             Screen.sleepTimeout = SleepTimeout.NeverSleep;   // KeepAwake lets it sleep again after a while untouched
@@ -49,7 +62,8 @@ namespace Crosswind.Game
             bool fresh = state == null;
             if (fresh) state = GameState.New();
             Sim = new Sim(state);
-            if (!fresh && state.savedAt > 0) AwaySeconds = System.Math.Max(0, SaveSystem.Now - state.savedAt);
+            Sim.SettleClock();      // timers left ahead by a wrong device date come back to what they could be from now
+            if (!fresh && state.savedAt > 0) { Sim.SettleAway(state.savedAt, SaveSystem.Now); SaveSystem.Save(state); }     // kept until collected
             Store.Start();
 
             var sun = new GameObject("Sun").AddComponent<Light>();
@@ -110,9 +124,12 @@ namespace Crosswind.Game
         {
             AppleAccount.Update();
             if (!_ready) return;
-            Sim.Tick(Time.deltaTime * Speed);
-            GameCenter.Sync(Sim);
-            if (Sim.State.tutorialDone) Ads.Start();      // no advert SDK during the first-run tutorial
+            // Photo mode hides the HUD: a running shift waits for the player rather than running out unseen.
+            Sim.Tick(Hud.Instance != null && Hud.Instance.HoldsTime ? 0 : Time.deltaTime * (Guesting ? 1 : Speed));
+            // A challenge link opens its briefing (what it is, the score to beat, READY), never the shift itself.
+            if (PendingGuest != null && Hud.Instance != null && Hud.Instance.OfferGuestFromLink(PendingGuest, PendingGuestTarget)) PendingGuest = null;
+            GameCenter.Sync(Home);
+            if (Home.State.tutorialDone) Ads.Start();      // no advert SDK during the first-run tutorial
             Ads.Tick();
             Sfx.TickMusic(Sim.Night, Time.unscaledDeltaTime);
             Sfx.TickAmbience(CameraRig.Inside, Interior.Instance != null ? Interior.Instance.Crowd : 0, Time.unscaledDeltaTime);
@@ -131,9 +148,21 @@ namespace Crosswind.Game
             if (Screen.sleepTimeout != want) Screen.sleepTimeout = want;
         }
 
-        public void ClearAway() { AwaySeconds = 0; }
 
-        public void Save(bool now = false) { SaveSystem.Save(Sim.State); if (PendingCloud == null) CloudSave.Push(Sim.State, Sim.Stars, now); }
+        float _warnedAt = -999f;
+        /// <summary>Saves; false when the write failed (the player is told, at most every five minutes).</summary>
+        public bool Save(bool now = false)
+        {
+            // Always the player's own airport: a challenge shift's is never written anywhere.
+            if (SaveSystem.Save(Home.State)) { if (PendingCloud == null) CloudSave.Push(Home.State, Home.Stars, now); return true; }
+            // Said at most every five minutes: a full device fails every save until space is freed.
+            if (Hud.Instance != null && Time.unscaledTime - _warnedAt > 300f)
+            {
+                _warnedAt = Time.unscaledTime;
+                Hud.Instance.Toast("Couldn't save your airport. Free some space on this device.");
+            }
+            return false;
+        }
 
         /// <summary>A newer save from another device, waiting for the player's choice (null: none).</summary>
         public GameState PendingCloud { get; private set; }
@@ -146,7 +175,8 @@ namespace Crosswind.Game
             PendingCloud = null; PendingMeta = null;
             if (cloud == null) return;
             CloudSave.Seen = meta != null ? meta.SavedAt : cloud.savedAt;
-            if (useCloud) { cloud.Repair(); Rebuild(cloud); SaveSystem.Save(Sim.State); }
+            // An order still open on this device follows the player into the save they chose (Sim.CarryPurchases).
+            if (useCloud) { cloud.Repair(); Sim.CarryPurchases(Home.State, cloud); _home = null; Rebuild(cloud); SaveSystem.Save(Sim.State); }
             else Save(true);
         }
 
@@ -155,7 +185,7 @@ namespace Crosswind.Game
             if (paused) { Save(true); Reminders.Schedule(); }
             else Reminders.Clear();
             if (!paused)
-                if (Sim != null && Sim.State.savedAt > 0) { AwaySeconds = System.Math.Max(0, SaveSystem.Now - Sim.State.savedAt); if (Hud.Instance != null) Hud.Instance.OfferAway(); }
+                if (Sim != null && Home.State.savedAt > 0) { Home.SettleAway(Home.State.savedAt, SaveSystem.Now); Save(); if (Hud.Instance != null && !Guesting) Hud.Instance.OfferAway(); }
         }
 
         void OnApplicationQuit() { Save(true); }
@@ -163,15 +193,55 @@ namespace Crosswind.Game
         /// <summary>Starts over (Editor and Settings): deletes the save and rebuilds everything.</summary>
         public void Restart()
         {
+            // A save from another device that was waiting for the player's answer goes too: kept, it would stop every
+            // push to iCloud and could still bring the erased airport back from the offer card.
+            PendingCloud = null; PendingMeta = null; _home = null;
             SaveSystem.Delete();
             CloudSave.Erase();
+            // "Erase everything" means the pictures too: photos taken, challenge cards, the star before-and-afters.
+            foreach (var folder in new[] { "Photos", "Stars" })
+                try { var d = System.IO.Path.Combine(Application.persistentDataPath, folder); if (System.IO.Directory.Exists(d)) System.IO.Directory.Delete(d, true); }
+                catch (System.Exception e) { Debug.LogWarning("[Crosswind] " + folder + " not removed: " + e.Message); }
+            Hud.ForgetThumbs();
             Rebuild(GameState.New());
         }
 
-        void Rebuild(GameState state)
+        static void OnLink(string url) { string id = Sim.GuestFromLink(url); if (id != null) { PendingGuest = id; PendingGuestTarget = Sim.GuestTargetFromLink(url); } }
+        /// <summary>The score the waiting challenge link asks to be beaten (0: none).</summary>
+        public static int PendingGuestTarget;
+
+        /// <summary>Puts a challenge shift's airport on screen (again, for a retry). The player's own is saved first and
+        /// stands still until <see cref="EndGuest"/>.</summary>
+        public void BeginGuest(string id)
         {
-            Sim = new Sim(state);
-            AwaySeconds = 0;
+            if (!Sim.Guests.ContainsKey(id) || !_ready) return;
+            // The player's airport is held by a simulation of its own with nobody listening: a purchase that lands during
+            // the challenge is granted there without calling into the interface that has gone.
+            if (!Guesting) { Save(true); _home = new Sim(Sim.State); }
+            Speed = 1;
+            Show(new Sim(Sim.GuestState(id)));
+            Telemetry.Feature("guest_shift", "start_" + id);
+        }
+
+        /// <summary>Back to the player's own airport.</summary>
+        public void EndGuest()
+        {
+            if (!Guesting) return;
+            var home = _home; _home = null;
+            Show(home);
+            Save(true);
+        }
+
+        void Rebuild(GameState state) { var sim = new Sim(state); sim.SettleClock(); Show(sim); }
+
+        void Show(Sim sim)
+        {
+            Sim = sim;
+            Time.timeScale = 1;     // a card that was holding the game went with the old HUD
+            // The new interface starts over the airfield: left inside the terminal (a challenge link opened there, an
+            // erase or a cloud save taken from the drawer) the airfield's controls would be hidden with no way out.
+            if (CameraRig.Instance != null) CameraRig.Instance.SetInside(false);
+            CameraRig.Angle = null;         // and at the game's own angle, not one left by photo mode
             if (AirportView.Instance != null) Destroy(AirportView.Instance.gameObject);
             if (Hud.Instance != null) Destroy(Hud.Instance.gameObject);
             AirportView.Create(transform);

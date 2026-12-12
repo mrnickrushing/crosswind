@@ -43,6 +43,73 @@ namespace Crosswind.Tests
             Assert.AreEqual(0, s.IdleRate(), "and nothing is earned while away");
         }
 
+        static Sim Managed(System.Func<double> clock)
+        {
+            var s = new Sim(GameState.New()) { BuildTimeScale = 0, RealNow = clock };
+            s.State.money = 1e6;
+            Assert.IsTrue(s.Hire("fuel"));
+            Play(s, 120, tap: false);
+            Assert.Greater(s.IdleRate(), 0);
+            return s;
+        }
+
+        [Test]
+        public void TheAwayPayoutIsWorkedOutOnceAndKeptUntilCollected()
+        {
+            double clock = 1_800_000_000;
+            var s = Managed(() => clock);
+            double savedAt = clock; clock += 3600;
+            double owed = s.SettleAway(savedAt, clock);
+            Assert.AreEqual(s.OfflineEarnings(3600), owed, "an hour away, at the plain rate");
+            Assert.AreEqual(3600, s.AwayFor);
+            // The app autosaves (and could be closed) while the card is up: the payout waits in the save.
+            var copy = new Sim(s.State) { BuildTimeScale = 0, RealNow = () => clock };
+            Assert.AreEqual(owed, copy.AwayOwed, "a reload still has it");
+            clock += 20;
+            copy.SettleAway(clock - 20, clock);                 // a quick switch away and back adds to it
+            Assert.AreEqual(owed + copy.OfflineEarnings(20), copy.AwayOwed, 1e-6);
+            double before = copy.State.money, expect = copy.AwayOwed;
+            Assert.AreEqual(expect, copy.CollectAway());
+            Assert.AreEqual(before + expect, copy.State.money, 1e-6);
+            Assert.AreEqual(0, copy.AwayOwed); Assert.AreEqual(0, copy.CollectAway(), "paid once");
+        }
+
+        [Test]
+        public void TheSameTimeAwayIsNeverSettledTwice()
+        {
+            // Resume, the save fails, the app goes away and comes back: the same savedAt is handed in again.
+            double clock = 1_800_000_000;
+            var s = Managed(() => clock);
+            double savedAt = clock; clock += 3600;
+            double once = s.SettleAway(savedAt, clock);
+            Assert.AreEqual(once, s.SettleAway(savedAt, clock), "the same span again adds nothing");
+            clock += 600;
+            double more = s.SettleAway(savedAt, clock);
+            Assert.AreEqual(once + s.OfflineEarnings(600), more, 1e-6, "only the ten minutes not yet counted");
+            Assert.AreEqual(4200, s.AwayFor, 1e-6);
+            s.CollectAway();
+            Assert.AreEqual(0, s.SettleAway(savedAt, clock), "collected, and that span is not paid again");
+        }
+
+        [Test]
+        public void ABoostRunningNowDoesNotChangeWhatTheTimeAwayEarned()
+        {
+            double clock = 1_800_000_000;
+            var plain = Managed(() => clock);
+            double owed = plain.SettleAway(clock - 3600, clock);
+
+            var boosted = Managed(() => clock);
+            Assert.AreEqual(owed, boosted.SettleAway(clock - 3600, clock), "the hour away, at the plain rate");
+            boosted.State.boostUntil = clock + 1800;          // a boost bought after coming back, with the card still up
+            Assert.AreEqual(owed, boosted.CollectAway(), "COLLECT pays what the card showed, not twice over");
+
+            var half = Managed(() => clock);
+            half.State.boostUntil = clock - 1800;             // a boost that ran for the first half hour away
+            double h = half.SettleAway(clock - 3600, clock);
+            Assert.Greater(h, owed, "the boosted half hour pays more");
+            Assert.Less(h, owed * Content.BoostScale, "but not the whole hour");
+        }
+
         [Test]
         public void AManagerRunsTheDepartmentAndEarnsOffline()
         {
@@ -79,6 +146,28 @@ namespace Crosswind.Tests
                 Assert.IsTrue(stands.All(x => x < s.StandCount));
             }
             Assert.Greater(s.State.flightsHandled, 5);
+        }
+
+        [Test]
+        public void WithTheParallelRunwayArrivalsAndDeparturesEachHaveTheirOwn()
+        {
+            var s = Fresh();
+            s.State.money = 1e12; s.State.ratingXp = Content.StarXp[7];
+            for (int i = 0; i < 8; i++) s.Upgrade("tower");
+            for (int i = 0; i < 5; i++) { s.Upgrade("stands"); s.Upgrade("runway"); }
+            foreach (var d in Content.Departments) { s.Upgrade(d); s.Upgrade(d); s.Hire(d); }
+            foreach (var r in s.Offers.Where(r => r.Airline != "own").ToList()) s.Sign(r.Id);
+            Assert.AreEqual(2, s.RunwayLanes, "tower level 8");
+            bool both = false;
+            for (int i = 0; i < 6000; i++)
+            {
+                s.Tick(0.25f);
+                int landing = s.State.flights.Count(f => f.phase == Phase.Landing), takeoff = s.State.flights.Count(f => f.phase == Phase.Takeoff);
+                Assert.LessOrEqual(landing, 1, "one landing at a time, on the arrivals runway");
+                Assert.LessOrEqual(takeoff, 1, "one departure at a time, on the first runway");
+                both |= landing == 1 && takeoff == 1;
+            }
+            Assert.IsTrue(both, "and the two runways are used at once");
         }
 
         [Test]

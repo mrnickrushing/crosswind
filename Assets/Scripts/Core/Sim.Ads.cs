@@ -35,6 +35,15 @@ namespace Crosswind.Core
         }
 
         /// <summary>Pays the time away twice over for a watched advert. Returns what was paid (0 if not on offer).</summary>
+        /// <summary>The settled away earnings twice over, for a watched advert (or the Express Lane). 0 if not on offer.</summary>
+        public double CollectAwayByAd()
+        {
+            if (!AdOffered(AdReward.Double) || State.awayOwed <= 0) return 0;
+            double got = CollectAway(2);
+            if (got > 0) CountAd();
+            return got;
+        }
+
         public double CollectOfflineByAd(double secondsAway)
         {
             if (!AdOffered(AdReward.Double)) return 0;

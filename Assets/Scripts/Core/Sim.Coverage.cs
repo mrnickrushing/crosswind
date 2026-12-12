@@ -97,6 +97,49 @@ namespace Crosswind.Core
             float c; return _coverage.TryGetValue(w, out c) ? c : 1;
         }
 
+        // ------------------------------------------------------------------ the gates
+
+        /// <summary>A gate lounge's code: A01, A02... from the left as you face the glass, a new letter every twelve.</summary>
+        public static string GateCode(int i) { return (char)('A' + i / 12) + (i % 12 + 1).ToString("00"); }
+
+        /// <summary>The rows of floor in front of a gate lounge: the gates share the hall's length evenly (gate 0 at row 0).</summary>
+        public void GateRows(int gate, out int z0, out int z1)
+        {
+            int n = GateLounges, rows = FloorRows;
+            float L = TerminalLength;
+            z0 = Math.Max(0, Math.Min(rows - 1, (int)Math.Floor((L * gate / n - 2) / Cell)));
+            z1 = Math.Max(z0, Math.Min(rows - 1, (int)Math.Ceiling((L * (gate + 1) / n - 2) / Cell) - 1));
+        }
+
+        public const int GateCovered = 0, GateUncovered = 1, GateShut = 2;
+
+        /// <summary>
+        /// How a gate lounge stands for a want: <see cref="GateCovered"/> when the floor in front of it (its rows, the
+        /// last few columns before the lounges) is mostly in reach of something that gives it, <see cref="GateUncovered"/>
+        /// when it isn't, <see cref="GateShut"/> when none of that floor has been opened (nothing can be placed there yet).
+        /// </summary>
+        public int GateState(Want w, int gate)
+        {
+            if (!HasReach(w)) return GateCovered;
+            int z0, z1; GateRows(gate, out z0, out z1);
+            int cols = FloorCols, open = 0, covered = 0;
+            for (int x = Math.Max(0, cols - 3); x < cols; x++)
+                for (int z = z0; z <= z1; z++)
+                {
+                    if (!CellOpen(x, z)) continue;
+                    open++; if (Covered(w, x, z)) covered++;
+                }
+            return open == 0 ? GateShut : covered * 2 >= open ? GateCovered : GateUncovered;
+        }
+
+        /// <summary>The gate lounges with a want out of reach (codes as shown over their booths), left to right.</summary>
+        public List<string> UncoveredGates(Want w)
+        {
+            var list = new List<string>(); int n = GateLounges;
+            for (int i = n - 1; i >= 0; i--) if (GateState(w, i) == GateUncovered) list.Add(GateCode(n - 1 - i));
+            return list;
+        }
+
         /// <summary>Whether a floor cell is within reach of something giving this want (the floor map).</summary>
         public bool Covered(Want w, int x, int z)
         {
@@ -223,7 +266,8 @@ namespace Crosswind.Core
             return sat[(x1 + 1) * r + z1 + 1] - sat[x0 * r + z1 + 1] - sat[(x1 + 1) * r + z0] + sat[x0 * r + z0];
         }
 
-        /// <summary>How much more of the open floor a want would cover with this item at this spot (the ghost's hint), 0..1.</summary>
+        /// <summary>How much more of the open floor a want would cover with this item at this spot (the ghost's hint):
+        /// -1..1, below zero when moving the item here would cover less than where it stands now.</summary>
         public float CoverageGain(string id, int x, int z, int rot, PlacedAmenity moving = null)
         {
             var d = AmenityById(id);
@@ -233,7 +277,7 @@ namespace Crosswind.Core
             var main = Uncovered(d.Gives, moving);
             int x0, z0, x1, z1; ReachRect(new PlacedAmenity { id = id, x = x, z = z, rot = rot, level = moving != null ? moving.level : 1 }, d.Gives, out x0, out z0, out x1, out z1);
             float after = (_covOpen - Area(main, 0, 0, FloorCols - 1, FloorRows - 1) + Area(main, x0, z0, x1, z1)) / (float)_covOpen;
-            return Math.Max(0, after - Coverage(d.Gives));
+            return after - Coverage(d.Gives);
         }
     }
 }

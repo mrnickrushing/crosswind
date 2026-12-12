@@ -68,30 +68,63 @@ namespace Crosswind.Game
         /// price only in the test store, where nothing is charged).</summary>
         public static string Price(ProductDef p) { var s = Current.Price(p.Id); return !string.IsNullOrEmpty(s) ? s : Testing ? p.FallbackPrice : "..."; }
 
-        static bool _buying;
+        /// <summary>The purchase under way (null: none) and when it started. Only that attempt's answer frees the shop, and
+        /// an answer that never comes frees it after <see cref="AnswerWait"/> seconds: the attempt stays noted, so if the
+        /// App Store did charge, the purchase is delivered when its receipt turns up (Reconcile).</summary>
+        static string _buying; static float _buyingAt;
+        public const float AnswerWait = 90f;
+        public static bool Buying { get { return _buying != null && Time.realtimeSinceStartup - _buyingAt < AnswerWait; } }
 
         public static void Buy(ProductDef p, Action<bool, string> done)
         {
-            if (!Available) { done(false, "The shop can't reach the App Store right now. Check your connection and try again."); return; }
-            if (_buying) { done(false, "A purchase is already under way"); return; }
-            var sim = GameRoot.Sim;
+            if (!Available) { done(false, "The shop can't reach " + Device.StoreName + " right now. Check your connection and try again."); return; }
+            if (Buying || Opening) { done(false, "A purchase is already under way"); return; }
+            if (p.Once && GameRoot.Home.Owns(p.Id)) { done(false, "You already own this"); return; }
+            // The account's transactions as they stand now are read first: an earlier attempt that never answered is
+            // settled from them, and none of them can be taken for the order about to be made.
+            int ask = ++_ask; _asking = true; _askedAt = Time.realtimeSinceStartup;
+            Current.Receipts(known =>
+            {
+                if (ask != _ask) return;        // this answer came after the wait ran out and another try began
+                _asking = false;
+                if (known != null) Deliver(known);
+                Open(p, known, done);
+            });
+        }
+        /// <summary>The account's transactions are being read before the App Store opens (a few seconds at most: an
+        /// answer that never comes stops blocking the shop after <see cref="OpenWait"/>).</summary>
+        static int _ask; static bool _asking; static float _askedAt = -999;
+        public const float OpenWait = 12f;
+        static bool Opening { get { return _asking && Time.realtimeSinceStartup - _askedAt < OpenWait; } }
+
+        static void Open(ProductDef p, List<StoreReceipt> known, Action<bool, string> done)
+        {
+            var sim = GameRoot.Home;
             if (p.Once && sim.Owns(p.Id)) { done(false, "You already own this"); return; }
-            _buying = true;
-            sim.BeginPurchase(p.Id);
-            GameRoot.Instance.Save();
+            string attempt = sim.BeginPurchase(p.Id, known);
+            // The attempt must be on disk before anyone can be charged: if the app then dies mid-purchase, the receipt
+            // that turns up later is matched to it. A save that fails ends the attempt before the App Store opens.
+            if (!GameRoot.Instance.Save(true))
+            {
+                sim.EndAttempt(attempt);
+                done(false, "Couldn't save your airport, so nothing was bought. Free some space on this device and try again.");
+                return;
+            }
+            _buying = attempt; _buyingAt = Time.realtimeSinceStartup;
             Current.Purchase(p.Id, (outcome, txOrMessage) =>
             {
-                _buying = false;
+                if (_buying == attempt) _buying = null;
                 bool ok = false; string msg;
                 switch (outcome)
                 {
                     case PurchaseOutcome.Paid:
-                        ok = GameRoot.Sim.Grant(p.Id, txOrMessage);
-                        msg = ok ? p.Name + (Testing ? " added (test purchase)" : " added. Thank you!") : "Already delivered";
-                        if (!ok) GameRoot.Sim.EndPurchase(p.Id);
+                        ok = GameRoot.Home.Grant(p.Id, txOrMessage, attempt: attempt);
+                        msg = ok ? p.Name + (Testing ? " added (test purchase)" : " added. Thank you!")
+                            : GameRoot.Home.PurchaseUnplaced ? "This purchase was already settled. See Your purchases in the shop." : "Already delivered";
+                        if (!ok) GameRoot.Home.EndAttempt(attempt);
                         break;
                     case PurchaseOutcome.Cancelled:
-                        GameRoot.Sim.EndPurchase(p.Id);
+                        GameRoot.Home.EndAttempt(attempt);       // this attempt only: an earlier one may still be paid for
                         msg = txOrMessage;
                         break;
                     default:        // the App Store may still have charged (a dropped connection, Ask to Buy): keep watching
@@ -104,26 +137,34 @@ namespace Crosswind.Game
             });
         }
 
+        /// <summary>Restores one-time purchases. Receipts for purchases this device started are settled first, so a pack
+        /// that is restored and also waiting to be delivered still pays what it contains.</summary>
         public static void Restore(Action<string> done)
+        {
+            if (GameRoot.Home != null && GameRoot.Home.WatchingReceipts) Current.Receipts(r => { Deliver(r); RestoreNow(done); });
+            else RestoreNow(done);
+        }
+
+        static void RestoreNow(Action<string> done)
         {
             Current.Restore(n =>
             {
                 if (n > 0) GameRoot.Instance.Save();
-                done(n < 0 ? "Couldn't reach the App Store. Try again in a moment." : n == 0 ? "Nothing to restore: one-time purchases you own are already here" : n == 1 ? "1 purchase restored" : n + " purchases restored");
+                done(n < 0 ? "Couldn't reach " + Device.StoreName + ". Try again in a moment." : n == 0 ? "Nothing to restore: one-time purchases you own are already here" : n == 1 ? "1 purchase restored" : n + " purchases restored");
             });
         }
 
         /// <summary>Delivers purchases this device started that never got their reward.</summary>
         public static void Reconcile()
         {
-            if (GameRoot.Sim == null || !GameRoot.Sim.HasPendingPurchases) return;
+            if (GameRoot.Home == null || !GameRoot.Home.WatchingReceipts) return;
             Current.Receipts(Deliver);
         }
 
         public static void Deliver(List<StoreReceipt> receipts)
         {
-            var sim = GameRoot.Sim;
-            if (sim == null || !sim.HasPendingPurchases || receipts == null) return;
+            var sim = GameRoot.Home;
+            if (sim == null || !sim.WatchingReceipts || receipts == null) return;
             var got = sim.ReconcilePurchases(receipts);
             GameRoot.Instance.Save();
             if (got.Count > 0 && Hud.Instance != null) Hud.Instance.Toast("Your purchase arrived: " + string.Join(", ", got));
@@ -157,7 +198,13 @@ namespace Crosswind.Game
     {
         /// <summary>RevenueCat, project Crosswind, API keys: the Apple App Store public SDK key (made to ship in the app).</summary>
         public const string ApiKey = "appl_OHyIQYGESuVukxcactrmtOmAnjx"; // public by design (ships in the app)
+        /// <summary>The same project's Google Play public SDK key, for the Android app.</summary>
+        public const string GoogleKey = "goog_jPvXbDhjCjdFoenZzPoXUyqYAME"; // public by design (ships in the app)
+#if UNITY_ANDROID
+        public static bool Configured { get { return GoogleKey.StartsWith("goog_") && !GoogleKey.Contains("REPLACE"); } }
+#else
         public static bool Configured { get { return ApiKey.StartsWith("appl_") && !ApiKey.Contains("REPLACE"); } }
+#endif
 
         Purchases _purchases;
         bool _booted;                               // Purchases configures itself in its Start(); calls before that fail
@@ -187,7 +234,7 @@ namespace Crosswind.Game
         {
             public override void CustomerInfoReceived(Purchases.CustomerInfo info)
             {
-                if (GameRoot.Sim != null && GameRoot.Sim.HasPendingPurchases) Crosswind.Game.Store.Deliver(ToReceipts(info));
+                if (GameRoot.Home != null && GameRoot.Home.WatchingReceipts) Crosswind.Game.Store.Deliver(ToReceipts(info));
             }
         }
 
@@ -210,6 +257,7 @@ namespace Crosswind.Game
             go.SetActive(false);
             s._purchases = go.AddComponent<Purchases>();
             s._purchases.revenueCatAPIKeyApple = ApiKey;
+            s._purchases.revenueCatAPIKeyGoogle = GoogleKey;
             s._purchases.useRuntimeSetup = false;
             s._purchases.productIdentifiers = Ids;
             s._purchases.listener = go.AddComponent<Listener>();
@@ -240,12 +288,17 @@ namespace Crosswind.Game
                 if (result.Error != null) { done(PurchaseOutcome.Failed, result.Error.Message); return; }
                 var tx = result.StoreTransaction;
                 string id = tx != null ? tx.TransactionIdentifier : null;
-                if (string.IsNullOrEmpty(id))       // fall back to the account's newest transaction for this product
+                if (string.IsNullOrEmpty(id))
                 {
-                    var r = ToReceipts(result.CustomerInfo);
-                    if (r != null) id = r.Where(x => x.Product == productId).OrderByDescending(x => x.At).Select(x => x.Transaction).FirstOrDefault();
+                    // The store says paid but names no transaction. Nothing is guessed and no id is made up: either
+                    // would let the same order be paid again by recovery or a restore. The account's receipts go
+                    // through the recovery rules instead (Sim.ReconcilePurchases: one payout for this attempt, by its
+                    // own receipt), now and again at the next launch until it has arrived.
+                    Debug.LogWarning("[RevenueCat] purchase reported without a transaction id: " + productId);
+                    Crosswind.Game.Store.Deliver(ToReceipts(result.CustomerInfo));
+                    done(PurchaseOutcome.Failed, "The store is confirming your purchase. It will arrive here as soon as it does.");
+                    return;
                 }
-                if (string.IsNullOrEmpty(id)) id = "rc-" + Guid.NewGuid().ToString("N");
                 done(PurchaseOutcome.Paid, id);
             }, "inapp");
         }
@@ -268,8 +321,8 @@ namespace Crosswind.Game
                 _purchases.LogIn(appUserId, (info, created, error) =>
                 {
                     if (error != null) { Debug.LogWarning("[RevenueCat] log in: " + error.Message); return; }
-                    if (GameRoot.Sim != null && GameRoot.Sim.RestoreOwned(info.AllPurchasedProductIdentifiers) > 0) GameRoot.Instance.Save();   // one-time purchases follow the account
-                    Crosswind.Game.Store.Deliver(ToReceipts(info));
+                    Crosswind.Game.Store.Deliver(ToReceipts(info));      // settle this device's purchases first
+                    if (GameRoot.Home != null && GameRoot.Home.RestoreOwned(info.AllPurchasedProductIdentifiers) > 0) GameRoot.Instance.Save();   // one-time purchases follow the account
                 });
             else
                 _purchases.GetCustomerInfo((current, e) =>
@@ -286,7 +339,7 @@ namespace Crosswind.Game
             _purchases.RestorePurchases((info, error) =>
             {
                 if (error != null) { Debug.LogWarning("[RevenueCat] restore: " + error.Message); done(-1); return; }
-                done(GameRoot.Sim.RestoreOwned(info.AllPurchasedProductIdentifiers));
+                done(GameRoot.Home.RestoreOwned(info.AllPurchasedProductIdentifiers));
             });
         }
     }

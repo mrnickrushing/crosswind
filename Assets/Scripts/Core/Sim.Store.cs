@@ -18,6 +18,29 @@ namespace Crosswind.Core
     {
         public string product;
         public double since;            // real time it was started
+        public string attempt = "";     // this attempt's own id: a second try at the same product is a separate entry
+        /// <summary>The account's transactions for this product that the store already listed when the attempt began:
+        /// none of them can be this order (<see cref="knew"/>: the list was read; false on older saves and offline).</summary>
+        public List<string> known = new List<string>();
+        public bool knew;
+        public string loose = "";       // no longer used (kept so older saves read)
+    }
+
+    /// <summary>A purchase attempt that has had its payout, and the transaction that paid it (Sim.Settle).</summary>
+    [Serializable]
+    public sealed class SettledAttempt
+    {
+        public string attempt = "", transaction = "";
+        public double at;
+    }
+
+    /// <summary>One line of the purchase record (Sim.PurchaseLog).</summary>
+    [Serializable]
+    public sealed class PurchaseNote
+    {
+        public string product = "", transaction = "";
+        public double at;               // real time of the purchase, seconds
+        public int status;              // Sim.PurchasePaid, PurchaseLate (settled by an earlier-stamped receipt), PurchaseUnmatched (not paid)
     }
 
     /// <summary>One App Store transaction as the platform store reports it.</summary>
@@ -52,20 +75,45 @@ namespace Crosswind.Core
         public const string AdPass = "crosswind.adpass";
         public bool AdFree { get { return Owns(AdPass); } }
 
-        /// <summary>Grants a purchase (idempotent per transaction). Returns false if this transaction was already granted.
-        /// A restore (<paramref name="restored"/>) brings back what is kept for good (the crew, the doubled income) but not a
-        /// pack's gems: those were paid out with the purchase itself, so erasing the game and restoring can't mint more.</summary>
-        public bool Grant(string product, string transaction, bool restored = false)
+        /// <summary>Grants a purchase (idempotent per transaction). Returns false if it gave nothing (this transaction was
+        /// already granted, or a one-time purchase already owned with its contents paid). A restore (<paramref name="restored"/>)
+        /// brings back what is kept for good (the crew, the doubled income) but not a pack's gems: those come only with a
+        /// paid transaction, so erasing the game and restoring can't mint more. A one-time pack's gems are tracked apart from
+        /// owning it (<c>State.oncePaid</c>): a restore that arrives before its own purchase is settled still lets that
+        /// purchase pay them. <paramref name="attempt"/>: the purchase attempt this settles (null: the oldest for the product).</summary>
+        public bool Grant(string product, string transaction, bool restored = false, string attempt = null)
         {
             var p = Products.Find(x => x.Id == product);
             if (p == null) return false;
+            // One payout for each attempt, whichever path gets there first (the store's answer or recovery): an attempt
+            // that was already settled by another transaction pays nothing more. The late transaction is written in
+            // the purchase record as not added, with its reference, and is never taken for a later attempt.
+            if (!restored && !string.IsNullOrEmpty(attempt))
+            {
+                var done = State.settled.Find(x => x.attempt == attempt);
+                if (done != null)
+                {
+                    if (!string.IsNullOrEmpty(transaction) && done.transaction != transaction && !State.transactions.Contains(transaction))
+                        LogPurchase(product, transaction, RealNow(), PurchaseUnmatched);
+                    return false;
+                }
+            }
             if (!string.IsNullOrEmpty(transaction)) { if (State.transactions.Contains(transaction)) return false; State.transactions.Add(transaction); }
-            if (p.Once) { if (State.owned.Contains(product)) return false; State.owned.Add(product); }
-            if (!restored) State.gems += p.Gems;
-            if (!restored && p.WarpHours > 0) Warp(p.WarpHours * 3600);
-            EndPurchase(product);
-            Changed?.Invoke();
-            return true;
+            if (!restored && !string.IsNullOrEmpty(transaction) && !State.purchaseLog.Exists(x => x.transaction == transaction)) LogPurchase(product, transaction, RealNow(), PurchasePaid);
+            bool gave = false;
+            if (p.Once && !State.owned.Contains(product)) { State.owned.Add(product); gave = true; }
+            if (!restored)
+            {
+                if (!p.Once) { State.gems += p.Gems; if (p.WarpHours > 0) Warp(p.WarpHours * 3600); gave = true; }
+                else if (p.Gems > 0 && !State.oncePaid.Contains(product)) { State.gems += p.Gems; State.oncePaid.Add(product); gave = true; }
+            }
+            if (!restored)
+            {
+                if (attempt == null) { int i = State.pending.FindIndex(x => x.product == product); attempt = i >= 0 ? State.pending[i].attempt : ""; }
+                Settle(attempt, transaction);
+            }
+            if (gave) Changed?.Invoke();
+            return gave;
         }
 
         /// <summary>What a time warp would do if bought now: the money it pays (after the bank's share), and what it finishes.</summary>
@@ -106,7 +154,7 @@ namespace Crosswind.Core
 
         /// <summary>
         /// A time warp: pays the income of the time skipped and brings every running timer that much nearer (builds,
-        /// research, the next free crate, the contract market). A boost that is running is left
+        /// research, the next free crate, the contract market, the next shift, the specialism cooldown). A boost that is running is left
         /// alone: skipping time must never cost the player anything. Returns what was paid.
         /// </summary>
         public double Warp(double seconds)
@@ -117,6 +165,7 @@ namespace Crosswind.Core
             foreach (var b in State.builds) b.doneAt -= seconds;
             if (State.research != null) State.research.doneAt -= seconds;
             State.freeCrateAt -= seconds; State.marketAt -= seconds;
+            State.shiftNextAt -= seconds; State.specialismAt -= seconds;        // "every timer": the next shift and the specialism cooldown too
             Changed?.Invoke();
             return got;
         }
@@ -127,27 +176,92 @@ namespace Crosswind.Core
         public const double PendingFor = 7 * 86400;
         /// <summary>A receipt may be stamped a little before our own clock said the purchase began.</summary>
         public const double ClockSlack = 120;
+        /// <summary>How far ahead this device's clock may have been for a receipt to still be written in the purchase record.</summary>
+        public const double SkewAllowed = 2 * 86400;
 
         public bool HasPendingPurchases { get { return State.pending.Count > 0; } }
 
-        /// <summary>Notes that a purchase is starting, so it can be paid out later if the app dies before the store answers.</summary>
-        public void BeginPurchase(string product)
+        /// <summary>This transaction has been paid out here already.</summary>
+        public bool Granted(string transaction) { return !string.IsNullOrEmpty(transaction) && State.transactions.Contains(transaction); }
+
+        /// <summary>Notes that a purchase is starting, so it can be paid out later if the app dies before the store answers.
+        /// <paramref name="known"/>: the account's transactions as the store lists them right now (null: couldn't be
+        /// read); whatever is in it was bought before this attempt and is never taken for it.
+        /// Returns this attempt's id (null for an unknown product): settle or cancel it with <see cref="EndAttempt"/>.</summary>
+        public string BeginPurchase(string product, IEnumerable<StoreReceipt> known = null)
         {
-            if (Product(product) == null) return;
-            State.pending.Add(new PendingPurchase { product = product, since = RealNow() });
+            if (Product(product) == null) return null;
+            string id = "a" + (++_attempts).ToString() + "-" + ((long)(RealNow() * 1000)).ToString();
+            var pend = new PendingPurchase { product = product, since = RealNow(), attempt = id, knew = known != null };
+            if (known != null)
+                foreach (var r in known)
+                    if (r.Product == product && !string.IsNullOrEmpty(r.Transaction) && !pend.known.Contains(r.Transaction)) pend.known.Add(r.Transaction);
+            State.pending.Add(pend);
+            State.lastAttemptAt = pend.since;
+            State.knownAtAttempt.Clear(); State.knownAtAttempt.AddRange(pend.known);
+            State.knewAtAttempt = pend.knew;
+            return id;
+        }
+        int _attempts;
+
+        /// <summary>How many settled attempts are remembered.</summary>
+        public const int SettledKept = 24;
+
+        /// <summary>This attempt has had its one payout (by this transaction): kept in the save, so the other path
+        /// (a late answer from the store, or recovery) finds it settled. Then stops watching for it.</summary>
+        void Settle(string attempt, string transaction)
+        {
+            if (string.IsNullOrEmpty(attempt)) return;
+            if (!State.settled.Exists(x => x.attempt == attempt))
+            {
+                State.settled.Add(new SettledAttempt { attempt = attempt, transaction = transaction ?? "", at = RealNow() });
+                if (State.settled.Count > SettledKept) State.settled.RemoveRange(0, State.settled.Count - SettledKept);
+            }
+            EndAttempt(attempt);
         }
 
-        /// <summary>The purchase was cancelled or has been paid out: stop watching for it.</summary>
+        /// <summary>This attempt already had its payout.</summary>
+        public bool AttemptSettled(string attempt) { return !string.IsNullOrEmpty(attempt) && State.settled.Exists(x => x.attempt == attempt); }
+
+        /// <summary>Receipts are still worth reading: an attempt is open, or one was made recently enough that a receipt
+        /// arriving now should at least be written in the purchase record (<see cref="PendingFor"/>).</summary>
+        public bool WatchingReceipts { get { return State.pending.Count > 0 || (State.lastAttemptAt > 0 && RealNow() - State.lastAttemptAt < PendingFor); } }
+
+        /// <summary>This attempt was cancelled or has been paid out: stop watching for it (and only it).</summary>
+        public void EndAttempt(string attempt)
+        {
+            if (string.IsNullOrEmpty(attempt)) return;
+            int i = State.pending.FindIndex(x => x.attempt == attempt);
+            if (i >= 0) State.pending.RemoveAt(i);
+        }
+
+        /// <summary>The oldest attempt at this product has been settled: stop watching for it.</summary>
         public void EndPurchase(string product)
         {
             int i = State.pending.FindIndex(x => x.product == product);
             if (i >= 0) State.pending.RemoveAt(i);
         }
 
+        /// <summary>How long an attempt waits for a receipt of its own before one stamped up to <see cref="ClockSlack"/>
+        /// earlier is taken for it.</summary>
+        public const double AmbiguousWait = 15 * 60;
+        /// <summary>How many lines the purchase record keeps.</summary>
+        public const int PurchaseLogKept = 12;
+
         /// <summary>
         /// Pays out purchases this device started that the store charged but never reported back (a crash, a lost
-        /// connection, Ask to Buy approved later). Only transactions made after the purchase began count, so an old
-        /// gem purchase from another phone is never paid twice. Returns the names of what arrived.
+        /// connection, Ask to Buy approved later). Returns the names of what arrived.
+        /// The rule is one payout for each attempt, never more:
+        ///  - a receipt settles an attempt at once when it is certainly that attempt's or a later one's: not paid out here
+        ///    before, not in the store's list when the attempt began, and stamped at or after the moment it began (no
+        ///    allowance: a receipt stamped even seconds earlier may be another order). The oldest attempt takes the oldest;
+        ///  - a receipt stamped up to <see cref="ClockSlack"/> BEFORE the attempt is ambiguous: this phone's clock may run
+        ///    fast, or it is an earlier order (another device, a second try). It is left alone while the attempt's own
+        ///    receipt could still come. Only after <see cref="AmbiguousWait"/> with nothing better does it settle the
+        ///    attempt, and the attempt is then closed, so a receipt that turns up later is not paid a second time;
+        ///  - a new receipt near one of this device's attempts that no attempt is left to take is not paid: it is written
+        ///    in the purchase record (<see cref="PurchaseLog"/>) with its reference, for the player and support to see.
+        /// Anything older is another phone's history and is neither paid nor recorded here.
         /// </summary>
         public List<string> ReconcilePurchases(IEnumerable<StoreReceipt> receipts)
         {
@@ -155,20 +269,104 @@ namespace Crosswind.Core
             if (receipts == null) return got;
             var list = new List<StoreReceipt>(receipts);
             list.Sort((a, b) => a.At.CompareTo(b.At));
-            foreach (var pend in State.pending.ToArray())
+            double now = RealNow();
+            var pend0 = State.pending.ToArray();
+            System.Array.Sort(pend0, (a, b) => a.since.CompareTo(b.since));     // the oldest attempt takes the oldest receipt
+            var taken = new HashSet<string>();
+            foreach (var pend in pend0)                                         // receipts that are certainly this attempt's or later
             {
                 foreach (var r in list)
                 {
-                    if (r.Product != pend.product || string.IsNullOrEmpty(r.Transaction)) continue;
-                    if (State.transactions.Contains(r.Transaction) || r.At < pend.since - ClockSlack) continue;
-                    if (Grant(r.Product, r.Transaction)) got.Add(Product(r.Product).Name);
-                    else EndPurchase(r.Product);     // owned already
+                    if (!Candidate(pend, r, taken) || r.At < pend.since) continue;
+                    taken.Add(r.Transaction);
+                    if (Grant(r.Product, r.Transaction, attempt: pend.attempt)) { got.Add(Product(r.Product).Name); LogPurchase(r, PurchasePaid); }
+                    else Settle(pend.attempt, r.Transaction);     // owned already, its contents paid
                     break;
                 }
             }
-            double now = RealNow();
+            foreach (var pend in pend0)                                         // then the ambiguous ones, for attempts that have waited
+            {
+                if (!State.pending.Contains(pend) || now - pend.since < AmbiguousWait) continue;
+                foreach (var r in list)
+                {
+                    if (!Candidate(pend, r, taken) || r.At < pend.since - ClockSlack) continue;
+                    taken.Add(r.Transaction);
+                    if (Grant(r.Product, r.Transaction, attempt: pend.attempt)) { got.Add(Product(r.Product).Name); LogPurchase(r, PurchaseLate); }
+                    else Settle(pend.attempt, r.Transaction);
+                    break;
+                }
+            }
+            // What is left near an attempt of this device, with no attempt to take it: recorded, never paid.
+            foreach (var r in list)
+            {
+                if (Product(r.Product) == null || string.IsNullOrEmpty(r.Transaction) || taken.Contains(r.Transaction) || State.transactions.Contains(r.Transaction)) continue;
+                // Stamped before the attempt: normally another order's. But when the store's list was read as the attempt
+                // began and this receipt was not in it, it is newer than the attempt whatever its stamp says (this
+                // device's clock runs fast): it is still never paid on a guess, but it is recorded, with its reference,
+                // instead of vanishing.
+                double early = State.knewAtAttempt ? SkewAllowed : ClockSlack;
+                if (State.lastAttemptAt <= 0 || r.At < State.lastAttemptAt - early || r.At > State.lastAttemptAt + PendingFor) continue;
+                if (State.pending.Exists(x => x.product == r.Product && r.At >= x.since - ClockSlack)) continue;   // an attempt may still take it
+                if (State.purchaseLog.Exists(x => x.transaction == r.Transaction)) continue;
+                if (State.knownAtAttempt.Contains(r.Transaction)) continue;                       // it was there before the attempt began
+                LogPurchase(r, PurchaseUnmatched);
+            }
             State.pending.RemoveAll(x => now - x.since > PendingFor);
             return got;
+        }
+
+        /// <summary>The player is switching to another copy of their save (the one from iCloud) while orders this device
+        /// started are still open: the open attempts and the purchase record go with them, so a receipt that arrives
+        /// afterwards is still paid, once, into the save they chose.</summary>
+        public static void CarryPurchases(GameState from, GameState to)
+        {
+            if (from == null || to == null || ReferenceEquals(from, to)) return;
+            foreach (var p in from.pending)
+                if (p != null && !to.pending.Exists(x => x.attempt == p.attempt)) to.pending.Add(p);
+            if (from.lastAttemptAt > to.lastAttemptAt) { to.lastAttemptAt = from.lastAttemptAt; to.knownAtAttempt = new List<string>(from.knownAtAttempt); to.knewAtAttempt = from.knewAtAttempt; }
+            // What this device already paid out is not "unmatched" in the save taken over: it is remembered as seen.
+            foreach (var n in from.purchaseLog)
+                if (n != null && n.status != PurchaseUnmatched && !string.IsNullOrEmpty(n.transaction) && !to.knownAtAttempt.Contains(n.transaction)) to.knownAtAttempt.Add(n.transaction);
+            foreach (var d in from.settled)
+                if (d != null && !to.settled.Exists(x => x.attempt == d.attempt)) to.settled.Add(d);
+            foreach (var n in from.purchaseLog)
+                if (n != null && n.status == PurchaseUnmatched && !to.purchaseLog.Exists(x => x.transaction == n.transaction)) to.purchaseLog.Add(n);
+        }
+
+        public const int PurchasePaid = 1, PurchaseLate = 2, PurchaseUnmatched = 3;
+
+        /// <summary>The last purchases this device settled or could not place, newest first: what, when, how it ended and
+        /// a short reference to quote to support.</summary>
+        public IReadOnlyList<PurchaseNote> PurchaseLog { get { return State.purchaseLog; } }
+        /// <summary>There is a receipt on record that was not paid (the shop says so and gives its reference).</summary>
+        public bool PurchaseUnplaced { get { return State.purchaseLog.Exists(x => x.status == PurchaseUnmatched); } }
+
+        void LogPurchase(StoreReceipt r, int status) { LogPurchase(r.Product, r.Transaction, r.At, status); }
+
+        void LogPurchase(string product, string transaction, double at, int status)
+        {
+            if (string.IsNullOrEmpty(transaction)) return;
+            State.purchaseLog.RemoveAll(x => x.transaction == transaction);
+            State.purchaseLog.Insert(0, new PurchaseNote { product = product, transaction = transaction, at = at, status = status });
+            if (State.purchaseLog.Count > PurchaseLogKept) State.purchaseLog.RemoveRange(PurchaseLogKept, State.purchaseLog.Count - PurchaseLogKept);
+        }
+
+        /// <summary>A short reference for a transaction, safe to show and to read out (not the store's own id).</summary>
+        public static string PurchaseRef(string transaction)
+        {
+            uint h = 2166136261;
+            foreach (char c in transaction ?? "") { h ^= c; h *= 16777619; }
+            return "CW-" + (h % 1000000).ToString("000000");
+        }
+
+        /// <summary>This receipt could settle this attempt: the same product, not paid out before, not already in the
+        /// store's list when the attempt began, and not just used for another attempt.</summary>
+        bool Candidate(PendingPurchase pend, StoreReceipt r, HashSet<string> taken)
+        {
+            if (r.Product != pend.product || string.IsNullOrEmpty(r.Transaction)) return false;
+            if (State.transactions.Contains(r.Transaction) || taken.Contains(r.Transaction)) return false;
+            if (State.purchaseLog.Exists(x => x.transaction == r.Transaction && x.status == PurchaseUnmatched)) return false;     // on record as not this device's to pay
+            return pend.known == null || !pend.known.Contains(r.Transaction);
         }
 
         /// <summary>One-time purchases the App Store account owns come back on a new phone. Returns how many were added.</summary>

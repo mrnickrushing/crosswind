@@ -24,6 +24,11 @@ namespace Crosswind.Game
         public static bool SignedIn { get { return UserId.Length > 0; } }
         public static event Action Changed;
 
+        /// <summary>The identity token from the last sign-in with Apple (a signed JWT the friends server checks with
+        /// Apple), and when it came: Apple's tokens are good for ten minutes.</summary>
+        static string _idToken; static float _idTokenAt = -999;
+        const float TokenFor = 8 * 60;
+
 #if UNITY_IOS
         static IAppleAuthManager _auth;
         public static bool Supported { get { return Application.isEditor || (Application.platform == RuntimePlatform.IPhonePlayer && AppleAuthManager.IsCurrentPlatformSupported); } }
@@ -47,12 +52,13 @@ namespace Crosswind.Game
             _auth.LoginWithAppleId(new AppleAuthLoginArgs(LoginOptions.IncludeFullName), credential =>
             {
                 var apple = credential as IAppleIDCredential;
+                Keep(apple);
                 PlayerPrefs.SetString(UserKey, credential.User);
                 PlayerPrefs.Save();
                 // Apple sends the name only on the very first sign-in.
                 if (apple != null && apple.FullName != null && !string.IsNullOrEmpty(apple.FullName.GivenName)
-                    && GameRoot.Sim != null && string.IsNullOrEmpty(GameRoot.Sim.State.playerName))
-                    GameRoot.Sim.Rename(apple.FullName.GivenName);
+                    && GameRoot.Home != null && string.IsNullOrEmpty(GameRoot.Home.State.playerName))
+                    GameRoot.Home.Rename(apple.FullName.GivenName);
                 Changed?.Invoke();
                 done(true, null);
             }, error =>
@@ -61,7 +67,45 @@ namespace Crosswind.Game
                 done(false, cancelled ? null : "Sign in with Apple failed. Please try again.");
             });
         }
+
+        static void Keep(IAppleIDCredential apple)
+        {
+            if (apple == null || apple.IdentityToken == null || apple.IdentityToken.Length == 0) return;
+            _idToken = System.Text.Encoding.UTF8.GetString(apple.IdentityToken); _idTokenAt = Time.realtimeSinceStartup;
+        }
+
+        /// <summary>A current identity token for the friends server: the one from a sign-in a few minutes ago, else one
+        /// from a quick sign-in with the Apple ID already used here (no form; at most Apple's own short confirmation).
+        /// done(null) when there is none to be had (signed out, offline, or not an iPhone or iPad).</summary>
+        public static void IdentityToken(Action<string> done)
+        {
+            if (_idToken != null && Time.realtimeSinceStartup - _idTokenAt < TokenFor) { done(_idToken); return; }
+            if (_auth == null || !SignedIn) { done(null); return; }
+            _auth.QuickLogin(credential =>
+            {
+                var apple = credential as IAppleIDCredential;
+                if (apple == null || apple.User != UserId) { done(null); return; }
+                Keep(apple);
+                done(_idToken);
+            }, error => done(null));
+        }
+
+        /// <summary>A fresh authorization code from the Apple ID signed in here, for the server to end Sign in with Apple
+        /// when the account is deleted (it is used once, at once, and never kept). done(null) when there is none.</summary>
+        public static void AuthorizationCode(Action<string> done)
+        {
+            if (_auth == null || !SignedIn) { done(null); return; }
+            _auth.QuickLogin(credential =>
+            {
+                var apple = credential as IAppleIDCredential;
+                if (apple == null || apple.User != UserId || apple.AuthorizationCode == null || apple.AuthorizationCode.Length == 0) { done(null); return; }
+                Keep(apple);
+                done(System.Text.Encoding.UTF8.GetString(apple.AuthorizationCode));
+            }, error => done(null));
+        }
 #else
+        public static void AuthorizationCode(Action<string> done) { done(null); }
+        public static void IdentityToken(Action<string> done) { done(null); }
         public static bool Supported { get { return Application.isEditor; } }
         public static void Start() { }
         public static void Update() { }
@@ -80,7 +124,9 @@ namespace Crosswind.Game
         {
             PlayerPrefs.DeleteKey(UserKey);
             PlayerPrefs.Save();
-            FriendsClient.Forget();
+            _idToken = null;
+            if (FriendsClient.SignedIn) FriendsClient.Run(FriendsClient.SignOutHere());     // ends this device's session on the server
+            else FriendsClient.Forget();
             Changed?.Invoke();
         }
     }

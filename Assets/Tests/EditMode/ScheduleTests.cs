@@ -63,6 +63,22 @@ namespace Crosswind.Tests
         }
 
         [Test]
+        public void ThePlannerAndOpsJudgeTheSameHours()
+        {
+            var s = Fresh(8);
+            foreach (var f in Content.Facilities.Keys.ToList()) for (int i = 0; i < 2; i++) s.Upgrade(f);
+            foreach (var r in Content.Routes.Values.Where(r => r.Airline != "own")) s.Sign(r.Id);
+            var traffic = s.HourlyTraffic(); float cap = s.HourlyCapacity();
+            int worst = s.WorstHour();
+            if (worst < 0) { for (int h = 0; h < 24; h++) Assert.LessOrEqual(traffic[h], cap * 1.0001f, "OPS sees no crowded hour either: " + h); }
+            else
+            {
+                Assert.Greater(traffic[worst], cap, "the hour the planner names is over on the OPS forecast");
+                for (int h = 0; h < 24; h++) Assert.LessOrEqual(traffic[h] / cap, traffic[worst] / cap + 1e-4, "and no hour OPS shows is worse: " + h);
+            }
+        }
+
+        [Test]
         public void AutoPlanNeverOverfillsASlot()
         {
             var s = Fresh(8);
@@ -70,10 +86,25 @@ namespace Crosswind.Tests
             foreach (var r in Content.Routes.Values.Where(r => r.Airline != "own")) s.Sign(r.Id);
             Assert.Greater(s.State.contracts.Count, 5);
             s.AutoPlan();
-            float cap = s.HourlyCapacity(); var load = s.HourlyLoad();
+            float cap = s.HourlyCapacity(); var load = s.HourlyTraffic();
             foreach (var c in s.State.contracts.Where(c => c.slot > 0))
                 for (int h = 0; h < 24; h++) if (Sim.InSlot(c.slot, h)) Assert.LessOrEqual(load[h], cap * 1.0001f, "hour " + h);
             Assert.AreEqual(0, s.AutoPlan(), "planning twice changes nothing");
+        }
+
+        [Test]
+        public void ARouteAutoPlanMovesStartsItsNewScheduleNow()
+        {
+            var s = Fresh(8);
+            foreach (var f in Content.Facilities.Keys.ToList()) for (int i = 0; i < 6; i++) s.Upgrade(f);
+            foreach (var r in Content.Routes.Values.Where(r => r.Airline != "own")) s.Sign(r.Id);
+            s.AutoPlan();
+            // Every route put by hand into the night, waiting out the day for it; AUTO PLAN then moves them back.
+            foreach (var c in s.State.contracts) { c.slot = c.slot == 4 ? 1 : 4; c.nextArrival = s.State.time + 900; }
+            var before = s.State.contracts.ToDictionary(c => c.route, c => c.slot);
+            Assert.Greater(s.AutoPlan(), 0, "some routes move");
+            foreach (var c in s.State.contracts.Where(c => c.slot != before[c.route]))
+                Assert.LessOrEqual(c.nextArrival, s.State.time + 3, c.route + " is not left on its old slot's timer");
         }
     }
 }

@@ -19,7 +19,7 @@ namespace Crosswind.Game
                 Ico("calendar").Entry("Day planner", "OPENS AT " + Sim.PlannerStars + " STARS", "Give each route a slot in the day. Flights in a slot pay up to 60% more, but a crowded hour chokes the runway.", null, null, null);
                 return;
             }
-            var load = s.HourlyLoad(); float cap = s.HourlyCapacity();
+            var load = s.HourlyTraffic(); float cap = s.HourlyCapacity();      // the same forecast as the OPS board
             int worst = s.WorstHour();
             Header(worst >= 0 ? "DAY PLANNER  ·  <color=#FF8070>" + worst.ToString("00") + ":00 IS OVER CAPACITY</color>" : "DAY PLANNER  ·  THE DAY FITS");
 
@@ -54,7 +54,9 @@ namespace Crosswind.Game
             var auto = Ui.Button("Auto", row, "AUTO PLAN", Ui.Green, () =>
             {
                 int moved = s.AutoPlan();
-                Toast(moved > 0 ? "Planned the day: " + moved + (moved == 1 ? " route moved" : " routes moved") : (s.State.contracts.Exists(c => c.slot > 0) ? "The day is already planned as well as it fits" : "No slot has room yet: more stands or a faster runway make room"));
+                string why = s.PlanNote;
+                Toast(moved > 0 ? "Planned the day: " + moved + (moved == 1 ? " route moved" : " routes moved") + (why != null ? ". " + why : "")
+                    : why != null ? "Left as it is. " + why : "The day is already planned as well as it fits");
                 Sfx.Play("build", 0.7f); _dirty = true;
             }, 36);
             ((RectTransform)auto.transform).Place(new Vector2(1, 1), new Vector2(1, 1), new Vector2(-18, -14), new Vector2(290, 72));

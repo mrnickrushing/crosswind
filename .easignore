@@ -1,0 +1,12 @@
+# Expo only needs the handful of files that describe the build. The Xcode project is fetched on the build machine
+# from the ios-latest release (Tools/ios-export.sh), so the Unity project never leaves this computer.
+/*
+!/package.json
+!/package-lock.json
+!/app.json
+!/eas.json
+!/.eas
+!/.eas/**
+!/Tools
+/Tools/*
+!/Tools/check-export.py

@@ -1,0 +1,33 @@
+{
+  "expo": {
+    "name": "Crosswind",
+    "slug": "crosswind",
+    "owner": "rushingtechnologies",
+    "version": "1.0",
+    "orientation": "landscape",
+    "platforms": [
+      "ios"
+    ],
+    "ios": {
+      "bundleIdentifier": "com.rushingtech.crosswind",
+      "supportsTablet": true,
+      "config": {
+        "usesNonExemptEncryption": false
+      },
+      "usesAppleSignIn": true,
+      "entitlements": {
+        "com.apple.developer.applesignin": [
+          "Default"
+        ],
+        "com.apple.developer.game-center": true,
+        "com.apple.developer.ubiquity-kvstore-identifier": "$(TeamIdentifierPrefix)com.rushingtech.crosswind",
+        "com.apple.developer.icloud-container-identifiers": []
+      }
+    },
+    "extra": {
+      "eas": {
+        "projectId": "8efe6fa5-3d6f-43a4-8dd9-55e1caf17f6d"
+      }
+    }
+  }
+}

@@ -56,6 +56,10 @@ namespace Crosswind.Game
             ClosePick(); _pax = null; _paxCard.gameObject.SetActive(false);
             _need = i; _needIn = 0;
             _needCard.gameObject.SetActive(true);
+            // The floor lights up with the card: where this is missing, or which part of the hall holds the queues.
+            var n = _sim.Needs[i];
+            if (n.Queue) { NeedOverlay(null); _overlayQueues = true; if (_sim.FlowLimiters.Count > 0) InspectPart(_sim.FlowLimiters[0]); }
+            else NeedOverlay(Sim.HasReach(n.Want) && !n.Unasked ? n.Want : (Want?)null);
             Sfx.Play("click", 0.4f);
             Telemetry.Feature("need_card", _sim.Needs[i].Queue ? "queues" : _sim.Needs[i].Want.ToString());
         }

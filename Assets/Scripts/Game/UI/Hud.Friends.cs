@@ -43,16 +43,20 @@ namespace Crosswind.Game
         }
 
         /// <summary>Signed in with Apple but not (or no longer) known to the friends service: register, quietly.</summary>
+        float _registerTried = -999;
         void EnsureRegistered(System.Action then = null)
         {
             if (_friendBusy && then != null && !FriendsClient.SignedIn) { Toast("Connecting to the server, try again in a moment"); return; }
             if (!AppleAccount.SignedIn || FriendsClient.SignedIn || _friendBusy) { if (FriendsClient.SignedIn && then != null) then(); return; }
+            if (then == null && Time.unscaledTime - _registerTried < 30) return;      // drawing the sheet again doesn't retry at once
+            _registerTried = Time.unscaledTime;
             _friendBusy = true;
-            FriendsClient.Run(FriendsClient.Register(AppleAccount.UserId, _sim.DisplayName, _sim.Map.Name, _sim.Stars, _sim.State.flightsHandled, (ok, msg) =>
+            var home = GameRoot.Home;       // the player's own airport, never a challenge shift's
+            AppleAccount.IdentityToken(token => FriendsClient.Run(FriendsClient.Register(token, home.DisplayName, home.Map.Name, home.Stars, home.State.flightsHandled, (ok, msg) =>
             {
                 _friendBusy = false; _dirty = true;
                 if (!ok) Toast(msg ?? "No connection"); else { _friendsFetched = -999; if (then != null) then(); }
-            }));
+            })));
         }
 
         /// <summary>Keeps what friends see of you current (every five minutes while signed in).</summary>
@@ -66,6 +70,14 @@ namespace Crosswind.Game
         void FriendsSheet()
         {
             var s = _sim;
+            if (Device.Android && !AppleAccount.SignedIn)
+            {
+                // The friends service knows players by their Sign in with Apple account, which Android doesn't have.
+                Header("FRIENDS");
+                Ico("user", TintSocial).Entry("Friends are on iPhone and iPad for now", null, "Friend codes, the weekly co-op goal and daily gifts need a Crosswind account, and those are made with Sign in with Apple. Everything else in the game is here.", null, null, null);
+                Ico("pen").Entry("Manager's name", s.DisplayName.ToUpper(), "The name on your airport's photos and records.", "RENAME", null, AskName, Ui.Blue);
+                return;
+            }
             if (!AppleAccount.SignedIn)
             {
                 Header("YOUR ACCOUNT");
@@ -125,13 +137,16 @@ namespace Crosswind.Game
         {
             System.Action again = () => EnsureRegistered(() => DeleteAccountNow(true));
             if (!FriendsClient.SignedIn) { if (retried) Toast("Couldn't reach the server: nothing was deleted. Try again."); else again(); return; }
-            FriendsClient.Run(FriendsClient.DeleteAccount(ok =>
+            // Apple's code goes with the request so the server can end Sign in with Apple for this app as well.
+            AppleAccount.AuthorizationCode(code => FriendsClient.Run(FriendsClient.DeleteAccount(code, ok =>
             {
                 if (!ok && !FriendsClient.SignedIn && !retried) { again(); return; }
                 if (!ok) { Toast("Couldn't reach the server: nothing was deleted. Try again."); return; }
                 AppleAccount.SignOut(); _sim.State.gifts.Clear(); GameRoot.Instance.Save();
-                Toast("Account deleted"); _dirty = true;
-            }));
+                Toast(FriendsClient.AppleRevoked || Application.isEditor ? "Account deleted" : "Account deleted. To also remove Crosswind from Sign in with Apple: iPhone Settings > your name > Sign in with Apple.");
+                if (!FriendsClient.AppleRevoked) _toastT = 8f;
+                _dirty = true;
+            })));
         }
 
         /// <summary>REMOVE on a friend: just remove, or block (they can't add you again), or report their name and block.</summary>

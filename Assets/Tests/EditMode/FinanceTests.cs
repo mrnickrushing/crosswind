@@ -42,6 +42,33 @@ namespace Crosswind.Tests
         }
 
         [Test]
+        public void WithALoanTheAwayPayoutSaysWhatReachesTheAirport()
+        {
+            var s = Fresh();
+            s.State.money = 1e5;
+            Assert.IsTrue(s.TakeLoan("bridge"));
+            s.State.awayOwed = 1000; s.State.awayFor = 3600;
+            double bank = s.BankShare(1000), money = s.State.money;
+            Assert.AreEqual(200, bank, 1e-6, "a fifth to the bank");
+            double got = s.CollectAway();
+            Assert.AreEqual(1000 - bank, got, 1e-6, "COLLECT reports what was banked");
+            Assert.AreEqual(money + got, s.State.money, 1e-6, "and that is what arrived");
+        }
+
+        [Test]
+        public void ASoldPieceNeverGivesBackMoreThanHalfItsPrice()
+        {
+            var s = Fresh(5);
+            s.State.money = 1e9;
+            string id = Sim.Amenities[0].Id;
+            Assert.IsTrue(s.PlaceAnywhere(id), "placed");
+            var p = s.State.terminal[s.State.terminal.Count - 1];
+            Assert.Greater(p.paid, 0, "what it cost is kept");
+            p.paid = 10;                              // bought at a blueprint's or a discount's price
+            Assert.LessOrEqual(s.SellValue(p), 5);
+        }
+
+        [Test]
         public void IncomeIsBrokenDownBySource()
         {
             var s = Fresh();

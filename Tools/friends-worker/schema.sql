@@ -2,8 +2,8 @@
 -- emails, no raw account ids: `account` and `token` are SHA-256 hashes. The only free text is the display name.
 CREATE TABLE IF NOT EXISTS players (
   id        INTEGER PRIMARY KEY AUTOINCREMENT,
-  account   TEXT NOT NULL UNIQUE,       -- SHA-256 of the opaque account id the game sent
-  token     TEXT NOT NULL UNIQUE,       -- SHA-256 of the bearer token (rotated at every register)
+  account   TEXT NOT NULL UNIQUE,       -- SHA-256 of the Apple user id (the verified identity token's subject)
+  token     TEXT NOT NULL UNIQUE,       -- SHA-256 of the first session's token (sessions holds every device's)
   code      TEXT NOT NULL UNIQUE,       -- 6-character friend code
   name      TEXT NOT NULL,              -- display name, cleaned by the worker
   map       TEXT NOT NULL DEFAULT '',   -- the airport (map id)
@@ -45,5 +45,38 @@ CREATE TABLE IF NOT EXISTS coop (
   week       INTEGER NOT NULL,          -- the game's week (Sim.Week: (days since 1970 + 3) / 7, rounded down)
   passengers INTEGER NOT NULL,          -- passengers handled that week, as the game counts them
   updated    INTEGER NOT NULL,          -- unix seconds
+  streak     INTEGER NOT NULL DEFAULT 0, -- the longest run of on-time departures that week (migrations/0003_coop_streak.sql)
   PRIMARY KEY (player, week)
 ) WITHOUT ROWID;
+
+-- One session per signed-in device: the bearer token's SHA-256 (see migrations/0002_sessions.sql).
+-- A friendship that has ended, kept three weeks: last week's co-op group is the friends each player had when that
+-- week closed (migrations/0004_coop_settle.sql).
+CREATE TABLE IF NOT EXISTS former (
+  player  INTEGER NOT NULL,             -- players.id
+  friend  INTEGER NOT NULL,             -- players.id; two rows, one each way, as in friends
+  added   INTEGER NOT NULL,             -- unix seconds the friendship began
+  ended   INTEGER NOT NULL,             -- unix seconds it ended
+  PRIMARY KEY (player, friend, ended)
+) WITHOUT ROWID;
+
+-- Each player's last co-op week as it stood when late reports stopped being taken: written once, then final.
+CREATE TABLE IF NOT EXISTS coop_final (
+  player        INTEGER NOT NULL,       -- players.id
+  week          INTEGER NOT NULL,
+  mine          INTEGER NOT NULL,
+  total         INTEGER NOT NULL,
+  members       INTEGER NOT NULL,
+  streak        INTEGER NOT NULL,
+  friend_streak INTEGER NOT NULL,
+  settled       INTEGER NOT NULL,       -- unix seconds
+  PRIMARY KEY (player, week)
+) WITHOUT ROWID;
+
+CREATE TABLE IF NOT EXISTS sessions (
+  token     TEXT PRIMARY KEY,           -- SHA-256 of the bearer token
+  player    INTEGER NOT NULL,           -- players.id
+  created   INTEGER NOT NULL,           -- unix seconds
+  last_used INTEGER NOT NULL            -- unix seconds
+);
+CREATE INDEX IF NOT EXISTS sessions_player ON sessions(player);

@@ -37,11 +37,18 @@ namespace Crosswind.Game
             if (Flight.phase == _phase) return;
             _phase = Flight.phase;
             if ((_phase == Phase.Landing || _phase == Phase.Takeoff) && GameRoot.Speed <= 3) Sfx.Aircraft(Route.Class);
-            _duration = Mathf.Max(0.01f, Flight.timer);
-            _path = _phase == Phase.TaxiIn ? Layout.TaxiIn(_sim, Flight.stand) : _phase == Phase.TaxiOut ? Layout.TaxiOut(_sim, StandOrLast()) : null;
+            // The phase's whole length, not what is left of it: a view made part-way through (launch, back from a challenge,
+            // a cloud save taken) puts the aircraft where it is rather than back at the start of its taxi or take-off roll.
+            _duration = Mathf.Max(0.01f, Flight.total >= Flight.timer ? Flight.total : Flight.timer);
+            // The runway a landing uses is fixed as it begins: when the parallel runway opens (tower 8) while this aircraft
+            // is on the first one, it finishes its landing and leaves from there, never sliding across to the new strip.
+            if (_phase == Phase.Landing) _landX = Layout.ArrivalX(_sim);
+            else if (_phase != Phase.TaxiIn) _landX = float.NaN;
+            _path = _phase == Phase.TaxiIn ? Layout.TaxiIn(_sim, Flight.stand, float.IsNaN(_landX) ? Layout.ArrivalX(_sim) : _landX) : _phase == Phase.TaxiOut ? Layout.TaxiOut(_sim, StandOrLast()) : null;
             if (Flight.stand >= 0) _lastStand = Flight.stand;
         }
 
+        float _landX = float.NaN, _holdX = float.NaN;
         int _lastStand;
         int StandOrLast() { return Flight.stand >= 0 ? Flight.stand : _lastStand; }
 
@@ -59,7 +66,10 @@ namespace Crosswind.Game
                 {
                     // A holding pattern south of the field, stacked by flight.
                     _holdAngle += Time.deltaTime * GameRoot.Speed * 0.35f;
-                    var c = new Vector3(Layout.RunwayX - 18, 22 + (Flight.id % 4) * 4, -half - 75);
+                    // The stack moves over to a new arrivals runway gradually, not in one frame.
+                    float hx = Layout.ArrivalX(_sim);
+                    _holdX = float.IsNaN(_holdX) ? hx : Mathf.MoveTowards(_holdX, hx, Time.deltaTime * Mathf.Max(1f, GameRoot.Speed) * 6f);
+                    var c = new Vector3(_holdX - 18, 22 + (Flight.id % 4) * 4, -half - 75);
                     pos = c + new Vector3(Mathf.Cos(_holdAngle), 0, Mathf.Sin(_holdAngle)) * 26;
                     dir = new Vector3(-Mathf.Sin(_holdAngle), 0, Mathf.Cos(_holdAngle));
                     break;
@@ -68,8 +78,10 @@ namespace Crosswind.Game
                 {
                     float z0 = -half - 60, zTouch = -half + 14, zEnd = Layout.ExitZ(_sim);
                     float flare = 0.42f;
-                    if (p < flare) { float q = p / flare; pos = new Vector3(Layout.RunwayX, Mathf.Lerp(16, 0, q * q * (3 - 2 * q)), Mathf.Lerp(z0, zTouch, q)); }
-                    else { float q = (p - flare) / (1 - flare); pos = new Vector3(Layout.RunwayX, 0, Mathf.Lerp(zTouch, zEnd, 1 - (1 - q) * (1 - q))); }
+                    if (float.IsNaN(_landX)) _landX = Layout.ArrivalX(_sim);
+                    float ax = _landX;                      // the parallel runway once there is one: arrivals land there (fixed in Enter)
+                    if (p < flare) { float q = p / flare; pos = new Vector3(ax, Mathf.Lerp(16, 0, q * q * (3 - 2 * q)), Mathf.Lerp(z0, zTouch, q)); }
+                    else { float q = (p - flare) / (1 - flare); pos = new Vector3(ax, 0, Mathf.Lerp(zTouch, zEnd, 1 - (1 - q) * (1 - q))); }
                     dir = Vector3.forward;
                     break;
                 }
@@ -130,7 +142,9 @@ namespace Crosswind.Game
                 {
                     if (!working) { k++; continue; }
                     t = Gse.Build(j.service).ToObject("Gse " + j.service, transform.parent);
-                    t.transform.localScale = Vector3.one * (j.service == Service.Deice ? Mathf.Clamp(L * 0.085f, 0.85f, 1.15f) : j.service == Service.Pushback ? Mathf.Clamp(L * 0.09f, 0.8f, 1.1f) : 1f);
+                    // A fifth larger than life, so each is picked out from the default camera height.
+                    t.transform.localScale = Vector3.one * 1.2f * (j.service == Service.Deice ? Mathf.Clamp(L * 0.085f, 0.85f, 1.15f) : j.service == Service.Pushback ? Mathf.Clamp(L * 0.09f, 0.8f, 1.1f) : 1f);
+                    Halo.Under(t, j.service, j.service == Service.Baggage ? 9f : 7.5f);
                     _trucks[j.service] = t; at = 0;
                 }
                 // 0 at the depot, 1 beside the aircraft.

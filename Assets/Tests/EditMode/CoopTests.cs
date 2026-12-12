@@ -23,6 +23,28 @@ namespace Crosswind.Tests
         }
 
         [Test]
+        public void AFriendsLateReportStillPaysLastWeeksTier()
+        {
+            double clock = 1_800_000_000;
+            var s = Airport(() => clock);
+            int week = s.Week;
+            // This device last heard 4,000 of 4,500 (two of you): no tier yet when the week turns.
+            Assert.IsTrue(s.SetCoopGroup(week, 4000, 1000, 2));
+            s.State.coopPassengers = 1000;
+            Assert.AreEqual(0, s.CoopReached);
+            clock += 7 * 86400;
+            Assert.AreEqual(week + 1, s.Week);
+            Assert.AreEqual(0, s.CoopCarry, "nothing reached as far as this device knew");
+            // The friend's last report of that week arrived later: the server's final total is 5,000.
+            Assert.AreEqual(Sim.CoopGems[0], s.SettleCoopWeek(week, 5000, 1000, 2, 0, 0));
+            Assert.AreEqual(Sim.CoopGems[0], s.CoopCarry, "the tier waits to be claimed");
+            Assert.AreEqual(0, s.SettleCoopWeek(week, 5000, 1000, 2, 0, 0), "paid once");
+            Assert.AreEqual(0, s.SettleCoopWeek(week - 1, 99999, 0, 1, 0, 0), "only the week that just ended");
+            Assert.AreEqual(0, s.SettleCoopWeek(week, 100, 100, 1, 0, 0), "a lower total never takes one back");
+            Assert.AreEqual(Sim.CoopGems[0], s.CoopCarry);
+        }
+
+        [Test]
         public void TheGoalGrowsWithTheGroup()
         {
             CollectionAssert.AreEqual(new long[] { 2500, 10000, 30000, 80000 }, Sim.CoopTargets(1), "alone");
@@ -105,9 +127,9 @@ namespace Crosswind.Tests
             Assert.AreEqual(Sim.CoopGems[1], s.ClaimCoop());
             Assert.AreEqual(0, s.ClaimCoop());
 
-            // More friends: the goal outgrows the total. What was claimed stays claimed, and doesn't pay again.
+            // More friends: the goal outgrows the total. Tiers reached stay reached; what was claimed doesn't pay again.
             s.SetCoopGroup(week, 60000, 2500, 40);
-            Assert.AreEqual(0, s.CoopReached);
+            Assert.AreEqual(2, s.CoopReached, "reached this week, whatever the goal does now");
             Assert.AreEqual(0, s.CoopWaiting);
             Assert.AreEqual(0, s.ClaimCoop());
             s.SetCoopGroup(week, 60000, 2500, 3);
@@ -126,6 +148,50 @@ namespace Crosswind.Tests
             Assert.AreEqual(0, s.CoopMine);
             s.State.coopPassengers = 2500;
             Assert.AreEqual(Sim.CoopGems[0], s.ClaimCoop());
+        }
+
+        [Test]
+        public void AFriendJoiningNeverTakesBackATierReached()
+        {
+            double clock = 1_800_000_000;
+            var s = Airport(() => clock);
+            int week = s.Week;
+            s.State.coopWeek = week; s.State.coopPassengers = 3000;
+            Assert.IsTrue(s.SetCoopGroup(week, 3000, 3000, 1));
+            Assert.AreEqual(1, s.CoopWaiting, "3,000 alone reaches tier one (2,500)");
+            Assert.IsTrue(s.SetCoopGroup(week, 3050, 3000, 2));       // a friend adds 50: the goal becomes 4,500
+            CollectionAssert.AreEqual(Sim.CoopTargets(2), s.CoopGoal);
+            Assert.AreEqual(1, s.CoopWaiting, "the claim is still there");
+            Assert.AreEqual(Sim.CoopGems[0], s.ClaimCoop());
+        }
+
+        [Test]
+        public void TheServersCountOfYoursWinsWhenItIsHigher()
+        {
+            double clock = 1_800_000_000;
+            var s = Airport(() => clock);
+            int week = s.Week;
+            s.State.coopWeek = week; s.State.coopPassengers = 1100;     // an older save from earlier in the week
+            Assert.IsTrue(s.SetCoopGroup(week, 4000, 4000, 1));
+            Assert.AreEqual(4000, s.CoopMine, "the 4,000 the server holds for you, not 1,100");
+            Assert.AreEqual(4000, s.CoopGroup);
+            Assert.AreEqual(1, s.CoopReached);
+        }
+
+        [Test]
+        public void TiersLeftUnclaimedAtTheWeeksEndAreKept()
+        {
+            double clock = 1_800_000_000;
+            var s = Airport(() => clock);
+            int week = s.Week, gems = s.State.gems;
+            s.State.coopWeek = week; s.State.coopPassengers = 100_000;     // every tier reached, none claimed
+            Assert.AreEqual(4, s.CoopWaiting);
+            while (s.Week == week) clock += 3600;
+            Assert.AreEqual(0, s.CoopWaiting, "a new week");
+            Assert.AreEqual(Sim.CoopGems.Sum(), s.CoopCarry, "last week's four tiers are still to claim");
+            Assert.AreEqual(Sim.CoopGems.Sum(), s.ClaimCoopCarry());
+            Assert.AreEqual(0, s.ClaimCoopCarry());
+            Assert.AreEqual(gems + Sim.CoopGems.Sum(), s.State.gems);
         }
 
         [Test]
@@ -157,6 +223,98 @@ namespace Crosswind.Tests
             var s = new Sim(st) { RealNow = () => 1_800_000_000 };
             Assert.AreEqual(0, s.CoopMine);
             Assert.AreEqual(s.Week, s.State.coopWeek);
+        }
+
+        [Test]
+        public void AJointTierNeedsBothHalvesAndSaysWhoHelped()
+        {
+            double clock = 1_800_000_000;
+            var s = Airport(() => clock);
+            Assert.AreEqual(Sim.CoopStreaks.Length, Sim.CoopPairGems.Length);
+            Assert.AreEqual(Sim.CoopStreaks.Length, Sim.CoopBase.Length, "a run for every passenger tier");
+
+            // On-time departures lengthen your run; the best of the week is kept.
+            Run(s, 400);
+            int handled = s.State.onTime + s.State.late;
+            Assert.Greater(handled, 3);
+            Assert.AreEqual(s.State.late == 0 ? handled : s.CoopMyBest, s.CoopMyBest);
+            Assert.GreaterOrEqual(s.CoopMyBest, s.CoopStreak);
+            Assert.Greater(s.CoopMyBest, 0);
+
+            // Passengers alone are not a joint tier, nor is a run alone.
+            s.State.coopPassengers = Sim.CoopTarget(0, 1); s.State.coopBestStreak = 0; s.State.coopStreak = 0; s.State.coopEarned = 0; s.State.coopPairEarned = 0;
+            Assert.AreEqual(1, s.CoopReached); Assert.AreEqual(0, s.CoopPairReached);
+            s.State.coopPassengers = 0; s.State.coopEarned = 0; s.State.coopBestStreak = Sim.CoopStreaks[0];
+            Assert.AreEqual(0, s.CoopPairReached);
+
+            // A friend's run and your passengers: the two halves from two airports.
+            s.State.coopBestStreak = 3;
+            int week = s.Week;
+            Assert.IsTrue(s.SetCoopGroup(week, Sim.CoopTarget(0, 2) + 10, Sim.CoopTarget(0, 2), 2, 3, Sim.CoopStreaks[0] + 2, "Sam", "Sam", 10));
+            Assert.AreEqual(1, s.CoopPairReached);
+            Assert.AreEqual("Sam", s.CoopStreakBy);
+            Assert.AreEqual(Sim.CoopStreaks[0] + 2, s.CoopBestStreak);
+            StringAssert.Contains("Sam's airport", s.CoopHelpers(0));
+            StringAssert.Contains("you, with Sam", s.CoopHelpers(0));
+            int gems = s.State.gems;
+            Assert.AreEqual(Sim.CoopPairGems[0], s.ClaimCoopPair());
+            Assert.AreEqual(gems + Sim.CoopPairGems[0], s.State.gems);
+            Assert.AreEqual(0, s.ClaimCoopPair(), "once");
+
+            // The friend leaves the list: the tier reached stays reached, and the run shown is yours again.
+            Assert.IsTrue(s.SetCoopGroup(week, Sim.CoopTarget(0, 2), Sim.CoopTarget(0, 2), 1, 3, 0, "", "", 0));
+            Assert.AreEqual(1, s.CoopPairReached);
+            Assert.AreEqual("", s.CoopStreakBy);
+            StringAssert.Contains("your airport", s.CoopHelpers(0));
+
+            // A second joint tier reached and not claimed waits for next week with the rest.
+            s.State.coopPassengers = Sim.CoopTarget(1, 1); s.State.coopBestStreak = Sim.CoopStreaks[1];
+            Assert.AreEqual(2, s.CoopPairReached);
+            int carry = s.CoopCarry;
+            clock += 8 * 86400;
+            Assert.AreEqual(0, s.CoopPairReached, "a new week");
+            Assert.AreEqual(0, s.CoopMyBest);
+            Assert.GreaterOrEqual(s.CoopCarry - carry, Sim.CoopPairGems[1], "the unclaimed joint tier is kept to claim");
+        }
+
+        [Test]
+        public void ASundayPlayedOfflineIsOwedToTheServerUntilItSaysItHasIt()
+        {
+            double _clock = 1_800_000_000;
+            var s = Airport(() => _clock);
+            int w, st; long pax;
+            Assert.IsFalse(s.CoopOwed(out w, out pax, out st), "nothing before a week has ended");
+            s.State.coopWeek = s.Week; s.State.coopPassengers = 3700; s.State.coopBestStreak = 12;
+            int last = s.Week;
+            _clock += 7 * 86400;                    // Monday comes with the last report never sent
+            Assert.IsTrue(s.CoopOwed(out w, out pax, out st));
+            Assert.AreEqual(last, w); Assert.AreEqual(3700, pax); Assert.AreEqual(12, st);
+            Assert.AreEqual(0, s.CoopMine, "this week starts at nothing");
+            Assert.IsFalse(s.AckCoopPrev(last, 1200, false), "the server holds less than was played: still owed");
+            Assert.IsFalse(s.AckCoopPrev(last - 1, 9999, true), "an answer about another week settles nothing");
+            Assert.IsTrue(s.CoopOwed(out w, out pax, out st));
+            Assert.IsTrue(s.AckCoopPrev(last, 3700, false), "it has all of it");
+            Assert.IsFalse(s.CoopOwed(out w, out pax, out st));
+        }
+
+        [Test]
+        public void WhatIsOwedStopsWhenTheWeekIsFinalOrTooOld()
+        {
+            double _clock = 1_800_000_000;
+            var s = Airport(() => _clock);
+            s.State.coopWeek = s.Week; s.State.coopPassengers = 500;
+            int last = s.Week;
+            _clock += 7 * 86400;
+            int w, st; long pax;
+            Assert.IsTrue(s.CoopOwed(out w, out pax, out st));
+            Assert.IsTrue(s.AckCoopPrev(last, 0, true), "the server has closed that week: nothing more to send");
+            Assert.IsFalse(s.CoopOwed(out w, out pax, out st));
+
+            var s2 = Airport(() => _clock);
+            s2.State.coopWeek = s2.Week; s2.State.coopPassengers = 500;
+            _clock += 21 * 86400;                   // three weeks away: the week it was played in is long closed
+            Assert.IsFalse(s2.CoopOwed(out w, out pax, out st));
+            Assert.IsFalse(s2.State.coopPrevOwed);
         }
     }
 }

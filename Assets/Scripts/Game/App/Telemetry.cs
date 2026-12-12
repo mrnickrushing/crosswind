@@ -126,7 +126,7 @@ namespace Crosswind.Game
 
         void Update()
         {
-            var s = GameRoot.Sim;
+            var s = GameRoot.Home;
             if (s == null) return;
             if (s != _sim)
             {
@@ -160,11 +160,11 @@ namespace Crosswind.Game
 
         public void Send(string type, float value, params (string key, string value)[] extra)
         {
-            var s = GameRoot.Sim;
+            var s = GameRoot.Home;
             var p = new List<(string, string)>
             {
                 ("App.version", Application.version),
-                ("Device.platform", Application.platform == RuntimePlatform.IPhonePlayer ? (SystemInfo.deviceModel.StartsWith("iPad") ? "iPadOS" : "iOS") : Application.platform.ToString()),
+                ("Device.platform", Application.platform == RuntimePlatform.IPhonePlayer ? (SystemInfo.deviceModel.StartsWith("iPad") ? "iPadOS" : "iOS") : Application.platform == RuntimePlatform.Android ? "Android" : Application.platform.ToString()),
                 ("Device.model", SystemInfo.deviceModel),
                 ("Device.os", SystemInfo.operatingSystem),
                 ("Device.locale", CultureInfo.CurrentCulture.Name),
@@ -278,8 +278,18 @@ namespace Crosswind.Game
             }
         }
 
-/// <summary>A debug or TestFlight build: its statistics are marked test, and it shows test adverts only.</summary>
-        public static bool TestBuild { get { return Debug.isDebugBuild || IsTestFlight(); } }
+/// <summary>A debug, TestFlight or Android test-track build: its statistics are marked test, and it shows test adverts only.</summary>
+        public static bool TestBuild
+        {
+            get
+            {
+#if CW_TEST_DISTRIBUTION
+                return true;        // an Android bundle built for Play's test tracks (Editor/AndroidBuild.cs)
+#else
+                return Debug.isDebugBuild || IsTestFlight();
+#endif
+            }
+        }
 
 #if UNITY_IOS && !UNITY_EDITOR
         [DllImport("__Internal")] static extern bool CWIsTestFlight();

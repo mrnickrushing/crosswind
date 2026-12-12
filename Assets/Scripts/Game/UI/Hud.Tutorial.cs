@@ -23,6 +23,7 @@ namespace Crosswind.Game
         Text _coachText; Button _coachNext; Text _coachNextLabel;
         TutHole _tutHole;
         Tut _tutShown = Tut.Done; string _tutSay = ""; float _tutType, _tutPop, _tutStepT;
+        const float CoachWidth = 900; float _coachH = 232; bool _coachNextShown;
         Vector4 _hole, _holeGoal; float _dimA;
         bool _dispatchedFirst, _tutPaused;
 
@@ -156,6 +157,18 @@ namespace Crosswind.Game
                     if (waiting != null)
                     {
                         target = waiting.Rt;
+                        // The camera was free while it flew in: if the player wandered off, bring the aircraft back into
+                        // view before the screen is held to this one tap (the hole would be off screen, nothing tappable).
+                        var parked = AirportView.Instance != null ? AirportView.Instance.Planes.FirstOrDefault(x => x.Flight.id == waiting.Flight) : null;
+                        if (parked != null && CameraRig.Instance != null && Camera.main != null)
+                        {
+                            var v = Camera.main.WorldToViewportPoint(parked.Head);
+                            if (v.z <= 0 || v.x < 0.2f || v.x > 0.85f || v.y < 0.15f || v.y > 0.8f)
+                            {
+                                CameraRig.Instance.Focus = new Vector3(parked.Head.x, 0, parked.Head.z);
+                                CameraRig.Instance.Distance = Mathf.Min(CameraRig.Instance.Distance, 230f);
+                            }
+                        }
                         say = "It's parked and thirsty. Tap <color=#FFD15C>" + waiting.Label.text + "</color> to send the truck out to it.";
                     }
                     else
@@ -196,7 +209,7 @@ namespace Crosswind.Game
                     }
                     else
                     {
-                        say = "Nicely done. Keep tapping the crews out to each flight that parks. Turn round <color=#FFD15C>3 flights</color> and claim again.";
+                        say = "Nicely done. Keep tapping the crews out to each flight that parks. A crew that's busy? Tap anyway: your <color=#FFD15C>dispatcher</color> queues it. Turn round <color=#FFD15C>3 flights</color> and claim again.";
                         block = false; hand = false; dim = 0f;
                     }
                     break;
@@ -256,13 +269,26 @@ namespace Crosswind.Game
 
             // Priya's bubble: on the side of the screen away from the hole.
             _tutType += Time.unscaledDeltaTime * 55;
-            if (_tutSay != say) { _tutSay = say; _tutType = 0; _tutPop = 0; }
+            if (_tutSay != say || _coachNextShown != next)
+            {
+                if (_tutSay != say) { _tutType = 0; _tutPop = 0; }
+                _tutSay = say; _coachNextShown = next;
+                // The bubble is as tall as the whole line needs once wrapped (it types out, so the finished text is
+                // measured): the words end above the row the progress dots and NEXT have to themselves.
+                float foot = next ? 96 : 64;
+                _coachText.rectTransform.offsetMin = new Vector2(206, foot);
+                var set = _coachText.GetGenerationSettings(new Vector2(CoachWidth - 206 - 30, 0));
+                float words = _coachText.cachedTextGeneratorForLayout.GetPreferredHeight(say, set) / _coachText.pixelsPerUnit;
+                _coachH = Mathf.Max(232, Mathf.Ceil(words) + 58 + foot + 8);
+                _coach.sizeDelta = new Vector2(CoachWidth, _coachH);
+            }
             _coachText.text = TypeOut(say, (int)_tutType);
             float H = _tutLayer.rect.height, W = _tutLayer.rect.width;
             bool high = point.HasValue && point.Value.y > -H * 0.1f;
             float bx = point.HasValue ? Mathf.Clamp(-point.Value.x * 0.35f, -W * 0.5f + 470, W * 0.5f - 470) : 0;
             if (_tab >= 0) bx = -W * 0.5f + 600;    // a sheet is open on the right: keep to the left
-            float by = high ? -H * 0.5f + 150 : H * 0.5f - 300;
+            // Its near edge keeps its distance from the screen edge however tall it has grown.
+            float by = high ? -H * 0.5f + 34 + _coachH * 0.5f : H * 0.5f - 184 - _coachH * 0.5f;
             _coach.anchoredPosition = Vector2.Lerp(_coach.anchoredPosition, new Vector2(bx, by), _tutPop < 0.05f ? 1 : k);
             _tutPop = Mathf.Min(1, _tutPop + Time.unscaledDeltaTime * 4);
             _coach.localScale = Vector3.one * PopIn(_tutPop);

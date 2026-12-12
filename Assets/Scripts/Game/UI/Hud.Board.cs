@@ -89,6 +89,28 @@ namespace Crosswind.Game
             return left <= 0 ? "LATE" : Clock(left);
         }
 
+        /// <summary>The clock and the board share what is left of the top row beside the status block. On a phone whose
+        /// safe area is narrower than the two at full size (the long phones with a camera island: 1,777 units against the
+        /// 1,944 needed), both shrink together so they sit side by side instead of the board covering the clock.</summary>
+        public static float TopRowScale(float safeWidth)
+        {
+            const float clockLeft = 824, clockW = 520, gap = 8, margin = 12;
+            return Mathf.Clamp((safeWidth - clockLeft - gap - margin) / (clockW + BoardW), 0.6f, 1f);
+        }
+
+        float _topRowFor = -1;
+        void FitTopRow()
+        {
+            float w = _safe.rect.width;
+            if (Mathf.Approximately(w, _topRowFor)) return;
+            _topRowFor = w;
+            float k = TopRowScale(w);
+            var scale = new Vector3(k, k, 1);
+            _board.localScale = scale;                                   // pivot top right: it stays in its corner
+            ((RectTransform)_weather.transform.parent).localScale = scale;   // the clock, pivot top left: it stays beside the status block
+            _chips.rectTransform.anchoredPosition = new Vector2(824 + 260 * k, -18 - 100 * k);   // still centred under the clock
+        }
+
         void BuildBoard()
         {
             _board = Ui.ArtImg("Board", _safe, "panel", Color.white).rectTransform;
@@ -160,6 +182,7 @@ namespace Crosswind.Game
         {
             bool show = _tab < 0 && !CameraRig.Inside;
             if (_board.gameObject.activeSelf != show) _board.gameObject.SetActive(show);
+            FitTopRow();
             var clock = _weather.transform.parent.gameObject; if (clock.activeSelf != (_tab < 0)) { clock.SetActive(_tab < 0); _chips.gameObject.SetActive(_tab < 0); }
             if (!show || (_boardIn -= Time.unscaledDeltaTime) > 0) return;
             _boardIn = 0.4f;

@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Sign in with Google on Android (Assets/Plugins/Android/CrosswindGoogle.java, Game/Platform/GoogleAccount.cs):
+     Android's Credential Manager and Google's ID token credential. The dependency resolver writes these into
+     mainTemplate.gradle at build time. -->
+<dependencies>
+  <androidPackages>
+    <androidPackage spec="androidx.credentials:credentials:1.3.0" />
+    <androidPackage spec="androidx.credentials:credentials-play-services-auth:1.3.0" />
+    <androidPackage spec="com.google.android.libraries.identity.googleid:googleid:1.1.1" />
+  </androidPackages>
+</dependencies>

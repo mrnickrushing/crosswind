@@ -12,6 +12,7 @@ namespace Crosswind.Core
         public string Map;
         public int Stars;
         public int Flights;
+        public int Icon;            // their picture: a number into FriendRules.Faces
         public double LastSeen;     // unix seconds
     }
 
@@ -30,6 +31,13 @@ namespace Crosswind.Core
         /// <summary>One gift per friend every 20 hours: a daily habit that doesn't slip later each day.</summary>
         public const double GiftEvery = 20 * 3600;
         public const double OnlineWithin = 5 * 60;
+
+        /// <summary>The pictures a player can put beside their name: the game's own sixteen crew portraits, by number
+        /// (the server keeps the number and knows there are sixteen: ICONS in worker.js). Never an upload, so there is
+        /// nothing to screen. The order is fixed for good: a number already saved must keep meaning the same face.</summary>
+        public static readonly string[] Faces = { "quill", "aya", "dmitri", "dot", "flint", "gus", "hal", "ines", "kit", "luc", "marnie", "olwen", "priya", "sam", "tobias", "zara" };
+        public static int CleanIcon(int icon) { return icon >= 0 && icon < Faces.Length ? icon : 0; }
+        public static string Face(int icon) { return Faces[CleanIcon(icon)]; }
 
         /// <summary>
         /// The display name as the server will store it: letters, digits, spaces and '-._ only (so no control

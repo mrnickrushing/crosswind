@@ -8,6 +8,35 @@ namespace Crosswind.Tests
         const double Now = 1_800_000_000;
 
         [Test]
+        public void APictureIsOneOfTheSixteenFaces()
+        {
+            Assert.AreEqual(16, FriendRules.Faces.Length, "the server keeps the same count (ICONS in worker.js)");
+            Assert.AreEqual(16, new System.Collections.Generic.HashSet<string>(FriendRules.Faces).Count, "no face twice");
+            foreach (var face in FriendRules.Faces) Assert.IsTrue(Sim.Crew.Exists(c => c.Id == face), face + " is a member of the crew, so its portrait ships");
+            Assert.AreEqual(0, FriendRules.CleanIcon(-1));
+            Assert.AreEqual(0, FriendRules.CleanIcon(16));
+            Assert.AreEqual(7, FriendRules.CleanIcon(7));
+            Assert.AreEqual(FriendRules.Faces[0], FriendRules.Face(999));
+        }
+
+        [Test]
+        public void APictureIsTheManagersAndSurvivesADamagedSave()
+        {
+            var sim = new Sim(GameState.New());
+            Assert.AreEqual(FriendRules.Faces[0], sim.Face, "a new manager has the first face");
+            int told = 0; sim.Changed += () => told++;
+            sim.SetIcon(5);
+            Assert.AreEqual(FriendRules.Faces[5], sim.Face);
+            Assert.AreEqual(1, told);
+            sim.SetIcon(40);
+            Assert.AreEqual(0, sim.State.playerIcon, "a number outside the set is the first face");
+            sim.SetIcon(9);
+            sim.State.playerIcon = 77; sim.State.Repair();
+            Assert.AreEqual(0, sim.State.playerIcon, "a damaged save is repaired");
+            CollectionAssert.Contains(Sim.CareerFields, "playerIcon", "the picture belongs to the manager, not to one airport");
+        }
+
+        [Test]
         public void RudeNamesAreRefused()
         {
             foreach (var bad in new[] { "F u c k", "sh1t head", "Big Ass", "N.a.z.i", "Pen Island" })

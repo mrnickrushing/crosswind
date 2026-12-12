@@ -26,6 +26,7 @@ namespace Crosswind.Game
 
         static readonly List<FriendInfo> _friends = new List<FriendInfo>();
         static Runner _runner;
+        static int _epoch;      // goes up at every Forget: a sign-in that began before it must not land after it
 
         /// <summary>True once <see cref="Register"/> has succeeded on this device (and the token still stands).</summary>
         public static bool SignedIn { get { return Token.Length > 0; } }
@@ -59,12 +60,14 @@ namespace Crosswind.Game
         /// with Apple: creates the player or, when the account exists, gets its code back, with a session for this device
         /// (other devices stay signed in). done(true, code) or done(false, why).
         /// </summary>
-        public static IEnumerator Register(string identityToken, string name, string map, int stars, int flights, Action<bool, string> done)
+        public static IEnumerator Register(string provider, string identityToken, string name, int icon, string map, int stars, int flights, Action<bool, string> done)
         {
-            if (string.IsNullOrEmpty(identityToken)) { Tell(done, false, Application.isEditor ? "Friends needs Sign in with Apple on an iPhone or iPad" : SignInAgain); yield break; }
-            var body = new RegisterBody { identityToken = identityToken, name = FriendRules.CleanName(name), map = map ?? "", stars = Mathf.Max(0, stars), flights = Mathf.Max(0, flights) };
-            Reply reply = null; string error = null;
+            if (string.IsNullOrEmpty(identityToken)) { Tell(done, false, Application.isEditor ? "Friends needs a real sign-in, on a phone or tablet" : SignInAgain); yield break; }
+            var body = new RegisterBody { provider = provider ?? "apple", icon = FriendRules.CleanIcon(icon), identityToken = identityToken, name = FriendRules.CleanName(name), map = map ?? "", stars = Mathf.Max(0, stars), flights = Mathf.Max(0, flights) };
+            Reply reply = null; string error = null; int epoch = _epoch;
             yield return Send("POST", "/v1/register", JsonUtility.ToJson(body), false, (r, e) => { reply = r; error = e; });
+            // Signed out while this was on its way: the answer belongs to an account no longer signed in here.
+            if (epoch != _epoch) { Tell(done, false, SignInAgain); yield break; }
             if (error == null && (reply == null || string.IsNullOrEmpty(reply.token) || string.IsNullOrEmpty(reply.code))) error = TryLater;
             if (error != null) { Tell(done, false, error); yield break; }
             PlayerPrefs.SetString(TokenPref, reply.token);
@@ -74,10 +77,10 @@ namespace Crosswind.Game
         }
 
         /// <summary>Sends what friends see of this airport, and marks the player as seen now.</summary>
-        public static IEnumerator UpdateProfile(string name, string map, int stars, int flights, Action<bool, string> done = null)
+        public static IEnumerator UpdateProfile(string name, int icon, string map, int stars, int flights, Action<bool, string> done = null)
         {
             if (!SignedIn) { Tell(done, false, SignInAgain); yield break; }
-            var body = new ProfileBody { name = FriendRules.CleanName(name), map = map ?? "", stars = Mathf.Max(0, stars), flights = Mathf.Max(0, flights) };
+            var body = new ProfileBody { icon = FriendRules.CleanIcon(icon), name = FriendRules.CleanName(name), map = map ?? "", stars = Mathf.Max(0, stars), flights = Mathf.Max(0, flights) };
             string error = null;
             yield return Send("POST", "/v1/profile", JsonUtility.ToJson(body), true, (r, e) => { error = e; });
             Tell(done, error == null, error ?? "");
@@ -208,13 +211,17 @@ namespace Crosswind.Game
         /// <summary>Signs this device out: ends its session on the server (other devices stay signed in), then forgets it here.</summary>
         public static IEnumerator SignOutHere()
         {
-            if (SignedIn) yield return Send("POST", "/v1/signout", "{}", true, (r, e) => { });
+            // Forgotten here first, so nothing signed in next (another account, a moment later) can pick this session
+            // up; the server is then told with the token that was just dropped.
+            string was = Token;
             Forget();
+            if (was.Length > 0) yield return Send("POST", "/v1/signout", "{}", true, (r, e) => { }, was);
         }
 
         /// <summary>Forgets the token, code and cached friends on this device only (signing out).</summary>
         public static void Forget()
         {
+            _epoch++;
             PlayerPrefs.DeleteKey(TokenPref);
             PlayerPrefs.DeleteKey(CodePref);
             PlayerPrefs.Save();
@@ -226,9 +233,9 @@ namespace Crosswind.Game
 
         /// <summary>One request. then(reply, null) on success, then(null, message) otherwise. A 401 drops the token:
         /// it was replaced by a sign-in elsewhere or the account was deleted, so the game should register again.</summary>
-        static IEnumerator Send(string method, string path, string json, bool auth, Action<Reply, string> then)
+        static IEnumerator Send(string method, string path, string json, bool auth, Action<Reply, string> then, string bearer = null)
         {
-            string token = Token;
+            string token = bearer ?? Token;
             if (auth && token.Length == 0) { then(null, SignInAgain); yield break; }
 
             UnityWebRequest req = null;
@@ -315,8 +322,8 @@ namespace Crosswind.Game
         // ---- JSON shapes (JsonUtility: public fields named as on the wire) ----
 #pragma warning disable 0649   // filled in by JsonUtility
 
-        [Serializable] sealed class RegisterBody { public string identityToken; public string name; public string map; public int stars; public int flights; }
-        [Serializable] sealed class ProfileBody { public string name; public string map; public int stars; public int flights; }
+        [Serializable] sealed class RegisterBody { public string provider; public int icon; public string identityToken; public string name; public string map; public int stars; public int flights; }
+        [Serializable] sealed class ProfileBody { public int icon; public string name; public string map; public int stars; public int flights; }
         [Serializable] sealed class CodeBody { public string code; }
         [Serializable] sealed class DeleteBody { public string code; }
         [Serializable] sealed class CoopBody { public int week; public long passengers; public int streak; public CoopPrev prev = new CoopPrev(); }
@@ -326,11 +333,11 @@ namespace Crosswind.Game
         [Serializable]
         sealed class FriendDto
         {
-            public string code; public string name; public string map; public int stars; public int flights; public double lastSeen;
+            public string code; public string name; public string map; public int stars; public int flights; public int icon; public double lastSeen;
 
             public FriendInfo ToInfo()
             {
-                return new FriendInfo { Code = code, Name = FriendRules.CleanName(name), Map = map ?? "", Stars = stars, Flights = flights, LastSeen = lastSeen };
+                return new FriendInfo { Code = code, Name = FriendRules.CleanName(name), Map = map ?? "", Stars = stars, Flights = flights, Icon = FriendRules.CleanIcon(icon), LastSeen = lastSeen };
             }
         }
 

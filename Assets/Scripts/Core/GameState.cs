@@ -158,6 +158,7 @@ namespace Crosswind.Core
         public int baysBought; public bool baysSet;                  // bays paid for (each makes the next dearer), and whether the starting floor has been opened
         public bool baysV2;                                         // bays are blocks (Sim.BayAt), not strips across the whole floor
         public string playerName = "";                             // what friends see (empty: "Airport Manager")
+        public int playerIcon;                                     // the picture beside it: a number into FriendRules.Faces
         public List<ResearchJob> gifts = new List<ResearchJob>();    // friend code and when their gift was last collected (real time)
         public int feeLevel = 2;                                     // fee policy, 0 bargain .. 4 premium
         public double loanOwed, loanTotal;                           // what the bank is still owed, and what was owed at the start
@@ -362,6 +363,7 @@ namespace Crosswind.Core
             terminal.RemoveAll(t => t == null || Sim.AmenityById(t.id) == null);
             foreach (var t in terminal) if (t.level < 1) t.level = 1;
             if (playerName == null) playerName = "";
+            playerIcon = FriendRules.CleanIcon(playerIcon);
             if (gifts == null) gifts = new List<ResearchJob>();
             gifts.RemoveAll(g => g == null || string.IsNullOrEmpty(g.id));
             if (incomeBy == null || incomeBy.Length != 5) incomeBy = new double[5];

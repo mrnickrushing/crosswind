@@ -49,7 +49,7 @@ def token():
 TOKEN = token()
 
 
-def call(method, path, body=None, ok404=False):
+def call(method, path, body=None, ok404=False, on409=None):
     url = path if path.startswith("http") else API + path
     data = json.dumps(body).encode() if body is not None else None
     req = urllib.request.Request(url, data=data, method=method,
@@ -62,6 +62,10 @@ def call(method, path, body=None, ok404=False):
         except urllib.error.HTTPError as e:
             text = e.read().decode(errors="replace")
             if ok404 and e.code == 404:
+                return None
+            if on409 is not None and e.code == 409:
+                # The caller wants Apple's reason for a conflict, not a stop.
+                on409.append(text[:600])
                 return None
             if e.code >= 500 and attempt < 4:
                 # Apple's API has the odd server hiccup: wait and try again.

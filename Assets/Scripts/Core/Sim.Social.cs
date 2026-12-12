@@ -16,6 +16,15 @@ namespace Crosswind.Core
             Changed?.Invoke();
         }
 
+        /// <summary>The picture beside the manager's name (one of <see cref="FriendRules.Faces"/>).</summary>
+        public string Face { get { return FriendRules.Face(State.playerIcon); } }
+
+        public void SetIcon(int icon)
+        {
+            State.playerIcon = FriendRules.CleanIcon(icon);
+            Changed?.Invoke();
+        }
+
         double LastGift(string code) { var g = State.gifts.Find(x => x.id == code); return g != null ? g.doneAt : 0; }
         public bool GiftReady(string code) { return FriendRules.GiftReady(LastGift(code), RealNow()); }
         public double GiftWait(string code) { return FriendRules.GiftWait(LastGift(code), RealNow()); }

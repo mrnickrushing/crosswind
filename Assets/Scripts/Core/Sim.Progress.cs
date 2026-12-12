@@ -196,7 +196,7 @@ namespace Crosswind.Core
             "boostUntil", "adDay", "adCount", "freeBoostAt", "achievements", "owned", "transactions", "pending", "settled", "purchaseLog", "lastAttemptAt", "knewAtAttempt", "knownAtAttempt", "oncePaid", "oncePaidSet", "tutorialDone",
             "tutorialStep", "livery", "incidentSeed", "lastIncident", "incidentsDecided", "incidentLog", "taskDay", "tasks",
             "upgradesBought", "signInDay", "signInStreak", "eventWeek", "eventClaimed", "eventId", "eventProgress", "sessionEarned",
-            "crew", "duty", "crates", "cratesOpened", "sinceEpic", "playerName", "gifts", "resurfaced", "ambitionsDone",
+            "crew", "duty", "crates", "cratesOpened", "sinceEpic", "playerName", "playerIcon", "gifts", "resurfaced", "ambitionsDone",
             "ambitionsClaimed", "ambitionsSet", "cheapFills", "checksDone", "plansMade", "ordersGiven", "firstCharter", "firstCharterId", "shiftNextAt", "shiftTurn", "shiftsWon", "guestBest", "guestPlays", "shiftGemDay", "perk", "perkArg", "blueprint", "freeCrateAt", "marketSeed",
             "nextBookingId", "contractsSigned", "contractsDone", "fullMarks", "recruitTokens", "wanted", "wantedMissed",
             "boardWeek", "board", "boardHired", "momentsKept", "journal", "journalPaid", "journalSet", "legacy", "trophies", "coopWeek",

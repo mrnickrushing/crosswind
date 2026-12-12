@@ -1,6 +1,6 @@
-// Crosswind friends: sign in with Apple, get a short friend code, add friends by code and see their airports
+// Crosswind friends: sign in with Apple (iPhone, iPad) or with Google (Android), get a short friend code, add friends by code and see their airports
 // (Game/Platform/FriendsClient.cs; rules shared with Core/Friends.cs). Stored in D1 (schema.sql). Registering needs an
-// Apple identity token, checked here against Apple's published keys (issuer, audience = the app's bundle id, expiry):
+// identity token from Apple or Google, checked here against their published keys (issuer, audience = this app, expiry):
 // the account is the token's subject, never an id the caller names. Each device gets its own session token
 // (sessions), revoked by signing out there or by deleting the account. The account id and the session tokens are kept
 // only as SHA-256 hashes; no IPs, emails or other request details are stored or
@@ -9,7 +9,11 @@
 // mutual friends (Core/Sim.Coop.cs claims the tiers). See README.md.
 
 const APPLE_ISSUER = "https://appleid.apple.com", APPLE_KEYS = "https://appleid.apple.com/auth/keys";
-const APP_IDS = ["com.rushingtech.crosswind"];   // the audience an identity token must be for
+const APP_IDS = ["com.rushingtech.crosswind"];   // the audience an Apple identity token must be for
+// Sign in with Google (Android): the ID token's audience is the game's OAuth web client id, given to the worker as
+// the variable GOOGLE_CLIENT_ID (several separated by commas). Until it is set, Google sign-ins are refused.
+const GOOGLE_ISSUERS = ["https://accounts.google.com", "accounts.google.com"], GOOGLE_KEYS = "https://www.googleapis.com/oauth2/v3/certs";
+const ICONS = 16;                                 // the pictures a player can choose from (FriendRules.Faces)
 const MAX_SESSIONS = 10;                          // devices signed in at once; the oldest goes when an eleventh signs in
 const MAX_BODY = 4 * 1024, MAX_FRIENDS = 50, NAME_MAX = 20, MAP_MAX = 24;
 const MAX_STARS = 99, MAX_FLIGHTS = 2_000_000_000, MAX_PASSENGERS = 2_000_000_000, MAX_STREAK = 1_000_000;
@@ -83,11 +87,13 @@ async function route(req, env) {
 
 async function register(req, env, body) {
   if (await limited(req, "register")) return fail(429, "Too many tries, wait a few minutes");
-  // The account is whoever Apple says signed in. A game too old to send a token is asked to update.
+  // The account is whoever Apple or Google says signed in. A game too old to send a token is asked to update.
   if (typeof body.identityToken !== "string") return fail(426, "Update Crosswind to sign in to Friends");
-  const account = await appleSubject(body.identityToken);
-  if (!account) return fail(401, "Sign in with Apple again");
-  const accountHash = await sha256("account:" + account);   // as before: the Apple user id is the token's subject
+  const google = body.provider === "google";
+  const account = google ? await googleSubject(env, body.identityToken) : await appleSubject(body.identityToken);
+  if (!account) return fail(401, google ? "Sign in with Google again" : "Sign in with Apple again");
+  // The Apple user id is hashed as it always was; a Google one under its own prefix, so the two can never collide.
+  const accountHash = await sha256((google ? "account:google:" : "account:") + account);
   const token = randomHex(32), tokenHash = await sha256(token);
   const p = cleanProfile(body), t = now();
 
@@ -96,10 +102,10 @@ async function register(req, env, body) {
       // An account that exists keeps its code; this device gets a session of its own and every other device keeps its.
       // (players.token is the first session's hash, kept only because the column is NOT NULL UNIQUE.)
       const row = await env.DB.prepare(
-        "INSERT INTO players (account, token, code, name, map, stars, flights, created, last_seen) VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?) " +
+        "INSERT INTO players (account, token, code, name, map, stars, flights, icon, created, last_seen) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, COALESCE(?8, 0), ?9, ?10) " +
         "ON CONFLICT(account) DO UPDATE SET name = excluded.name, map = excluded.map, " +
-        "stars = excluded.stars, flights = excluded.flights, last_seen = excluded.last_seen RETURNING id, code")
-        .bind(accountHash, tokenHash, newCode(), p.name, p.map, p.stars, p.flights, t, t).first();
+        "stars = excluded.stars, flights = excluded.flights, icon = COALESCE(?8, players.icon), last_seen = excluded.last_seen RETURNING id, code")
+        .bind(accountHash, tokenHash, newCode(), p.name, p.map, p.stars, p.flights, p.icon, t, t).first();
       await env.DB.batch([
         env.DB.prepare("INSERT INTO sessions (token, player, created, last_used) VALUES (?, ?, ?, ?)").bind(tokenHash, row.id, t, t),
         env.DB.prepare("DELETE FROM sessions WHERE player = ?1 AND token NOT IN (SELECT token FROM sessions WHERE player = ?1 ORDER BY created DESC, rowid DESC LIMIT ?2)")
@@ -120,53 +126,65 @@ async function signout(req, env) {
   return json({ ok: true });
 }
 
-// ---- Sign in with Apple: the identity token (a JWT signed RS256 by one of Apple's published keys) ----
+// ---- Signing in: the identity token (a JWT signed RS256 by one of the provider's published keys) ----
 
-let appleKeys = null, appleKeysAt = 0;
+const keySets = new Map();   // keys URL -> { keys: Map(kid -> jwk), at }
 
-async function appleKey(kid, again) {
-  if (!appleKeys || again || Date.now() - appleKeysAt > 3600_000) {
-    const res = await fetch(APPLE_KEYS);
+async function signingKey(url, kid, again) {
+  let set = keySets.get(url);
+  if (!set || again || Date.now() - set.at > 3600_000) {
+    const res = await fetch(url);
     if (!res.ok) return null;
-    const set = await res.json();
-    appleKeys = new Map((set.keys || []).map(k => [k.kid, k])); appleKeysAt = Date.now();
+    const body = await res.json();
+    set = { keys: new Map((body.keys || []).map(k => [k.kid, k])), at: Date.now() };
+    keySets.set(url, set);
   }
-  return appleKeys.get(kid) || null;
+  return set.keys.get(kid) || null;
 }
 
 function b64url(s) {
-  const bin = atob(s.replace(/-/g, "+").replace(/_/g, "/") + "===".slice((s.length + 3) % 4));
+  const bin = atob(s.replace(/-/g, "+").replace(/_/g, "/"));
   return Uint8Array.from(bin, c => c.charCodeAt(0));
 }
 
-// The Apple user id (the token's subject) when the token is genuine, unexpired and issued for this app; else null.
-async function appleSubject(jwt) {
-  if (jwt.length > 3000) return null;
+// The user id (the token's subject) when the token is genuine, unexpired, from one of these issuers and issued for
+// one of these audiences; else null.
+async function tokenSubject(jwt, keysUrl, issuers, audiences) {
+  if (typeof jwt !== "string" || jwt.length > 3000 || audiences.length === 0) return null;
   const parts = jwt.split(".");
   if (parts.length !== 3) return null;
   let head, claims;
   try { head = JSON.parse(new TextDecoder().decode(b64url(parts[0]))); claims = JSON.parse(new TextDecoder().decode(b64url(parts[1]))); }
   catch { return null; }
   if (!head || head.alg !== "RS256" || typeof head.kid !== "string" || !claims || typeof claims !== "object") return null;
-  let jwk = await appleKey(head.kid, false);
-  if (!jwk) jwk = await appleKey(head.kid, true);   // Apple rotates keys: one not seen yet means fetch the set again
+  let jwk = await signingKey(keysUrl, head.kid, false);
+  if (!jwk) jwk = await signingKey(keysUrl, head.kid, true);   // keys rotate: one not seen yet means fetch the set again
   if (!jwk) return null;
   const key = await crypto.subtle.importKey("jwk", { kty: jwk.kty, n: jwk.n, e: jwk.e, alg: "RS256", ext: true },
     { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" }, false, ["verify"]);
-  const ok = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, b64url(parts[2]), new TextEncoder().encode(parts[0] + "." + parts[1]));
+  let sig;
+  try { sig = b64url(parts[2]); } catch { return null; }
+  const ok = await crypto.subtle.verify("RSASSA-PKCS1-v1_5", key, sig, new TextEncoder().encode(parts[0] + "." + parts[1]));
   if (!ok) return null;
   const t = now(), aud = Array.isArray(claims.aud) ? claims.aud : [claims.aud];
-  if (claims.iss !== APPLE_ISSUER || !aud.some(a => APP_IDS.includes(a))) return null;
+  if (!issuers.includes(claims.iss) || !aud.some(a => audiences.includes(a))) return null;
   if (typeof claims.exp !== "number" || claims.exp < t - 60) return null;
   if (typeof claims.iat === "number" && claims.iat > t + 300) return null;
   if (typeof claims.sub !== "string" || claims.sub.length < 8 || claims.sub.length > 256) return null;
   return claims.sub;
 }
 
+function appleSubject(jwt) { return tokenSubject(jwt, APPLE_KEYS, [APPLE_ISSUER], APP_IDS); }
+
+function googleSubject(env, jwt) {
+  const ids = String(env.GOOGLE_CLIENT_ID || "").split(",").map(v => v.trim()).filter(v => v.endsWith(".apps.googleusercontent.com"));
+  return tokenSubject(jwt, GOOGLE_KEYS, GOOGLE_ISSUERS, ids);
+}
+
 async function profile(_req, env, body, me) {
   const p = cleanProfile(body);
-  await env.DB.prepare("UPDATE players SET name = ?, map = ?, stars = ?, flights = ?, last_seen = ? WHERE id = ?")
-    .bind(p.name, p.map, p.stars, p.flights, now(), me.id).run();
+  await env.DB.prepare("UPDATE players SET name = ?, map = ?, stars = ?, flights = ?, icon = COALESCE(?, icon), last_seen = ? WHERE id = ?")
+    .bind(p.name, p.map, p.stars, p.flights, p.icon, now(), me.id).run();
   return json({ ok: true });
 }
 
@@ -175,7 +193,7 @@ async function add(req, env, body, me) {
   const code = validCode(body.code);
   if (!code) return fail(404, "No airport has that code");
   if (code === me.code) return fail(409, "That's your own code");
-  const other = await env.DB.prepare("SELECT id, code, name, map, stars, flights, last_seen FROM players WHERE code = ?").bind(code).first();
+  const other = await env.DB.prepare("SELECT id, code, name, map, stars, flights, icon, last_seen FROM players WHERE code = ?").bind(code).first();
   if (!other) return fail(404, "No airport has that code");
   // Either side having blocked the other reads as an unknown code, so a block can't be probed or worked round.
   const blocked = await env.DB.prepare("SELECT 1 FROM blocks WHERE (player = ?1 AND blocked = ?2) OR (player = ?2 AND blocked = ?1)")
@@ -237,7 +255,7 @@ async function byCode(env, raw) {
 
 async function listFriends(env, me) {
   const [rows] = await env.DB.batch([
-    env.DB.prepare("SELECT p.code, p.name, p.map, p.stars, p.flights, p.last_seen FROM friends f JOIN players p ON p.id = f.friend " +
+    env.DB.prepare("SELECT p.code, p.name, p.map, p.stars, p.flights, p.icon, p.last_seen FROM friends f JOIN players p ON p.id = f.friend " +
       "WHERE f.player = ? ORDER BY p.stars DESC, p.flights DESC, p.name").bind(me.id),
     env.DB.prepare("UPDATE players SET last_seen = ? WHERE id = ?").bind(now(), me.id),
   ]);
@@ -413,11 +431,14 @@ async function auth(req, env) {
 }
 
 function publicRow(r) {
-  return { code: r.code, name: r.name, map: r.map, stars: r.stars, flights: r.flights, lastSeen: r.last_seen };
+  return { code: r.code, name: r.name, map: r.map, stars: r.stars, flights: r.flights, icon: r.icon || 0, lastSeen: r.last_seen };
 }
 
 function cleanProfile(b) {
-  return { name: cleanName(b.name), map: cleanText(b.map, MAP_MAX), stars: clamp(b.stars, MAX_STARS), flights: clamp(b.flights, MAX_FLIGHTS) };
+  // The picture is one of a fixed set the game ships (a number, never an upload); anything else is the first. A
+  // game from before pictures sends none: null here, which leaves the one already chosen (on another device) alone.
+  const icon = b.icon === undefined ? null : Number.isInteger(b.icon) && b.icon >= 0 && b.icon < ICONS ? b.icon : 0;
+  return { name: cleanName(b.name), map: cleanText(b.map, MAP_MAX), stars: clamp(b.stars, MAX_STARS), flights: clamp(b.flights, MAX_FLIGHTS), icon };
 }
 
 // Keep in step with FriendRules.CleanName (Core/Friends.cs): letters, digits, space and '-._ only (judged one UTF-16

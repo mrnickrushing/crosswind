@@ -54,11 +54,11 @@ namespace Crosswind.Game
         public static void Start()
         {
             var s = Current;
-            if (AppleAccount.SignedIn) s.Identify(AppleAccount.UserId);
-            AppleAccount.Changed -= OnAccount; AppleAccount.Changed += OnAccount;
+            if (Account.SignedIn) s.Identify(Account.UserId);
+            Account.Changed -= OnAccount; Account.Changed += OnAccount;
         }
 
-        static void OnAccount() { Current.Identify(AppleAccount.SignedIn ? AppleAccount.UserId : null); }
+        static void OnAccount() { Current.Identify(Account.SignedIn ? Account.UserId : null); }
 
         /// <summary>The test store is in use (the Editor): purchases are pretend.</summary>
         public static bool Testing { get { return Current is TestStore; } }

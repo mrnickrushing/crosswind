@@ -47,12 +47,12 @@ namespace Crosswind.Game
         void EnsureRegistered(System.Action then = null)
         {
             if (_friendBusy && then != null && !FriendsClient.SignedIn) { Toast("Connecting to the server, try again in a moment"); return; }
-            if (!AppleAccount.SignedIn || FriendsClient.SignedIn || _friendBusy) { if (FriendsClient.SignedIn && then != null) then(); return; }
+            if (!Account.SignedIn || FriendsClient.SignedIn || _friendBusy) { if (FriendsClient.SignedIn && then != null) then(); return; }
             if (then == null && Time.unscaledTime - _registerTried < 30) return;      // drawing the sheet again doesn't retry at once
             _registerTried = Time.unscaledTime;
             _friendBusy = true;
             var home = GameRoot.Home;       // the player's own airport, never a challenge shift's
-            AppleAccount.IdentityToken(token => FriendsClient.Run(FriendsClient.Register(token, home.DisplayName, home.Map.Name, home.Stars, home.State.flightsHandled, (ok, msg) =>
+            Account.IdentityToken(token => FriendsClient.Run(FriendsClient.Register(Account.Provider, token, home.DisplayName, home.State.playerIcon, home.Map.Name, home.Stars, home.State.flightsHandled, (ok, msg) =>
             {
                 _friendBusy = false; _dirty = true;
                 if (!ok) Toast(msg ?? "No connection"); else { _friendsFetched = -999; if (then != null) then(); }
@@ -64,27 +64,24 @@ namespace Crosswind.Game
         {
             if (!FriendsClient.SignedIn || (!now && Time.unscaledTime - _profileSent < 300)) return;
             _profileSent = Time.unscaledTime;
-            FriendsClient.Run(FriendsClient.UpdateProfile(_sim.DisplayName, _sim.Map.Name, _sim.Stars, _sim.State.flightsHandled));
+            FriendsClient.Run(FriendsClient.UpdateProfile(_sim.DisplayName, _sim.State.playerIcon, _sim.Map.Name, _sim.Stars, _sim.State.flightsHandled));
         }
 
         void FriendsSheet()
         {
             var s = _sim;
-            if (Device.Android && !AppleAccount.SignedIn)
-            {
-                // The friends service knows players by their Sign in with Apple account, which Android doesn't have.
-                Header("FRIENDS");
-                Ico("user", TintSocial).Entry("Friends are on iPhone and iPad for now", null, "Friend codes, the weekly co-op goal and daily gifts need a Crosswind account, and those are made with Sign in with Apple. Everything else in the game is here.", null, null, null);
-                Ico("pen").Entry("Manager's name", s.DisplayName.ToUpper(), "The name on your airport's photos and records.", "RENAME", null, AskName, Ui.Blue);
-                return;
-            }
-            if (!AppleAccount.SignedIn)
+            if (!Account.SignedIn)
             {
                 Header("YOUR ACCOUNT");
-                Ico("user", TintSocial).Entry("Sign in with Apple", null, "Your Crosswind account: add friends by code, compare airports, swap a daily gift. We never see your email.",
-                    "SIGN IN", AppleAccount.Supported ? null : "On iPhone and iPad", () => AppleAccount.SignIn((ok, msg) => { if (ok) { Toast("Signed in"); EnsureRegistered(); } else if (msg != null) Toast(msg); _dirty = true; }), Ui.Ink + new Color(0.1f, 0.1f, 0.1f, 0));
-                Ico("pen").Entry("Manager's name", s.DisplayName.ToUpper(), "What friends will see beside your airport.", "RENAME", null, AskName, Ui.Blue);
-                GameCenterRows();
+                if (Account.Supported)
+                    Ico("user", TintSocial).Entry("Sign in with " + Account.With, null, "Your Crosswind account: add friends by code, compare airports, swap a daily gift. We never see your email.",
+                        "SIGN IN", null, () => Account.SignIn((ok, msg) => { if (ok) { Toast("Signed in"); EnsureRegistered(); } else if (msg != null) Toast(msg); _dirty = true; }), Ui.Ink + new Color(0.1f, 0.1f, 0.1f, 0));
+                else if (Device.Android)
+                    Ico("user", TintSocial).Entry("Friends are on iPhone and iPad for now", null, "Friend codes, the weekly co-op goal and daily gifts need a Crosswind account. Sign in with Google is coming to Android; everything else in the game is here.", null, null, null);
+                else
+                    Ico("user", TintSocial).Entry("Sign in with Apple", null, "Your Crosswind account: add friends by code, compare airports, swap a daily gift. We never see your email.", "SIGN IN", "On iPhone and iPad", null, Ui.Ink + new Color(0.1f, 0.1f, 0.1f, 0));
+                ProfileRows(false);
+                if (!Device.Android) GameCenterRows();
                 return;
             }
             EnsureRegistered();
@@ -92,7 +89,7 @@ namespace Crosswind.Game
             if (FriendsClient.SignedIn && Time.unscaledTime - _friendsFetched > 30) { _friendsFetched = Time.unscaledTime; FriendsClient.Run(FriendsClient.Refresh(list => _dirty = true)); }
 
             Header("YOU");
-            Ico("id", TintSocial).Entry(s.DisplayName, FriendsClient.SignedIn ? "CODE  " + FriendsClient.Code : "CONNECTING...", s.Map.Name + "  ·  " + s.Stars + (s.Stars == 1 ? " star" : " stars") + "  ·  " + s.State.flightsHandled + " flights.  Give your code to a friend so they can add you.", "RENAME", null, AskName, Ui.Blue);
+            ProfileRows(true);
             Ico("userplus", TintGreen).Entry("Add a friend", null, "Type the six-letter code from their FRIENDS screen. You become friends at once, both ways.", "ADD", FriendsClient.SignedIn ? null : "Connecting", () =>
                 Prompt("FRIEND'S CODE", "ABC123", "", FriendRules.CodeLength, true, v => FriendsClient.Run(FriendsClient.Add(v, (ok, msg) => { Toast(ok ? msg + " is now your friend" : msg); if (ok) Sfx.Play("confirm"); _dirty = true; }))), Ui.Green);
 
@@ -105,16 +102,16 @@ namespace Crosswind.Game
                 var fr = f; bool ready = s.GiftReady(f.Code);
                 string body = f.Map + "  ·  " + f.Flights + " flights  ·  " + FriendRules.LastSeenText(f.LastSeen, SaveSystem.Now);
                 if (_friendManage)
-                    Ico("user", TintAir).Entry(f.Name, "★ " + f.Stars, body, "REMOVE", null, () => FriendChoices(fr), Ui.Red);
+                    Pic(FriendRules.Face(f.Icon), TintAir).Entry(f.Name, "★ " + f.Stars, body, "REMOVE", null, () => FriendChoices(fr), Ui.Red);
                 else
-                    Ico("user", TintAir).Entry(f.Name, "★ " + f.Stars, body, ready ? "GIFT\n<size=26>+" + Sim.FriendGiftGems + " gems</size>" : "GIFT", ready ? null : "in " + Format.Time(s.GiftWait(f.Code)),
+                    Pic(FriendRules.Face(f.Icon), TintAir).Entry(f.Name, "★ " + f.Stars, body, ready ? "GIFT\n<size=26>+" + Sim.FriendGiftGems + " gems</size>" : "GIFT", ready ? null : "in " + Format.Time(s.GiftWait(f.Code)),
                         () => { if (s.CollectGift(fr.Code)) { Reward(0, Sim.FriendGiftGems); Sfx.Play("claim"); } }, Ui.Gold);
             }
 
             CoopSection();
-            GameCenterRows();
-            Header("ACCOUNT");
-            Ico("signout").Entry("Sign out", null, "Your airport stays on this device and in your iCloud. Your friends keep you on their list.", "SIGN OUT", null, () => { AppleAccount.SignOut(); Toast("Signed out"); }, Ui.Card);
+            if (!Device.Android) GameCenterRows();
+            Header("ACCOUNT  ·  SIGNED IN WITH " + Account.With.ToUpperInvariant());
+            Ico("signout").Entry("Sign out", null, Device.Android ? "Your airport stays on this device. Your friends keep you on their list." : "Your airport stays on this device and in your iCloud. Your friends keep you on their list.", "SIGN OUT", null, () => { Account.SignOut(); Toast("Signed out"); }, Ui.Card);
             Ico("trash", TintRed).Entry("Delete account", null, "Erases your account, your code and every friendship from our server for good. Your airport stays on this device (Settings > Erase everything removes that too).", "DELETE", null, ConfirmDeleteAccount, Ui.Red);
         }
 
@@ -124,6 +121,55 @@ namespace Crosswind.Game
             Header("GAME CENTER  ·  THE WHOLE WORLD");
             Ico("trophy", TintGold).Entry("Leaderboards", null, "Flights, Wings and grade-A days against every Crosswind manager, under your Game Center name.", "OPEN", GameCenter.Blocked, GameCenter.ShowBoards, Ui.Gold);
             Ico("star", TintGold).Entry("Achievements", null, "Every achievement you finish here is also kept on your Game Center profile.", "OPEN", GameCenter.Blocked, GameCenter.ShowAchievements, Ui.Card);
+        }
+
+        /// <summary>Who the player is to everyone else: the picture and the name, each with its own button. Signed in,
+        /// the first row also carries the friend code.</summary>
+        void ProfileRows(bool account)
+        {
+            var s = _sim;
+            if (account) Header("YOU");
+            string about = s.Map.Name + "  ·  " + s.Stars + (s.Stars == 1 ? " star" : " stars") + "  ·  " + s.State.flightsHandled + " flights.";
+            Pic(s.Face, TintSocial).Entry(s.DisplayName, !account ? null : FriendsClient.SignedIn ? "CODE  " + FriendsClient.Code : "CONNECTING...",
+                account ? about + "  Give your code to a friend so they can add you." : "The name on your airport's photos and records" + (Account.Supported ? ", and what friends will see." : "."), "RENAME", null, AskName, Ui.Blue);
+            Ico("camera", TintSocial).Entry("Your picture", null, account ? "The face friends see beside your airport. Pick any of the sixteen." : "The face beside your name. Pick any of the sixteen.", "CHANGE", null, AskPicture, Ui.Blue);
+        }
+
+        /// <summary>The sixteen faces, two rows of eight; a tap chooses one and closes.</summary>
+        void AskPicture()
+        {
+            if (_confirm != null) Destroy(_confirm.gameObject);
+            _confirm = Ui.Img("Confirm", _root, new Color(0, 0, 0, 0.7f)).rectTransform;
+            _confirm.Fill(); _confirm.GetComponent<Image>().raycastTarget = true;
+            var box = Ui.ArtImg("Box", _confirm, "panel", Color.white).rectTransform;
+            const float tile = 150, gap = 18; int cols = 8, rows = (FriendRules.Faces.Length + cols - 1) / cols;
+            float w = cols * tile + (cols - 1) * gap + 120, h = rows * tile + (rows - 1) * gap + 330;
+            box.Place(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(w, h));
+            Ui.Label("T", box, "YOUR PICTURE", 52, Color.white).rectTransform.Place(new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -36), new Vector2(w - 80, 70));
+            Ui.Label("B", box, "Tap a face. You can change it whenever you like.", 32, Ui.Dim, TextAnchor.UpperCenter, false)
+                .rectTransform.Place(new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -112), new Vector2(w - 80, 44));
+            System.Action close = () => { if (_confirm != null) Destroy(_confirm.gameObject); _confirm = null; };
+            for (int i = 0; i < FriendRules.Faces.Length; i++)
+            {
+                int icon = i; bool mine = i == _sim.State.playerIcon;
+                float x = 60 + tile / 2 + (i % cols) * (tile + gap), y = -180 - tile / 2 - (i / cols) * (tile + gap);
+                if (mine)
+                {
+                    // The current face stands on a gold plate a little larger than the tile.
+                    var ring = Ui.ArtImg("Mine", box, "button", Ui.Gold, 44);
+                    ring.rectTransform.Place(new Vector2(0, 1), new Vector2(0.5f, 0.5f), new Vector2(x, y), new Vector2(tile + 14, tile + 14));
+                }
+                var face = FaceTile(box, FriendRules.Faces[i], "", mine ? Ui.Gold : TintSocial, new Vector2(0, 1), new Vector2(x, y), tile - (mine ? 6 : 0));
+                var hit = Ui.Img("Tap", face, new Color(0, 0, 0, 0)); hit.rectTransform.Fill(); hit.raycastTarget = true;
+                hit.gameObject.AddComponent<Button>().onClick.AddListener(() =>
+                {
+                    close();
+                    if (icon == _sim.State.playerIcon) return;
+                    _sim.SetIcon(icon); GameRoot.Instance.Save(); SyncProfile(true); Sfx.Play("confirm"); _dirty = true;
+                });
+            }
+            var keep = Ui.Button("Keep", box, "CANCEL", Ui.Off, close, 36);
+            ((RectTransform)keep.transform).Place(new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 30), new Vector2(330, 92));
         }
 
         void AskName()
@@ -137,14 +183,17 @@ namespace Crosswind.Game
         {
             System.Action again = () => EnsureRegistered(() => DeleteAccountNow(true));
             if (!FriendsClient.SignedIn) { if (retried) Toast("Couldn't reach the server: nothing was deleted. Try again."); else again(); return; }
-            // Apple's code goes with the request so the server can end Sign in with Apple for this app as well.
+            // Apple's code goes with the request so the server can end Sign in with Apple for this app as well
+            // (there is none on Android: signing out there makes Google forget the game's sign-in).
             AppleAccount.AuthorizationCode(code => FriendsClient.Run(FriendsClient.DeleteAccount(code, ok =>
             {
                 if (!ok && !FriendsClient.SignedIn && !retried) { again(); return; }
                 if (!ok) { Toast("Couldn't reach the server: nothing was deleted. Try again."); return; }
-                AppleAccount.SignOut(); _sim.State.gifts.Clear(); GameRoot.Instance.Save();
-                Toast(FriendsClient.AppleRevoked || Application.isEditor ? "Account deleted" : "Account deleted. To also remove Crosswind from Sign in with Apple: iPhone Settings > your name > Sign in with Apple.");
-                if (!FriendsClient.AppleRevoked) _toastT = 8f;
+                bool revoked = FriendsClient.AppleRevoked;     // read before signing out
+                Account.SignOut(); _sim.State.gifts.Clear(); GameRoot.Instance.Save();
+                if (Account.Google) { Toast("Account deleted. To also remove Crosswind from your Google Account: myaccount.google.com > Security > Your connections."); _toastT = 8f; _dirty = true; return; }
+                Toast(revoked || Application.isEditor ? "Account deleted" : "Account deleted. To also remove Crosswind from Sign in with Apple: iPhone Settings > your name > Sign in with Apple.");
+                if (!revoked) _toastT = 8f;
                 _dirty = true;
             })));
         }

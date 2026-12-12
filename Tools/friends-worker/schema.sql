@@ -2,13 +2,14 @@
 -- emails, no raw account ids: `account` and `token` are SHA-256 hashes. The only free text is the display name.
 CREATE TABLE IF NOT EXISTS players (
   id        INTEGER PRIMARY KEY AUTOINCREMENT,
-  account   TEXT NOT NULL UNIQUE,       -- SHA-256 of the Apple user id (the verified identity token's subject)
+  account   TEXT NOT NULL UNIQUE,       -- SHA-256 of the Apple or Google user id (the verified identity token's subject)
   token     TEXT NOT NULL UNIQUE,       -- SHA-256 of the first session's token (sessions holds every device's)
   code      TEXT NOT NULL UNIQUE,       -- 6-character friend code
   name      TEXT NOT NULL,              -- display name, cleaned by the worker
   map       TEXT NOT NULL DEFAULT '',   -- the airport (map id)
   stars     INTEGER NOT NULL DEFAULT 0,
   flights   INTEGER NOT NULL DEFAULT 0, -- flights handled
+  icon      INTEGER NOT NULL DEFAULT 0, -- the picture chosen (a number into the game's own set; migration 0005)
   created   INTEGER NOT NULL,           -- unix seconds
   last_seen INTEGER NOT NULL            -- unix seconds
 );

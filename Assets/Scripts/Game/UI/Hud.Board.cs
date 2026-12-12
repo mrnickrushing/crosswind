@@ -89,27 +89,45 @@ namespace Crosswind.Game
             return left <= 0 ? "LATE" : Clock(left);
         }
 
-        /// <summary>The clock and the board share what is left of the top row beside the status block. On a phone whose
-        /// safe area is narrower than the two at full size (the long phones with a camera island: 1,777 units against the
-        /// 1,944 needed), both shrink together so they sit side by side instead of the board covering the clock.</summary>
-        public static float TopRowScale(float safeWidth)
+        /// <summary>The top row is the status block, the clock and the board. Side by side at full size they need 1,944
+        /// canvas units of safe width; a long phone with a camera island has about 1,777. Rather than shrink them (small
+        /// text is the last thing a phone needs), a narrow screen stacks them: the clock moves to the top right corner at
+        /// the board's width, which also gives its second line more room, and the board hangs under it.</summary>
+        public enum TopRow { Row, Tight, Stacked }
+        const float ClockLeft = 824, ClockW = 520, ClockH = 100, TopGap = 8, TopMargin = 12, TightBy = 40;
+        public static TopRow TopRowFor(float safeWidth)
         {
-            const float clockLeft = 824, clockW = 520, gap = 8, margin = 12;
-            return Mathf.Clamp((safeWidth - clockLeft - gap - margin) / (clockW + BoardW), 0.5f, 1f);   // 0.5 is reached only under 1,394 units: narrower than any phone or tablet
+            float need = ClockLeft + ClockW + TopGap + BoardW + TopMargin;
+            return safeWidth >= need ? TopRow.Row : safeWidth >= need - TightBy ? TopRow.Tight : TopRow.Stacked;
         }
 
-        float _topRowFor = -1;
+        float _topRowFor = -1, _topRowBoardH = -1;
         void FitTopRow()
         {
-            float w = _safe.rect.width;
-            if (Mathf.Approximately(w, _topRowFor)) return;
-            _topRowFor = w;
-            float k = TopRowScale(w);
-            var scale = new Vector3(k, k, 1);
-            _board.localScale = scale;                                   // pivot top right: it stays in its corner
-            ((RectTransform)_weather.transform.parent).localScale = scale;   // the clock, pivot top left: it stays beside the status block
-            _chips.rectTransform.anchoredPosition = new Vector2(824 + 260 * k, -18 - 100 * k);   // still centred under the clock
-            _chips.rectTransform.localScale = scale;                     // and no wider than it, so a rush and a boost together stay clear of the board
+            // Inside the terminal the board is away: what would hang under it hangs under the clock instead.
+            float w = _safe.rect.width, boardH = _board.gameObject.activeSelf ? _board.sizeDelta.y : -TopGap;
+            if (Mathf.Approximately(w, _topRowFor) && Mathf.Approximately(boardH, _topRowBoardH)) return;
+            _topRowFor = w; _topRowBoardH = boardH;
+            var clock = (RectTransform)_weather.transform.parent;
+            var mode = TopRowFor(w);
+            if (mode == TopRow.Stacked)
+            {
+                clock.Place(new Vector2(1, 1), new Vector2(1, 1), new Vector2(-TopMargin, -TopMargin), new Vector2(BoardW, ClockH));
+                _board.anchoredPosition = new Vector2(-TopMargin, -TopMargin - ClockH - TopGap);
+                // What is running (a rush, a boost) goes under the board, wherever its foot is.
+                _chips.rectTransform.Place(new Vector2(1, 1), new Vector2(0.5f, 1), new Vector2(-TopMargin - BoardW / 2, -TopMargin - ClockH - TopGap - boardH - 6), new Vector2(BoardW, 44));
+                // Inside the terminal a tapped passenger's card has this corner: it goes under the clock too.
+                if (_paxCard != null) _paxCard.anchoredPosition = new Vector2(-TopMargin, -TopMargin - ClockH - TopGap);
+            }
+            else
+            {
+                // A screen a few units short (a 16:9 phone, an iPad: 1,920) keeps the row and gives the clock what is left.
+                float clockW = mode == TopRow.Row ? ClockW : w - ClockLeft - TopGap - BoardW - TopMargin;
+                clock.Place(new Vector2(0, 1), new Vector2(0, 1), new Vector2(ClockLeft, -TopMargin), new Vector2(clockW, ClockH));
+                _board.anchoredPosition = new Vector2(-TopMargin, -TopMargin);
+                _chips.rectTransform.Place(new Vector2(0, 1), new Vector2(0.5f, 1), new Vector2(ClockLeft + clockW / 2, -118), new Vector2(620, 44));
+                if (_paxCard != null) _paxCard.anchoredPosition = new Vector2(-TopMargin, -TopMargin);
+            }
         }
 
         void BuildBoard()
@@ -192,6 +210,7 @@ namespace Crosswind.Game
             {
                 _boardShown = rows;
                 _board.sizeDelta = new Vector2(BoardW, 76 + rows * RowH);
+                FitTopRow();        // what hangs under the board follows its new foot in the same frame
                 _boardChev.sprite = Ui.Ic(rows < BoardRows ? "chevrondown" : "chevronup");
                 for (int i = 0; i < BoardRows; i++) _boardRows[i].Code.transform.parent.gameObject.SetActive(i < rows);
             }

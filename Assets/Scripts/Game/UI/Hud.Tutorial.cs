@@ -20,7 +20,7 @@ namespace Crosswind.Game
 
         RectTransform _tutLayer, _coach, _tutHand, _tutDots, _tutCard;
         Image _tutDim; Material _tutMat;
-        Text _coachText; Button _coachNext; Text _coachNextLabel;
+        Text _coachText, _coachSkip; Button _coachNext; Text _coachNextLabel;
         TutHole _tutHole;
         Tut _tutShown = Tut.Done; string _tutSay = ""; float _tutType, _tutPop, _tutStepT;
         const float CoachWidth = 900; float _coachH = 232; bool _coachNextShown;
@@ -79,7 +79,7 @@ namespace Crosswind.Game
             _coachNextLabel = _coachNext.GetComponentInChildren<Text>();
             var skip = Ui.Button("Skip", _coach, "SKIP TUTORIAL", new Color(0, 0, 0, 0), () => { Sfx.Play("close", 0.5f); EndTutorial(); }, 20);
             ((RectTransform)skip.transform).Place(new Vector2(1, 1), new Vector2(1, 1), new Vector2(-16, -12), new Vector2(200, 40));
-            skip.GetComponentInChildren<Text>().color = new Color(1, 1, 1, 0.55f);
+            _coachSkip = skip.GetComponentInChildren<Text>(); _coachSkip.color = new Color(1, 1, 1, 0.55f);
 
             _tutLayer.gameObject.SetActive(false);
         }
@@ -89,6 +89,7 @@ namespace Crosswind.Game
 
         void EndTutorial()
         {
+            if (_gc != GC.Off) { EndGuestCoach(false); return; }      // SKIP on Priya's bubble during a guided challenge
             TutStep = Tut.Done;
             if (_tutPaused) { _tutPaused = false; Time.timeScale = 1; }
             if (_tutCard != null) { Destroy(_tutCard.gameObject); _tutCard = null; }
@@ -99,6 +100,7 @@ namespace Crosswind.Game
         void TutNext()
         {
             Sfx.Play("click", 0.5f);
+            if (_gc != GC.Off) { CoachNext(); return; }
             var s = TutStep;
             if (s == Tut.Money) TutStep = Tut.Goal;
             else if (s == Tut.Goal && !_sim.GoalDone && _sim.State.goalIndex >= 1) TutStep = Tut.KeepGoing;
@@ -119,6 +121,7 @@ namespace Crosswind.Game
 
         void UpdateTutorial()
         {
+            if (_gc != GC.Off) { UpdateGuestCoach(); return; }      // the guided challenge shift borrows Priya and her spotlight
             var step = TutStep;
             if (step == Tut.Done || OtherModal() || (CameraRig.Instance != null && CameraRig.Inside))
             {
@@ -233,6 +236,14 @@ namespace Crosswind.Game
                 }
             }
 
+            int dot = step == Tut.FirstFlight ? 0 : step == Tut.Money ? 1 : step == Tut.Goal ? 2 : step == Tut.KeepGoing ? 3 : 4;
+            Spotlight(target, point, size, say, block, next, hand, dim, dot, "NEXT");
+        }
+
+        /// <summary>Draws one step of Priya's coaching: the dim with its hole round the target (a control, or a point on
+        /// the canvas), the tapping hand, and her bubble on the side of the screen away from the hole.</summary>
+        void Spotlight(RectTransform target, Vector2? point, Vector2 size, string say, bool block, bool next, bool hand, float dim, int dot, string nextLabel)
+        {
             // The hole.
             if (target != null)
             {
@@ -293,8 +304,8 @@ namespace Crosswind.Game
             _tutPop = Mathf.Min(1, _tutPop + Time.unscaledDeltaTime * 4);
             _coach.localScale = Vector3.one * PopIn(_tutPop);
             _coachNext.gameObject.SetActive(next);
-            _coachNextLabel.text = "NEXT";
-            int dot = step == Tut.FirstFlight ? 0 : step == Tut.Money ? 1 : step == Tut.Goal ? 2 : step == Tut.KeepGoing ? 3 : 4;
+            _coachNextLabel.text = nextLabel;
+            _coachSkip.text = _gc != GC.Off ? "SKIP" : "SKIP TUTORIAL";
             for (int i = 0; i < _tutDots.childCount; i++)
                 _tutDots.GetChild(i).GetComponent<Image>().color = i == dot ? Ui.Gold : i < dot ? new Color(1, 0.82f, 0.35f, 0.5f) : new Color(1, 1, 1, 0.18f);
             _tutHand.SetAsLastSibling();

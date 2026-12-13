@@ -161,12 +161,26 @@ namespace Crosswind.Game
         {
             if (this == null) { if (Instance != null && Instance != this) Instance.Toast(text); return; }      // a late answer (the store, a server) for an interface since replaced: the one on screen says it
             if (string.IsNullOrEmpty(text) || _shooting) return;      // nothing walks into a photo
+            // One line when it fits; a long line wraps and the pill grows to hold it (it used to stay one line tall,
+            // with the second line hanging out of the bottom). Measured by hand: preferredWidth answers for the
+            // rectangle as it was sized for the last toast.
+            const float MaxW = 1040, PadX = 96, PadY = 42;
+            _toastText.resizeTextForBestFit = false; _toastText.fontSize = 36;
             _toastText.text = text;
-            float w = Mathf.Clamp(_toastText.preferredWidth + 90, 320, 960);
-            _toast.sizeDelta = new Vector2(w, 84);
+            var free = _toastText.GetGenerationSettings(Vector2.zero);
+            free.horizontalOverflow = HorizontalWrapMode.Overflow; free.resizeTextForBestFit = false;
+            var gen = _toastText.cachedTextGeneratorForLayout;
+            float one = gen.GetPreferredWidth(text, free) / _toastText.pixelsPerUnit;
+            // Two lines of about the same length read better than a full line and an orphan.
+            float w = one + PadX > MaxW ? Mathf.Clamp(one * 0.56f + PadX, 640, MaxW) : Mathf.Clamp(one + PadX, 320, MaxW);
+            // Then as tall as the words need at that width (a line break in the text counts too).
+            var wrap = _toastText.GetGenerationSettings(new Vector2(w - 34, 0));
+            wrap.horizontalOverflow = HorizontalWrapMode.Wrap; wrap.resizeTextForBestFit = false;
+            float h = Mathf.Max(84, Mathf.Ceil(gen.GetPreferredHeight(text, wrap) / _toastText.pixelsPerUnit) + PadY);
+            _toast.sizeDelta = new Vector2(w, h);
             _toast.gameObject.SetActive(true);
             _toast.SetAsLastSibling();
-            _toastT = 2.4f; _toastAge = 0;
+            _toastT = Mathf.Max(2.4f, 1.2f + text.Length * 0.045f); _toastAge = 0;      // long enough to read
         }
 
         void OnStar(int stars)

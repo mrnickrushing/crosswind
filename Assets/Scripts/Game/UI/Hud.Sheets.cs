@@ -14,6 +14,7 @@ namespace Crosswind.Game
             CloseOffer();
             _tab = tab;
             if (tab >= 0 && tab < TabNames.Length) Telemetry.Feature("tab_" + TabNames[tab].ToLower());
+            else if (tab == AccountTab) Telemetry.Feature("tab_account");
             _sheet.gameObject.SetActive(tab >= 0 && tab != OpsTab);
             _ops.gameObject.SetActive(tab == OpsTab);
             if (tab != OpsTab) _opsPick = 0;
@@ -204,6 +205,7 @@ namespace Crosswind.Game
             Ui.Clear(_sheetList);
             _rowY = 0;
             if (_tab == ShopTab) { ShopSheet(); _sheetList.sizeDelta = new Vector2(0, _rowY); return; }
+            if (_tab == AccountTab) { AccountSheet(); _sheetList.sizeDelta = new Vector2(0, _rowY); return; }
             _sheetTitle.text = TabNames[_tab];
             var s = _sim;
             if (_tab == 0)

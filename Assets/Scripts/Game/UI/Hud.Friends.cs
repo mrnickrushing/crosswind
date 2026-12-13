@@ -6,10 +6,10 @@ using UnityEngine.UI;
 namespace Crosswind.Game
 {
     /// <summary>
-    /// FRIENDS: sign in with Apple to get an account and a six-letter code, add friends by theirs, see how their
-    /// airports are doing against yours, collect the gift each one sends every day, and sign out or delete the
-    /// account. Typing (a name, a code) happens in a prompt above the sheet, which is rebuilt too often to hold a
-    /// text field.
+    /// FRIENDS: add friends by their six-letter code, see how their airports are doing against yours and collect the
+    /// gift each one sends every day. The account itself (sign in, name, picture, sign out, delete) is the ACCOUNT
+    /// sheet, opened from the player's picture at the top left (Hud.Account). Typing (a name, a code) happens in a
+    /// prompt above the sheet, which is rebuilt too often to hold a text field.
     /// </summary>
     public sealed partial class Hud
     {
@@ -72,15 +72,8 @@ namespace Crosswind.Game
             var s = _sim;
             if (!Account.SignedIn)
             {
-                Header("YOUR ACCOUNT");
-                if (Account.Supported)
-                    Ico("user", TintSocial).Entry("Sign in with " + Account.With, null, "Your Crosswind account: add friends by code, compare airports, swap a daily gift. We never see your email.",
-                        "SIGN IN", null, () => Account.SignIn((ok, msg) => { if (ok) { Toast("Signed in"); EnsureRegistered(); } else if (msg != null) Toast(msg); _dirty = true; }), Ui.Ink + new Color(0.1f, 0.1f, 0.1f, 0));
-                else if (Device.Android)
-                    Ico("user", TintSocial).Entry("Friends are on iPhone and iPad for now", null, "Friend codes, the weekly co-op goal and daily gifts need a Crosswind account. Sign in with Google is coming to Android; everything else in the game is here.", null, null, null);
-                else
-                    Ico("user", TintSocial).Entry("Sign in with Apple", null, "Your Crosswind account: add friends by code, compare airports, swap a daily gift. We never see your email.", "SIGN IN", "On iPhone and iPad", null, Ui.Ink + new Color(0.1f, 0.1f, 0.1f, 0));
-                ProfileRows(false);
+                Header("FRIENDS");
+                Pic(s.Face, TintSocial).Entry("Sign in to add friends", null, "Friend codes, the weekly co-op goal and daily gifts need a Crosswind account. It is under your picture, at the top left of the airfield.", "ACCOUNT", null, () => OpenTab(AccountTab), Ui.Blue);
                 if (!Device.Android) GameCenterRows();
                 return;
             }
@@ -89,7 +82,7 @@ namespace Crosswind.Game
             if (FriendsClient.SignedIn && Time.unscaledTime - _friendsFetched > 30) { _friendsFetched = Time.unscaledTime; FriendsClient.Run(FriendsClient.Refresh(list => _dirty = true)); }
 
             Header("YOU");
-            ProfileRows(true);
+            Pic(s.Face, TintSocial).Entry(s.DisplayName, FriendsClient.SignedIn ? "CODE  " + FriendsClient.Code : "CONNECTING...", "Give your code to a friend so they can add you. Your name, picture and account are under your picture, at the top left of the airfield.", "ACCOUNT", null, () => OpenTab(AccountTab), Ui.Blue);
             Ico("userplus", TintGreen).Entry("Add a friend", null, "Type the six-letter code from their FRIENDS screen. You become friends at once, both ways.", "ADD", FriendsClient.SignedIn ? null : "Connecting", () =>
                 Prompt("FRIEND'S CODE", "ABC123", "", FriendRules.CodeLength, true, v => FriendsClient.Run(FriendsClient.Add(v, (ok, msg) => { Toast(ok ? msg + " is now your friend" : msg); if (ok) Sfx.Play("confirm"); _dirty = true; }))), Ui.Green);
 
@@ -110,9 +103,6 @@ namespace Crosswind.Game
 
             CoopSection();
             if (!Device.Android) GameCenterRows();
-            Header("ACCOUNT  ·  SIGNED IN WITH " + Account.With.ToUpperInvariant());
-            Ico("signout").Entry("Sign out", null, Device.Android ? "Your airport stays on this device. Your friends keep you on their list." : "Your airport stays on this device and in your iCloud. Your friends keep you on their list.", "SIGN OUT", null, () => { Account.SignOut(); Toast("Signed out"); }, Ui.Card);
-            Ico("trash", TintRed).Entry("Delete account", null, "Erases your account, your code and every friendship from our server for good. Your airport stays on this device (Settings > Erase everything removes that too).", "DELETE", null, ConfirmDeleteAccount, Ui.Red);
         }
 
         /// <summary>Apple's own boards: the whole world, under the player's Game Center name.</summary>
@@ -128,7 +118,6 @@ namespace Crosswind.Game
         void ProfileRows(bool account)
         {
             var s = _sim;
-            if (account) Header("YOU");
             string about = s.Map.Name + "  ·  " + s.Stars + (s.Stars == 1 ? " star" : " stars") + "  ·  " + s.State.flightsHandled + " flights.";
             Pic(s.Face, TintSocial).Entry(s.DisplayName, !account ? null : FriendsClient.SignedIn ? "CODE  " + FriendsClient.Code : "CONNECTING...",
                 account ? about + "  Give your code to a friend so they can add you." : "The name on your airport's photos and records" + (Account.Supported ? ", and what friends will see." : "."), "RENAME", null, AskName, Ui.Blue);

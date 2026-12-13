@@ -503,3 +503,12 @@ Tools/unity-test.sh                          # EditMode tests in the Editor, or 
   for good; `ICONS` in worker.js; `migrations/0005_icon.sql` before deploying). UI: `Hud.Friends.ProfileRows`
   (name, picture) and `AskPicture`. Live since 2026-12-12: Google Cloud project `rushingtech-crosswind` (consent screen in production; one web client = `WebClientId` / the worker's `GOOGLE_CLIENT_ID` in wrangler.toml; two Android clients for `com.rushingtech.crosswind`, one per signing certificate: Play app signing and the upload key), migration 0005 run, worker deployed. Not yet run on an Android device.
 
+
+- **Account, coach and toast** (2026-12-12): the player's picture at the left of the status block opens ACCOUNT
+  (`UI/Hud.Account.cs`, `AccountTab` = 7, not on the rail): name, picture, Sign in with Apple/Google, sign out,
+  delete account, HELP (HOW TO PLAY, a guided challenge shift). FRIENDS only links to it. `UI/Hud.Coach.cs`: the guided
+  challenge shift (the first challenge ever, PlayerPrefs `cw_guest_coached`; SHOW ME HOW on the offer card sets
+  `GuestCoachWanted`) drives Priya's spotlight (`Hud.Tutorial.Spotlight`) through intro, first aircraft, send a crew,
+  the board, the last jobs and the twist, the clock; `Time.timeScale` is 0 while she explains. HOW TO PLAY is five
+  cards (`ShowHowTo`). The toast measures its text and grows to two lines (`Hud.Feedback.Toast`). App Review notes
+  that say where the account is must name the picture at the top left.

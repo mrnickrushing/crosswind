@@ -63,8 +63,11 @@ namespace Crosswind.Game
             var leave = Ui.Button("Leave", _guestHead, "LEAVE", new Color(1, 1, 1, 0.1f), LeaveGuest, 28);
             ((RectTransform)leave.transform).Place(new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-14, 0), new Vector2(170, 84));
             // The aircraft come as soon as the airfield has been seen (RETRY skips even that).
+            // The first challenge ever played, or one asked for with SHOW ME HOW, is talked through (Hud.Coach).
+            bool coach = !GuestQuick && (GuestCoachWanted || !GuestCoached);
             _guestStartIn = GuestQuick ? 0.6f : 2.6f; GuestQuick = false;
-            if (d != null) { Toast(d.Twist); _toastT = 6f; }
+            if (coach) BeginGuestCoach();
+            else if (d != null) { Toast(d.Twist); _toastT = 6f; }
         }
 
         /// <summary>RETRY: the next challenge airport starts its clock almost at once.</summary>
@@ -120,7 +123,7 @@ namespace Crosswind.Game
             var p = Ui.ArtImg("Panel", _guestCard, "panel", Color.white).rectTransform;
             p.Place(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(980, 560));
             var rule = Ui.Img("Rule", p, GuestTint, true).rectTransform; rule.Place(new Vector2(0, 1), new Vector2(0, 1), new Vector2(48, -44), new Vector2(8, 96));
-            Ui.Label("Cap", p, link ? "A FRIEND SENT YOU THIS CHALLENGE SHIFT" : "THIS WEEK'S CHALLENGE SHIFT", 24, GuestTint, TextAnchor.UpperLeft).rectTransform.Place(new Vector2(0, 1), new Vector2(0, 1), new Vector2(74, -40), new Vector2(700, 30));
+            Ui.Label("Cap", p, link ? "A FRIEND SENT YOU THIS CHALLENGE SHIFT" : "THIS WEEK'S CHALLENGE SHIFT", 24, GuestTint, TextAnchor.UpperLeft).rectTransform.Place(new Vector2(0, 1), new Vector2(0, 1), new Vector2(74, -40), new Vector2(600, 30));
             var name = Ui.Label("Name", p, d.Name, 76, Color.white, TextAnchor.UpperLeft);
             name.rectTransform.Place(new Vector2(0, 1), new Vector2(0, 1), new Vector2(72, -66), new Vector2(840, 84));
             var twist = Ui.Label("Twist", p, d.Twist, 32, new Color(1, 1, 1, 0.86f), TextAnchor.UpperLeft, false);
@@ -137,12 +140,16 @@ namespace Crosswind.Game
                 Ui.Label("Big", w, big[i], 56, i == 2 && (best > 0 || chase) ? Ui.Gold : Color.white).rectTransform.Place(new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -10), new Vector2(260, 64));
                 Ui.Label("Small", w, small[i], 20, Ui.Dim).rectTransform.Place(new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 14), new Vector2(260, 26));
             }
-            var play = Ui.Button("Play", p, link ? "READY" : "PLAY", Ui.Green, () => { Sfx.Play("confirm"); Telemetry.Feature("guest_shift", "start_" + id); GameRoot.Instance.BeginGuest(id); }, 44);
-            ((RectTransform)play.transform).Place(new Vector2(1, 0), new Vector2(1, 0), new Vector2(-48, 36), new Vector2(420, 96));
+            var play = Ui.Button("Play", p, link ? "READY" : "PLAY", Ui.Green, () => { Sfx.Play("confirm"); Telemetry.Feature("guest_shift", "start_" + id); GuestCoachWanted = false; GameRoot.Instance.BeginGuest(id); }, 44);
+            ((RectTransform)play.transform).Place(new Vector2(1, 0), new Vector2(1, 0), new Vector2(-48, 36), new Vector2(340, 96));
+            // The same shift with Priya talking it through (the clock waits while she does).
+            var how = Ui.Button("How", p, "SHOW ME HOW", Ui.Blue, () => { Sfx.Play("confirm"); Telemetry.Feature("guest_shift", "coached_" + id); GuestCoachWanted = true; GameRoot.Instance.BeginGuest(id); }, 30);
+            ((RectTransform)how.transform).Place(new Vector2(1, 0), new Vector2(1, 0), new Vector2(-400, 36), new Vector2(280, 96));
+            var ht = how.GetComponentInChildren<Text>(); ht.resizeTextForBestFit = true; ht.resizeTextMinSize = 18; ht.resizeTextMaxSize = 30;
             var no = Ui.Button("No", p, "NOT NOW", new Color(1, 1, 1, 0.1f), CloseGuestOffer, 30);
             ((RectTransform)no.transform).Place(new Vector2(0, 0), new Vector2(0, 0), new Vector2(48, 36), new Vector2(240, 96));
-            var note = Ui.Label("Note", p, "Your airport waits exactly as it is.", 22, Ui.Dim, TextAnchor.MiddleLeft, false);
-            note.rectTransform.Place(new Vector2(0, 0), new Vector2(0, 0), new Vector2(308, 36), new Vector2(180, 96));
+            var note = Ui.Label("Note", p, "Your airport waits exactly as it is.", 22, Ui.Dim, TextAnchor.UpperRight, false);
+            note.rectTransform.Place(new Vector2(1, 1), new Vector2(1, 1), new Vector2(-48, -40), new Vector2(240, 60));
             note.resizeTextForBestFit = true; note.resizeTextMinSize = 16; note.resizeTextMaxSize = 22;
         }
 

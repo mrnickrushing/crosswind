@@ -153,25 +153,30 @@ namespace Crosswind.Game
             // Top left: the airport's vital signs in one compact block (cash, income, gems, rating).
             var top = Ui.ArtImg("Status", _safe, "panel", Color.white).rectTransform;
             top.Place(new Vector2(0, 1), new Vector2(0, 1), new Vector2(152, -12), new Vector2(660, 132));
+            // At its left the player's own picture: a tap opens ACCOUNT (Hud.Account).
+            BuildMe(top);
             var coin = Ui.ArtImg("Coin", top, "coin", Color.white, 0);
-            coin.rectTransform.Place(new Vector2(0, 1), new Vector2(0, 1), new Vector2(16, -14), new Vector2(64, 64));
+            coin.rectTransform.Place(new Vector2(0, 1), new Vector2(0, 1), new Vector2(128, -16), new Vector2(56, 56));
             _money = Ui.Label("Money", top, "0", 60, Color.white, TextAnchor.MiddleLeft);
-            _money.rectTransform.Place(new Vector2(0, 1), new Vector2(0, 1), new Vector2(90, -8), new Vector2(290, 74));
+            _money.rectTransform.Place(new Vector2(0, 1), new Vector2(0, 1), new Vector2(192, -8), new Vector2(230, 74));
+            _money.horizontalOverflow = HorizontalWrapMode.Overflow;
             _rate = Ui.Label("Rate", top, "", 28, Ui.Green, TextAnchor.MiddleLeft, false);
-            _rate.rectTransform.Place(new Vector2(0, 0), new Vector2(0, 0), new Vector2(22, 12), new Vector2(300, 38));
-            var div1 = Ui.Img("Div", top, new Color(1, 1, 1, 0.12f)).rectTransform; div1.Place(new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(384, 0), new Vector2(2, 96));
+            _rate.rectTransform.Place(new Vector2(0, 0), new Vector2(0, 0), new Vector2(130, 12), new Vector2(290, 38));
+            var div1 = Ui.Img("Div", top, new Color(1, 1, 1, 0.12f)).rectTransform; div1.Place(new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(428, 0), new Vector2(2, 96));
             var gem = Ui.ArtImg("Gem", top, "gem", Color.white, 0);
-            gem.rectTransform.Place(new Vector2(0, 1), new Vector2(0, 1), new Vector2(398, -20), new Vector2(46, 46));
+            gem.rectTransform.Place(new Vector2(0, 1), new Vector2(0, 1), new Vector2(438, -20), new Vector2(44, 44));
             _gems = Ui.Label("Gems", top, "0", 36, Color.white, TextAnchor.MiddleLeft);
-            _gems.rectTransform.Place(new Vector2(0, 1), new Vector2(0, 1), new Vector2(450, -18), new Vector2(110, 50));
-            Ui.Label("GemsCap", top, "GEMS", 20, Ui.Dim, TextAnchor.MiddleLeft).rectTransform.Place(new Vector2(0, 0), new Vector2(0, 0), new Vector2(402, 14), new Vector2(120, 30));
-            var div2 = Ui.Img("Div", top, new Color(1, 1, 1, 0.12f)).rectTransform; div2.Place(new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(508, 0), new Vector2(2, 96));
+            _gems.rectTransform.Place(new Vector2(0, 1), new Vector2(0, 1), new Vector2(486, -18), new Vector2(60, 50));
+            _gems.horizontalOverflow = HorizontalWrapMode.Overflow;
+            Ui.Label("GemsCap", top, "GEMS", 20, Ui.Dim, TextAnchor.MiddleLeft).rectTransform.Place(new Vector2(0, 0), new Vector2(0, 0), new Vector2(440, 14), new Vector2(100, 30));
+            var div2 = Ui.Img("Div", top, new Color(1, 1, 1, 0.12f)).rectTransform; div2.Place(new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(548, 0), new Vector2(2, 96));
             var starIcon = Ui.ArtImg("Star", top, "star", Color.white, 0);
-            starIcon.rectTransform.Place(new Vector2(0, 1), new Vector2(0, 1), new Vector2(520, -16), new Vector2(52, 52));
+            starIcon.rectTransform.Place(new Vector2(0, 1), new Vector2(0, 1), new Vector2(556, -16), new Vector2(48, 48));
             _starText = Ui.Label("Stars", top, "", 44, Ui.Gold, TextAnchor.MiddleLeft);
-            _starText.rectTransform.Place(new Vector2(0, 1), new Vector2(0, 1), new Vector2(578, -14), new Vector2(80, 56));
+            _starText.rectTransform.Place(new Vector2(0, 1), new Vector2(0, 1), new Vector2(606, -14), new Vector2(50, 56));
+            _starText.horizontalOverflow = HorizontalWrapMode.Overflow;
             var bar = Ui.ArtImg("StarBar", top, "well", Color.white, 44, 3f).rectTransform;
-            bar.Place(new Vector2(0, 0), new Vector2(0, 0), new Vector2(522, 18), new Vector2(124, 20));
+            bar.Place(new Vector2(0, 0), new Vector2(0, 0), new Vector2(558, 18), new Vector2(92, 20));
             var barIn = Ui.Rect("In", bar); barIn.Fill(4);
             _starFill = Ui.Img("Fill", barIn, Ui.Gold, true);
             _starFill.rectTransform.anchorMin = Vector2.zero; _starFill.rectTransform.anchorMax = new Vector2(0, 1); _starFill.rectTransform.offsetMin = _starFill.rectTransform.offsetMax = Vector2.zero;
@@ -315,6 +320,8 @@ namespace Crosswind.Game
             _shownMoney += (_sim.State.money - _shownMoney) * (1 - Mathf.Exp(-10 * Time.unscaledDeltaTime));
             if (System.Math.Abs(_sim.State.money - _shownMoney) < 0.6) _shownMoney = _sim.State.money;
             _money.text = Format.Money(_shownMoney);
+            FitOneLine(_money, 60, 34);
+            UpdateMe();
             _rate.text = "+" + Format.Money(_sim.State.incomeRate * 60) + " / min";
             int stars = _sim.Stars;
             _starText.text = stars.ToString();
@@ -334,6 +341,7 @@ namespace Crosswind.Game
             }
 
             _gems.text = _sim.State.gems.ToString();
+            FitOneLine(_gems, 36, 22); FitOneLine(_starText, 44, 28);
             var w = _sim.Weather;
             int hh = (int)_sim.Hour, mm = (int)((_sim.Hour - hh) * 60) / 10 * 10;
             string clock = Sim.Weekdays[_sim.Weekday].Substring(0, 3) + "  " + hh.ToString("00") + ":" + mm.ToString("00") + (w == Weather.Clear ? "   CLEAR" : "   ");

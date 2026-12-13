@@ -180,13 +180,20 @@ namespace Crosswind.Game
             var barIn = Ui.Rect("In", bar); barIn.Fill(4);
             _starFill = Ui.Img("Fill", barIn, Ui.Gold, true);
             _starFill.rectTransform.anchorMin = Vector2.zero; _starFill.rectTransform.anchorMax = new Vector2(0, 1); _starFill.rectTransform.offsetMin = _starFill.rectTransform.offsetMax = Vector2.zero;
+            // The money and the gems open the STORE at their own section.
+            var moneyTap = Ui.Button("MoneyTap", top, null, new Color(0, 0, 0, 0), () => { if (TutStep == Tut.Done) { Sfx.Play("click", 0.5f); OpenStore("money"); } }, 20);
+            ((RectTransform)moneyTap.transform).Place(new Vector2(0, 0), new Vector2(0, 0), new Vector2(122, 6), new Vector2(304, 120));
+            var gemTap = Ui.Button("GemTap", top, null, new Color(0, 0, 0, 0), () => { if (TutStep == Tut.Done) { Sfx.Play("click", 0.5f); OpenStore("gems"); } }, 20);
+            ((RectTransform)gemTap.transform).Place(new Vector2(0, 0), new Vector2(0, 0), new Vector2(432, 6), new Vector2(112, 120));
 
             // The guide card under it.
             _goal = Ui.ArtImg("Goal", _safe, "panel", Color.white).rectTransform;
             _goal.Place(new Vector2(0, 1), new Vector2(0, 1), new Vector2(152, -152), new Vector2(660, 132));
-            // The whole card folds to one line and back (a tap anywhere but CLAIM), so the airfield has the room.
-            var fold = Ui.Button("Fold", _goal, null, new Color(0, 0, 0, 0), () => { GoalFolded = !GoalFolded; Telemetry.Feature("goal_fold", GoalFolded ? "folded" : "open"); }, 20);
-            ((RectTransform)fold.transform).Fill();
+            // A tap on the card goes to where the goal is done (Hud.Help); the NEXT ^ corner folds it to one line and back.
+            var go = Ui.Button("Go", _goal, null, new Color(0, 0, 0, 0), () => { if (TutStep == Tut.Done) GoToGoal(); }, 20);
+            ((RectTransform)go.transform).Fill();
+            var fold = Ui.Button("Fold", _goal, null, new Color(0, 0, 0, 0), () => { GoalFolded = !GoalFolded; Sfx.Play("click", 0.4f); Telemetry.Feature("goal_fold", GoalFolded ? "folded" : "open"); }, 20);
+            ((RectTransform)fold.transform).Place(new Vector2(0, 1), new Vector2(0, 1), new Vector2(0, 0), new Vector2(130, 48));
             var accent = Ui.Img("Accent", _goal, Ui.Green, true).rectTransform; accent.anchorMin = new Vector2(0, 0); accent.anchorMax = new Vector2(0, 1); accent.offsetMin = new Vector2(8, 14); accent.offsetMax = new Vector2(14, -14);
             _goalCap = Ui.Label("Cap", _goal, "NEXT", 20, Ui.Green, TextAnchor.UpperLeft);
             _goalCap.rectTransform.Place(new Vector2(0, 1), new Vector2(0, 1), new Vector2(26, -10), new Vector2(200, 26));
@@ -376,6 +383,7 @@ namespace Crosswind.Game
             // (EMPIRE's seventy rows took the frame a flick happened in), and the long EMPIRE list less often.
             _refreshIn -= Time.unscaledDeltaTime;
             if (_dirty || (_refreshIn <= 0 && !SheetInHand())) { _refreshIn = _tab == EmpireTab ? 2f : 0.5f; if (_tab >= 0) RefreshSheet(); _dirty = false; }
+            UpdatePoint();
             UpdateFeedback();
             UpdateRate();
             UpdateCoop();

@@ -512,3 +512,10 @@ Tools/unity-test.sh                          # EditMode tests in the Editor, or 
   the board, the last jobs and the twist, the clock; `Time.timeScale` is 0 while she explains. HOW TO PLAY is five
   cards (`ShowHowTo`). The toast measures its text and grows to two lines (`Hud.Feedback.Toast`). App Review notes
   that say where the account is must name the picture at the top left.
+- **Finding your way** (2026-12-12, `UI/Hud.Help.cs`): a tap on the goal card goes where the goal is done (`GoToGoal`:
+  a sheet opened and the row lit by `PointAt(tab, title)`, a gold frame for five seconds; the NEXT ^ corner folds it).
+  A button that can't be used opens a card, not a toast (`ShowBlocked` -> `FixFor(reason)`: what fixes it and a button
+  there; new block reasons should match one of its patterns). Money and gems in the status block open the STORE
+  (`StoreTab` = 8, `OpenStore("money"|"gems")`). `Ui.Clear` hides children at once, so a same-frame search of a list
+  skips the old rows. In the terminal a finger on the item being placed drags it (`DragPad` -> `GrabPlacing`). Hall signs
+  are `Interior.Board`: the board leans like its lettering (`LeanBox`), and the words are fitted to it (`FitLetters`).

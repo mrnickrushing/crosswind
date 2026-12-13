@@ -92,7 +92,7 @@ namespace Crosswind.Game
                 string blocked = duty ? null : s.DutyBlocked(d.Id);
                 var btn = Ui.Button("Duty", row, null, duty ? Ui.Green : blocked != null ? Locked : Ui.Blue, () =>
                 {
-                    if (blocked != null) { Toast(blocked); Sfx.Play("error", 0.5f); return; }
+                    if (blocked != null) { ShowBlocked(blocked); return; }
                     if (s.ToggleDuty(d.Id)) Toast(d.Name + (s.OnDuty(d.Id) ? " is on duty: " + Sim.CrewPerk(d, level) : " is resting"));
                     _dirty = true;
                 }, 34);

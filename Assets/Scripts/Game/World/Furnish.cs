@@ -16,6 +16,9 @@ namespace Crosswind.Game
         /// One amenity, modelled about its middle with its front toward -x (the side passengers come from):
         /// w along x, d along z.
         /// </summary>
+        /// <summary>How high a unit's fascia stands (its name is lettered on it, see Interior).</summary>
+        public static float FasciaY(string id) { return id == "lounge" ? 2.6f : 2.75f; }
+
         public static void Amenity(MeshBuilder mb, AmenityDef def, float w, float d, int level, int seed)
         {
             Color wall = Palette.Hex(0xEDEAE2), dark = Palette.Hex(0x2B3138), wood = Palette.Hex(0x7A5A3A), steel = Palette.Hex(0xB9BEC4);
@@ -51,7 +54,7 @@ namespace Crosswind.Game
             void Lamp(float x, float z, float y, Color? tint = null) { mb.Glow = true; mb.Tall("lamp_ceiling", new Vector3(x, y, z), 0, 0.8f, tint); mb.Glow = false; }
             void FloorLamp(float x, float z) { mb.Glow = true; P("lamp_floor", x, z, 0, 1.75f); mb.Glow = false; }
 
-            void Sign(float y, Color c) { mb.Box(new Vector3(-hx + 0.12f, y, 0), new Vector3(0.24f, 0.6f, d - 0.3f), c); if (level >= 2) { mb.Glow = true; mb.Box(new Vector3(-hx - 0.02f, y, 0), new Vector3(0.05f, 0.3f, d * 0.55f), Palette.Hex(0xFFF2C8)); mb.Glow = false; } }
+            void Sign(float y, Color c) { Interior.LeanBox(mb, new Vector3(-hx + 0.12f, y, 0), new Vector3(0.24f, 0.6f, d - 0.3f), c * 0.75f + new Color(0, 0, 0, 0.25f), c); if (level >= 2) { mb.Glow = true; Interior.LeanBox(mb, new Vector3(-hx + 0.12f, y, 0) - Interior.LeanUp * 0.34f - Interior.LeanAcross * 0.1f, new Vector3(0.05f, 0.06f, (d - 0.3f) * 0.9f), Palette.Hex(0xFFF2C8), Palette.Hex(0xFFF2C8)); mb.Glow = false; } }
             void Unit(Color c)       // a shop unit: back and side walls, a fascia, a canopy at level 3
             {
                 mb.Box(new Vector3(hx - 0.15f, 1.5f, 0), new Vector3(0.3f, 3.0f, d - 0.1f), wall);

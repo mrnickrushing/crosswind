@@ -133,7 +133,7 @@ namespace Crosswind.Game
         void NeedButton(int slot, string text, string blocked, Color tint, System.Action act)
         {
             bool ok = blocked == null && act != null;
-            var b = Ui.Button("B" + slot, _needButtons, null, ok ? tint : Locked, () => { if (ok) act(); else if (blocked != null) { Toast(blocked); Sfx.Play("error", 0.5f); } }, 28);
+            var b = Ui.Button("B" + slot, _needButtons, null, ok ? tint : Locked, () => { if (ok) act(); else if (blocked != null) ShowBlocked(blocked); }, 28);
             var rt = (RectTransform)b.transform;
             rt.anchorMin = new Vector2(slot * 0.5f, 0); rt.anchorMax = new Vector2(slot * 0.5f + 0.5f, 1); rt.offsetMin = new Vector2(slot == 0 ? 0 : 6, 0); rt.offsetMax = new Vector2(slot == 0 ? -6 : 0, 0);
             ButtonFace(b.transform, text, blocked);

@@ -98,7 +98,7 @@ namespace Crosswind.Game
             string blocked = s.SignContractBlocked(id);
             var go = Ui.Button("Go", box, "SIGN AND PLAN", blocked == null ? Ui.Green : Locked, () =>
             {
-                if (!s.SignContract(id)) { Toast(blocked ?? s.SignContractBlocked(id) ?? "Can't sign that"); Sfx.Play("error", 0.5f); return; }
+                if (!s.SignContract(id)) { ShowBlocked(blocked ?? s.SignContractBlocked(id) ?? "Can't sign that"); return; }
                 Sfx.Play("confirm"); Telemetry.Feature("first_charter", "signed");
                 CloseCharter();
                 _opsPick = id; OpenOps(1);

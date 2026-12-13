@@ -317,6 +317,7 @@ namespace Crosswind.Game
             string name = Content.Facilities["stands"].Name;
             foreach (RectTransform row in _sheetList)
             {
+                if (!row.gameObject.activeSelf) continue;
                 var t = row.Find("Title");
                 if (t == null || !t.GetComponent<Text>().text.StartsWith(name)) continue;
                 var view = (RectTransform)_sheetList.parent;

@@ -122,7 +122,7 @@ namespace Crosswind.Game
             if (s.stage == Sim.ShiftOffered)
             {
                 string why = _sim.ShiftBlocked();
-                if (!_sim.StartShift()) { Toast(why ?? "Not right now"); Sfx.Play("error", 0.5f); return; }
+                if (!_sim.StartShift()) { ShowBlocked(why ?? "Not right now"); return; }
                 Telemetry.Feature("shift", "start_" + s.id);
                 if (CameraRig.Inside) Toast("The shift's aircraft are on the airfield");
                 if (_sim.Automated(Service.Fuel)) { Toast("Your managers leave the shift's aircraft to you: send or queue each crew"); _toastT = 5f; }

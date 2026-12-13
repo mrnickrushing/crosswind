@@ -163,7 +163,8 @@ namespace Crosswind.Game
             return img;
         }
 
-        public static void Clear(Transform t) { for (int i = t.childCount - 1; i >= 0; i--) UnityEngine.Object.Destroy(t.GetChild(i).gameObject); }
+        // Hidden at once: Destroy waits for the end of the frame, and a search of the list in the same frame must not find the old rows.
+        public static void Clear(Transform t) { for (int i = t.childCount - 1; i >= 0; i--) { var g = t.GetChild(i).gameObject; g.SetActive(false); UnityEngine.Object.Destroy(g); } }
 
         /// <summary>A white rounded rectangle, nine-sliced.</summary>
         public static Sprite Round
@@ -211,19 +212,38 @@ namespace Crosswind.Game
     {
         readonly Dictionary<int, Vector2> _touches = new Dictionary<int, Vector2>();
 
-        Vector2 _downAt; float _downTime;
-        public void OnPointerDown(PointerEventData e) { _touches[e.pointerId] = e.position; _downAt = e.position; _downTime = Time.unscaledTime; }
+        Vector2 _downAt; float _downTime; int _grab = int.MinValue; bool _multi, _moved;
+        public void OnPointerDown(PointerEventData e)
+        {
+            _touches[e.pointerId] = e.position; _downAt = e.position; _downTime = Time.unscaledTime;
+            if (_touches.Count == 1) _moved = false;
+            if (_touches.Count >= 2)
+            {
+                // A second finger: this is a pinch. Let go of anything being carried, and no tap comes of it.
+                _multi = true;
+                if (_grab != int.MinValue) { _grab = int.MinValue; if (Hud.Instance != null) Hud.Instance.DropPlacing(); }
+                return;
+            }
+            // A finger put down on the thing being placed carries it instead of panning.
+            if (Hud.Instance != null && Hud.Instance.GrabPlacing(e.position)) _grab = e.pointerId;
+        }
         public void OnPointerUp(PointerEventData e)
         {
             _touches.Remove(e.pointerId);
-            // A touch that barely moved and didn't linger is a tap on the world.
-            if (_touches.Count == 0 && (e.position - _downAt).sqrMagnitude < 20 * 20 && Time.unscaledTime - _downTime < 0.4f && Hud.Instance != null) Hud.Instance.TapWorld(e.position);
+            bool tap = !_multi && !_moved && _touches.Count == 0 && (e.position - _downAt).sqrMagnitude < 20 * 20 && Time.unscaledTime - _downTime < 0.4f;
+            if (_touches.Count == 0) _multi = false;
+            if (e.pointerId == _grab) { _grab = int.MinValue; if (Hud.Instance != null) Hud.Instance.DropPlacing(); }
+            // A touch that barely moved and didn't linger is a tap on the world (also on or beside the item being placed:
+            // it moves there).
+            if (tap && Hud.Instance != null) Hud.Instance.TapWorld(e.position);
         }
 
         public void OnDrag(PointerEventData e)
         {
             var rig = CameraRig.Instance;
             if (rig == null) return;
+            if ((e.position - _downAt).sqrMagnitude >= 20 * 20) _moved = true;      // once it has travelled, it is a drag, not a tap
+            if (e.pointerId == _grab && _touches.Count == 1) { _touches[e.pointerId] = e.position; Hud.Instance.DragPlacing(e.position); return; }
             if (_touches.Count >= 2 && _touches.ContainsKey(e.pointerId))
             {
                 // Pinch: the change in distance between this finger and the other one.

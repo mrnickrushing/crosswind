@@ -15,6 +15,7 @@ namespace Crosswind.Game
             _tab = tab;
             if (tab >= 0 && tab < TabNames.Length) Telemetry.Feature("tab_" + TabNames[tab].ToLower());
             else if (tab == AccountTab) Telemetry.Feature("tab_account");
+            else if (tab == StoreTab) Telemetry.Feature("tab_store");
             _sheet.gameObject.SetActive(tab >= 0 && tab != OpsTab);
             _ops.gameObject.SetActive(tab == OpsTab);
             if (tab != OpsTab) _opsPick = 0;
@@ -137,7 +138,7 @@ namespace Crosswind.Game
             }
             if (button == null) return;
             bool ok = blocked == null;
-            var btn = Ui.Button("Do", row, null, ok ? (accent ?? Ui.Green) : Locked, () => { if (ok) { act(); Sfx.Play("build", 0.7f); _dirty = true; } else { Toast(blocked); Sfx.Play("error", 0.5f); } }, 40);
+            var btn = Ui.Button("Do", row, null, ok ? (accent ?? Ui.Green) : Locked, () => { if (ok) { act(); Sfx.Play("build", 0.7f); _dirty = true; } else ShowBlocked(blocked); }, 40);
             ((RectTransform)btn.transform).Place(new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-16, 0), new Vector2(220, 118));
             ButtonFace(btn.transform, button, blocked);
         }
@@ -206,6 +207,7 @@ namespace Crosswind.Game
             _rowY = 0;
             if (_tab == ShopTab) { ShopSheet(); _sheetList.sizeDelta = new Vector2(0, _rowY); return; }
             if (_tab == AccountTab) { AccountSheet(); _sheetList.sizeDelta = new Vector2(0, _rowY); return; }
+            if (_tab == StoreTab) { StoreSheet(); _sheetList.sizeDelta = new Vector2(0, _rowY); return; }
             _sheetTitle.text = TabNames[_tab];
             var s = _sim;
             if (_tab == 0)

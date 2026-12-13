@@ -47,7 +47,7 @@ namespace Crosswind.Game
                 string blocked = s.RecruitBlocked(id);
                 var btn = Ui.Button("Hire", row, null, hired ? Ui.Green : blocked != null ? Locked : Ui.Gold, () =>
                 {
-                    if (blocked != null) { Toast(blocked); Sfx.Play("error", 0.5f); return; }
+                    if (blocked != null) { ShowBlocked(blocked); return; }
                     var got = s.Recruit(id);
                     if (got == null) return;
                     GameRoot.Instance.Save();
@@ -96,7 +96,7 @@ namespace Crosswind.Game
                     string blocked = wanted ? null : s.WantedBlocked(d.Id);
                     var hit = Ui.Button("Pick", row, null, new Color(1, 1, 1, 0), () =>
                     {
-                        if (blocked != null) { Toast(blocked); Sfx.Play("error", 0.5f); return; }
+                        if (blocked != null) { ShowBlocked(blocked); return; }
                         s.SetWanted(wanted ? "" : d.Id);
                         int due = s.WantedDueIn;
                         Toast(wanted ? "Nobody is wanted now" : due == 0 ? d.Name + " is wanted, and on the board this week" : d.Name + " is wanted: on the board within " + due + (due == 1 ? " week" : " weeks"));

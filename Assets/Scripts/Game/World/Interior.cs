@@ -162,12 +162,13 @@ namespace Crosswind.Game
                     float run = n * 1.9f + 1; int pieces = Mathf.CeilToInt(run / 2f); float each = run / pieces;
                     for (int k = 0; k < pieces; k++) mb.Fit("conveyor", new Vector3(cx + 1.6f, 0, iz - run * 0.5f + (k + 0.5f) * each), 0, each, 0.62f, 0.9f);
                 }
-                mb.Box(new Vector3(cx + 2.6f, 2.9f, iz), new Vector3(0.25f, 1.1f, n * 1.9f), Palette.Hex(0x12161B));                                // flight board
-                mb.Box(new Vector3(cx + 2.45f, 2.5f, iz), new Vector3(0.05f, 0.14f, n * 1.9f - 0.4f), Palette.Hex(0xF2C230));
+                // The island's board, leaning back like every sign in the hall so it reads from the camera, a gold strip along its foot.
+                var boardAt = new Vector3(cx + 2.6f, 2.9f, iz);
+                LeanBox(mb, boardAt - LeanUp * 0.42f - LeanAcross * 0.13f, new Vector3(0.05f, 0.12f, n * 1.9f - 0.4f), Palette.Hex(0xF2C230), Palette.Hex(0xF2C230));
                 foreach (float e in new[] { -1f, 1f }) mb.Box(new Vector3(cx + 2.6f, 1.2f, iz + e * n * 0.95f), new Vector3(0.18f, 2.4f, 0.18f), Palette.Steel);
                 // Islands are lettered from the left as you face them (z runs right to left on screen).
                 string island = "CHECK-IN " + (char)('A' + (islands - 1 - i));
-                _labels.Add((island, new Vector3(cx + 2.42f, 3.0f, iz), 0, Mathf.Min(0.6f, (n * 1.9f - 0.6f) * 0.95f / island.Length * 1.7f), Color.white));
+                Board(mb, boardAt, new Vector3(0.25f, 1.1f, n * 1.9f), Palette.Hex(0x12161B), island, 0.6f, Color.white, LeanUp * 0.08f);
                 // In the gap before the next island: seats back to back, a plant at the end of the row.
                 float gap = checkinWidth / islands - (n * 1.9f + 1);
                 if (i > 0 && gap > 5f)
@@ -219,8 +220,7 @@ namespace Crosswind.Game
                 // A sign over every lane while there are few, then over every third.
                 if (lanes <= 6 || i % 3 == 1)
                 {
-                    mb.Box(new Vector3(sx, 3.05f, lz), new Vector3(0.24f, 0.8f, 4.4f), Palette.Hex(0x1F5FA8));
-                    _labels.Add(("SECURITY", new Vector3(sx - 0.16f, 3.05f, lz), 0, 0.6f, Color.white));
+                    Board(mb, new Vector3(sx, 3.05f, lz), new Vector3(0.24f, 0.8f, 4.4f), Palette.Hex(0x1F5FA8), "SECURITY", 0.55f, Color.white);
                 }
             }
             // ---- arrivals: their own way out through the end of the security wall, then baggage reclaim, then the doors
@@ -228,8 +228,7 @@ namespace Crosswind.Game
             float outZ = L * 0.5f - 1.7f;
             _arrivalsOut = new Vector3(sx, 0, outZ);
             mb.Box(new Vector3(sx, 1.3f, outZ), new Vector3(0.5f, 2.7f, 2.9f), Palette.Hex(0x7C8792));
-            mb.Box(new Vector3(sx, 3.05f, outZ), new Vector3(0.24f, 0.8f, 3.1f), Palette.Hex(0x2F8F5B));
-            _labels.Add(("ARRIVALS", new Vector3(sx - 0.16f, 3.05f, outZ), 0, 0.42f, Color.white));
+            Board(mb, new Vector3(sx, 3.05f, outZ), new Vector3(0.24f, 0.8f, 3.1f), Palette.Hex(0x2F8F5B), "ARRIVALS", 0.5f, Color.white);
             // One-way: a row of posts on the landside so nobody walks in.
             for (float z = outZ - 1.2f; z <= outZ + 1.21f; z += 0.8f) mb.Cylinder(new Vector3(sx - 1.4f, 0, z), new Vector3(sx - 1.4f, 0.9f, z), 0.05f, 6, Palette.Steel);
             int carousels = s.Carousels;
@@ -255,8 +254,7 @@ namespace Crosswind.Game
             float signX = x0 + 2.9f;
             _reclaimOut = new Vector3(x0 + 1.8f, 0, rz - 4.4f);
             foreach (float e in new[] { -1f, 1f }) mb.Box(new Vector3(signX, 1.5f, rz + e * 3.1f), new Vector3(0.14f, 3.0f, 0.14f), Palette.Steel);
-            mb.Box(new Vector3(signX, 3.05f, rz), new Vector3(0.24f, 0.8f, 6.4f), Palette.Hex(0x2F8F5B));
-            _labels.Add(("BAGGAGE RECLAIM", new Vector3(signX - 0.16f, 3.05f, rz), 0, 0.55f, Color.white));
+            Board(mb, new Vector3(signX, 3.05f, rz), new Vector3(0.24f, 0.8f, 6.4f), Palette.Hex(0x2F8F5B), "BAGGAGE RECLAIM", 0.55f, Color.white);
 
             // Vending and a cash machine against each end wall of the check-in hall.
             foreach (float e in new[] { -1f, 1f })
@@ -1082,10 +1080,24 @@ namespace Crosswind.Game
 
         /// <summary>How far signs lean back toward the sky, and the directions up their face and through it (toward the back).</summary>
         const float Lean = 38f;
-        static readonly Vector3 LeanUp = Quaternion.Euler(0, 0, -Lean) * Vector3.up, LeanAcross = Quaternion.Euler(0, 0, -Lean) * Vector3.right;
+        internal static readonly Vector3 LeanUp = Quaternion.Euler(0, 0, -Lean) * Vector3.up, LeanAcross = Quaternion.Euler(0, 0, -Lean) * Vector3.right;
+
+        /// <summary>Letter height that keeps a word inside a board: no taller than about 60% of it, and no wider
+        /// (a capital in the bold face is about 0.62 of its height across).</summary>
+        static float FitLetters(string text, float wanted, float length, float height)
+        {
+            return Mathf.Min(wanted, height * 0.62f, length * 0.9f / (Mathf.Max(3, text.Length) * 0.62f));
+        }
+
+        /// <summary>A sign board facing into the hall (-x), leaning back, with its words just in front of its face.</summary>
+        void Board(MeshBuilder mb, Vector3 c, Vector3 size, Color color, string text, float letters, Color ink, Vector3 nudge = default(Vector3))
+        {
+            LeanBox(mb, c, size, color * 0.75f + new Color(0, 0, 0, 0.25f), color);
+            _labels.Add((text, c - LeanAcross * (size.x * 0.5f + 0.035f) + nudge, 0, FitLetters(text, letters, size.z, size.y), ink));
+        }
 
         /// <summary>A box leaning back by <see cref="Lean"/> (a sign facing -x, the way into the hall), its front face in its own colour.</summary>
-        static void LeanBox(MeshBuilder mb, Vector3 c, Vector3 size, Color side, Color front)
+        internal static void LeanBox(MeshBuilder mb, Vector3 c, Vector3 size, Color side, Color front)
         {
             var h = size * 0.5f;
             System.Func<float, float, float, Vector3> P = (x, y, z) => c + LeanAcross * (x * h.x) + LeanUp * (y * h.y) + Vector3.forward * (z * h.z);
@@ -1093,6 +1105,15 @@ namespace Crosswind.Game
             mb.Quad(p000, p010, p110, p100, side); mb.Quad(p101, p111, p011, p001, side);
             mb.Quad(p001, p011, p010, p000, front); mb.Quad(p100, p110, p111, p101, side);
             mb.Quad(p010, p011, p111, p110, side); mb.Quad(p001, p000, p100, p101, side);
+        }
+
+        // The bold face's texture is shared with the interface; when it is rebuilt for new letters, signs must lay out
+        // again or they show pieces of the wrong glyphs.
+        static bool _atlasHooked;
+        static void OnAtlasRebuilt(Font f)
+        {
+            if (f != Ui.Bold || Instance == null || Instance._static == null) return;
+            foreach (var tm in Instance._static.GetComponentsInChildren<TextMesh>(true)) { var t = tm.text; tm.text = ""; tm.text = t; }
         }
 
         /// <summary>Lettering standing in the hall (a shop's name on its fascia), leaning back so it reads from above.</summary>
@@ -1104,6 +1125,8 @@ namespace Crosswind.Game
             // TextMesh reads along +x facing -z; the fascia faces the unit's -x: turn it, then lean it back toward the sky.
             go.transform.localRotation = Quaternion.Euler(0, yaw + 90, 0) * Quaternion.Euler(Lean, 0, 0);
             var tm = go.AddComponent<TextMesh>();
+            Ui.Bold.RequestCharactersInTexture(text, 72);
+            if (!_atlasHooked) { _atlasHooked = true; Font.textureRebuilt += OnAtlasRebuilt; }
             tm.font = Ui.Bold; tm.text = text; tm.fontSize = 72; tm.characterSize = size * 10f / 72f; tm.anchor = TextAnchor.MiddleCenter; tm.alignment = TextAlignment.Center; tm.color = color;
             if (_textMat == null)
             {
@@ -1218,8 +1241,10 @@ namespace Crosswind.Game
                 if (sign != null)
                 {
                     var rot = Quaternion.Euler(0, p.rot * 90, 0);
-                    float sw = d.D * Sim.Cell;
-                    _labels.Add((sign, c + rot * new Vector3(-d.W * Sim.Cell * 0.5f - 0.05f, 3.25f, 0), p.rot * 90, Mathf.Min(0.62f, sw * 0.95f / Mathf.Max(4, sign.Length) * 1.7f), Color.white));
+                    float sw = d.D * Sim.Cell - 0.3f;
+                    // On the face of the fascia (Furnish: 0.24 deep, 0.6 tall, leaning back like every sign).
+                    var face = new Vector3(-d.W * Sim.Cell * 0.5f + 0.12f, Furnish.FasciaY(d.Id), 0) - LeanAcross * 0.16f;
+                    _labels.Add((sign, c + rot * face, p.rot * 90, FitLetters(sign, 0.4f, sw, 0.6f), Color.white));
                 }
                 // Where passengers stop: in front of it (toward check-in), or on it for seats.
                 var stop = c + new Vector3(-w * Sim.Cell * 0.5f - 0.7f, 0, 0);

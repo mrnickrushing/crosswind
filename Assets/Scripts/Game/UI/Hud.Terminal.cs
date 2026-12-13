@@ -61,10 +61,13 @@ namespace Crosswind.Game
 
             // Placing: where it will stand, turn it, pay for it.
             _placeBar = Ui.ArtImg("Place bar", _safe, "panel", Color.white).rectTransform;
-            _placeBar.Place(new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(70, 12), new Vector2(1180, 100));
+            _placeBar.Place(new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(70, 12), new Vector2(1240, 132));
             _placeBar.GetComponent<Image>().raycastTarget = true;
-            _placeText = Ui.Label("Text", _placeBar, "", 28, Color.white, TextAnchor.MiddleLeft, false);
-            _placeText.rectTransform.Fill(); _placeText.rectTransform.offsetMin = new Vector2(24, 8); _placeText.rectTransform.offsetMax = new Vector2(-640, -8);
+            // Three short lines (name and size, what it reaches, what to do), each kept to its own line.
+            _placeText = Ui.Label("Text", _placeBar, "", 27, Color.white, TextAnchor.MiddleLeft, false);
+            _placeText.rectTransform.Fill(); _placeText.rectTransform.offsetMin = new Vector2(26, 10); _placeText.rectTransform.offsetMax = new Vector2(-648, -10);
+            _placeText.horizontalOverflow = HorizontalWrapMode.Wrap; _placeText.verticalOverflow = VerticalWrapMode.Truncate;
+            _placeText.resizeTextForBestFit = true; _placeText.resizeTextMinSize = 16; _placeText.resizeTextMaxSize = 27; _placeText.lineSpacing = 0.95f;
             var cancel = Ui.Button("Cancel", _placeBar, "CANCEL", Ui.Off, StopPlacing, 30);
             ((RectTransform)cancel.transform).Place(new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-12, 0), new Vector2(180, 80));
             _placeOk = Ui.Button("Ok", _placeBar, "PLACE", Ui.Green, ConfirmPlace, 30);
@@ -79,7 +82,7 @@ namespace Crosswind.Game
             _itemCard.GetComponent<Image>().raycastTarget = true;
             _itemText = Ui.Label("Text", _itemCard, "", 28, Color.white, TextAnchor.MiddleLeft, false);
             _itemText.rectTransform.Fill(); _itemText.rectTransform.offsetMin = new Vector2(24, 10); _itemText.rectTransform.offsetMax = new Vector2(-560, -10);
-            _itemUp = Ui.Button("Up", _itemCard, "UPGRADE", Ui.Green, () => { if (_picked != null && _sim.UpgradeAmenity(_picked)) { Sfx.Play("build", 0.7f); Telemetry.LayoutEdit("upgraded"); Toast(Sim.AmenityById(_picked.id).Name + " is now level " + _picked.level); } else if (_picked != null) { Toast(_sim.AmenityUpgradeBlocked(_picked)); Sfx.Play("error", 0.5f); } }, 28);
+            _itemUp = Ui.Button("Up", _itemCard, "UPGRADE", Ui.Green, () => { if (_picked != null && _sim.UpgradeAmenity(_picked)) { Sfx.Play("build", 0.7f); Telemetry.LayoutEdit("upgraded"); Toast(Sim.AmenityById(_picked.id).Name + " is now level " + _picked.level); } else if (_picked != null) ShowBlocked(_sim.AmenityUpgradeBlocked(_picked) ?? "Can't upgrade that now"); }, 28);
             ((RectTransform)_itemUp.transform).Place(new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-340, 0), new Vector2(210, 110));
             var move = Ui.Button("Move", _itemCard, "MOVE", Ui.Blue, () => { if (_picked == null) return; _moving = _picked; _placing = Sim.AmenityById(_picked.id); _placeX = _picked.x; _placeZ = _picked.z; _placeRot = _picked.rot; ClosePick(); OpenTab(-1); }, 28);
             ((RectTransform)move.transform).Place(new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-180, 0), new Vector2(150, 110));
@@ -96,7 +99,7 @@ namespace Crosswind.Game
             _bayBuy = Ui.Button("Open", _bayCard, "OPEN", Ui.Green, () =>
             {
                 string why = _sim.BuyBayBlocked(_bay);
-                if (why != null) { Toast(why); Sfx.Play("error", 0.5f); return; }
+                if (why != null) { ShowBlocked(why); return; }
                 int bay = _bay, bx, bz, bw, bd; _sim.BayRect(bay, out bx, out bz, out bw, out bd);
                 _sim.BuyBay(bay);
                 Sfx.Play("build", 0.8f); Sfx.Play("claim", 0.5f);
@@ -206,6 +209,44 @@ namespace Crosswind.Game
             CameraRig.Instance.Focus = new Vector3(at.x, 0, at.z);
             if (CameraRig.Instance.Distance > 150) CameraRig.Instance.Distance = 150;
         }
+
+        int _grabDX, _grabDZ; bool _grabbing;
+
+        bool FloorCell(Vector2 screen, out int cx, out int cz)
+        {
+            cx = cz = -1;
+            var inside = Interior.Instance;
+            if (inside == null || CameraRig.Instance == null) return false;
+            var ray = CameraRig.Instance.Cam.ScreenPointToRay(screen);
+            if (Mathf.Abs(ray.direction.y) < 1e-4f) return false;
+            var hit = ray.origin + ray.direction * ((Interior.Origin.y - ray.origin.y) / ray.direction.y);
+            inside.CellAt(hit, out cx, out cz);
+            return true;
+        }
+
+        /// <summary>A finger put down on (or right beside) the thing being placed picks it up: it then follows the finger,
+        /// keeping the same cell under it, and the camera stays still.</summary>
+        public bool GrabPlacing(Vector2 screen)
+        {
+            if (_placing == null || !CameraRig.Inside || PhotoMode) return false;
+            int cx, cz; if (!FloorCell(screen, out cx, out cz)) return false;
+            int w, d; Sim.Footprint(_placing, _placeRot, out w, out d);
+            if (cx < _placeX - 1 || cx > _placeX + w || cz < _placeZ - 1 || cz > _placeZ + d) return false;
+            _grabDX = Mathf.Clamp(cx - _placeX, 0, w - 1); _grabDZ = Mathf.Clamp(cz - _placeZ, 0, d - 1);
+            _grabbing = true;
+            return true;
+        }
+
+        public void DragPlacing(Vector2 screen)
+        {
+            if (!_grabbing || _placing == null) return;
+            int cx, cz; if (!FloorCell(screen, out cx, out cz)) return;
+            int w, d; Sim.Footprint(_placing, _placeRot, out w, out d);
+            int nx = Mathf.Clamp(cx - _grabDX, 0, _sim.FloorCols - w), nz = Mathf.Clamp(cz - _grabDZ, 0, Mathf.Max(0, _sim.FloorRows - d));
+            if (nx != _placeX || nz != _placeZ) { _placeX = nx; _placeZ = nz; Sfx.Play("click", 0.15f); }
+        }
+
+        public void DropPlacing() { _grabbing = false; }
 
         /// <summary>A tap inside the terminal: put the ghost there, or pick what stands there, or ask the passenger.</summary>
         void TerminalTap(Vector2 screen)
@@ -324,7 +365,10 @@ namespace Crosswind.Game
                 _ghostItem.transform.position = at + Vector3.up * (0.12f + Mathf.Sin(Time.unscaledTime * 4) * 0.05f);
                 _ghostItem.transform.rotation = Quaternion.Euler(0, _placeRot * 90, 0);
                 _ghostItemMat.color = can ? new Color(0.8f, 1f, 0.85f, 0.8f) : new Color(1f, 0.55f, 0.5f, 0.7f);
-                _placeText.text = "<b>" + _placing.Name + "</b>  " + _placing.W + " x " + _placing.D + PlaceReachHint() + "\n<color=#FFFFFFA0>Tap the floor to choose the spot." + (free ? "" : _placeZ >= 0 && _placeX >= 0 && _placeZ + d <= _sim.FloorRows && _placeX < _sim.FloorCols && !_sim.CellOpen(_placeX, _placeZ) ? "  <color=#FF8070>That floor is not open yet.</color>" : "  <color=#FF8070>No room there.</color>") + "</color>";
+                string reach = PlaceReachHint().Trim();
+                string where = free ? "<color=#FFFFFFA0>Drag it, or tap the floor, to move it.</color>"
+                    : _placeZ >= 0 && _placeX >= 0 && _placeZ + d <= _sim.FloorRows && _placeX < _sim.FloorCols && !_sim.CellOpen(_placeX, _placeZ) ? "<color=#FF8070>That floor is not open yet.</color>" : "<color=#FF8070>No room there: drag it somewhere free.</color>";
+                _placeText.text = "<b>" + _placing.Name + "</b>  <color=#FFFFFFA0>" + _placing.W + " x " + _placing.D + "</color>" + (reach.Length > 0 ? "\n" + reach : "") + "\n" + where;
                 _placeOk.GetComponent<Image>().color = can ? Ui.Green : Ui.Off;
                 _placeOk.GetComponentInChildren<Text>().text = _moving != null ? "PUT HERE" : "PLACE\n<size=24>" + Format.Money(cost) + "</size>";
             }
@@ -529,7 +573,7 @@ namespace Crosswind.Game
         void CardButton(RectTransform card, string text, string blocked, Color tint, bool live, System.Action act)
         {
             bool ok = blocked == null && live;
-            var btn = Ui.Button("Do", card, null, ok ? tint : Locked, () => { if (ok) { act(); _dirty = true; } else if (blocked != null) { Toast(blocked); Sfx.Play("error", 0.5f); } }, 30);
+            var btn = Ui.Button("Do", card, null, ok ? tint : Locked, () => { if (ok) { act(); _dirty = true; } else if (blocked != null) ShowBlocked(blocked); }, 30);
             var rt = (RectTransform)btn.transform;
             rt.anchorMin = new Vector2(0, 0); rt.anchorMax = new Vector2(1, 0); rt.pivot = new Vector2(0.5f, 0); rt.offsetMin = new Vector2(12, 10); rt.offsetMax = new Vector2(-12, 88);
             // One line on a wide button: the action and the price side by side, the reason on the strip.

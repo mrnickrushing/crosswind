@@ -253,7 +253,7 @@ namespace Crosswind.Game
                         if (nb != null && nb.first) { _opsPage = 1; _opsPick = id; Toast("Signed. Now tap an hour on a stand to try it there, and again to set it down"); }
                         else Toast(nb != null && nb.hour >= 0 ? s.FlightNo(nb) + " signed: stand " + (nb.stand + 1) + " at " + Hh(nb.hour) + " every day" : "Signed");
                     }
-                    else { Toast(blocked ?? "Can't sign that"); Sfx.Play("error", 0.5f); }
+                    else ShowBlocked(blocked ?? "Can't sign that");
                     _dirty = true;
                 }, 34);
                 var sr = (RectTransform)sign.transform; sr.anchorMin = new Vector2(0.89f, 0); sr.anchorMax = new Vector2(1, 1); sr.offsetMin = new Vector2(4, 10); sr.offsetMax = new Vector2(-12, -10);
@@ -644,7 +644,7 @@ namespace Crosswind.Game
                 var sw = Ui.Button("Active", row, null, !active ? Locked : blocked != null ? Ui.Green : Ui.Green, () =>
                 {
                     if (s.SetActive(id, !active)) { Toast(d.Name + (active ? " is paused: no flights and no offers until you let it back" : " is flying here again")); Sfx.Play(active ? "close" : "confirm", 0.6f); }
-                    else { Toast(blocked ?? "Can't change that"); Sfx.Play("error", 0.5f); }
+                    else ShowBlocked(blocked ?? "Can't change that");
                     _dirty = true;
                 }, 30);
                 var sr = (RectTransform)sw.transform; sr.anchorMin = new Vector2(0.89f, 0); sr.anchorMax = new Vector2(1, 1); sr.offsetMin = new Vector2(4, 12); sr.offsetMax = new Vector2(-12, -12);

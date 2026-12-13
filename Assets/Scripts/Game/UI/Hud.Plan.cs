@@ -73,7 +73,7 @@ namespace Crosswind.Game
                     int pick = slot; string blocked = s.SlotBlocked(r.Id, slot); bool on = c.slot == slot;
                     var b = Ui.Button("Slot", slotRow, null, on ? Ui.Green : blocked != null ? Ui.Off : Ui.Ink, () =>
                     {
-                        if (blocked != null) { Toast(blocked); Sfx.Play("error", 0.5f); return; }
+                        if (blocked != null) { ShowBlocked(blocked); return; }
                         if (s.SetSlot(r.Id, pick)) Toast(r.Destination + ": " + Sim.SlotName[pick].ToLower() + (pick > 0 ? ", each flight pays " + Mathf.RoundToInt(Sim.SlotPay(r, pick) * 100) + "%" : ""));
                         _dirty = true;
                     }, 30);

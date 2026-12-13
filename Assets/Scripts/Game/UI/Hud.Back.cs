@@ -42,7 +42,7 @@ namespace Crosswind.Game
 #if !UNITY_EDITOR
                     using (var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
                     using (var activity = player.GetStatic<AndroidJavaObject>("currentActivity"))
-                        if (!activity.Call<bool>("moveTaskToBack", true)) Application.Quit();
+                        activity.Call<bool>("moveTaskToBack", true);   // refused (a pinned screen): stay open
 #endif
                 });
                 return;

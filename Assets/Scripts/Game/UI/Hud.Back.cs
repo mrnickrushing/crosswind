@@ -4,8 +4,9 @@ namespace Crosswind.Game
 {
     /// <summary>
     /// Android's back button (and gesture): closes whatever is on top, one layer a press: a question, an offer, the
-    /// rating card, photo mode, the open sheet, a moment card, the terminal view. With nothing left to close it puts
-    /// the game in the background, as Android apps do, instead of quitting it.
+    /// rating card, photo mode, the open sheet, a moment card, the terminal view. With nothing left to close it asks
+    /// LEAVE CROSSWIND?, and LEAVE puts the game in the background, as Android apps do, instead of quitting it. Keep
+    /// androidPredictiveBackSupport at 0: with it on, Android 13+ closes the game before Unity sees back.
     /// </summary>
     public sealed partial class Hud
     {
@@ -35,11 +36,15 @@ namespace Crosswind.Game
             else if (CameraRig.Inside) { GoInside(false); return; }
             else
             {
+                // Asked, never assumed (a tester pressed back once too often and the game was gone).
+                HelpCard("LEAVE CROSSWIND?", "Your airport is saved, and flights keep earning while you're away.", null, "LEAVE", () =>
+                {
 #if !UNITY_EDITOR
-                using (var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
-                using (var activity = player.GetStatic<AndroidJavaObject>("currentActivity"))
-                    activity.Call<bool>("moveTaskToBack", true);
+                    using (var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
+                    using (var activity = player.GetStatic<AndroidJavaObject>("currentActivity"))
+                        if (!activity.Call<bool>("moveTaskToBack", true)) Application.Quit();
 #endif
+                });
                 return;
             }
             Sfx.Play("close", 0.5f);

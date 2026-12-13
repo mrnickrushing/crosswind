@@ -19,9 +19,9 @@ SUB = os.path.join(FONTS, "BarlowSemiCondensed-SemiBold.ttf")
 BOARD = [
     (1, "RUN YOUR OWN AIRPORT", "Sign airlines and turn every flight round, from a grass strip to an international hub"),
     (3, "DESIGN THE TERMINAL", "Coffee bars, shops, lounges and seating, laid out the way you want"),
-    (4, "PLAN EVERY HOUR OF THE DAY", "Put each flight on a stand and keep the runway moving"),
-    (2, "KEEP PASSENGERS HAPPY", "Short queues, food, shops and seating raise your rating"),
-    (6, "HIRE A TEAM OF SPECIALISTS", "Managers and crew run each department while you plan the next move"),
+    (4, "PLAN EVERY HOUR OF THE DAY", "Set charters down on a stand, hour by hour, and keep the runway moving"),
+    (2, "KEEP PASSENGERS HAPPY", "Short queues, food, shops and seating keep travellers smiling"),
+    (6, "HIRE A TEAM OF SPECIALISTS", "Managers send your crews, and specialists give your airport its edge"),
     (5, "YOUR AIRPORT NEVER SLEEPS", "Flights land day and night, and keep earning while you're away"),
 ]
 

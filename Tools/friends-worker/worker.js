@@ -385,9 +385,13 @@ async function del(_req, env, body, me) {
   let appleRevoked = false;
   try { appleRevoked = await revokeApple(env, body && body.code); } catch { appleRevoked = false; }
   // Signed in with Apple on Android: the refresh token kept from that sign-in is revoked (and forgotten either way).
-  const mine = await env.DB.prepare("SELECT w.refresh FROM apple_web w JOIN players p ON p.account = w.account WHERE p.id = ?").bind(me.id).first();
+  // Signed in with Apple on Android: the refresh token kept from that sign-in is revoked. If Apple can't be reached it is
+  // kept (keyed by the account hash only) so the next deletion of the same account tries again.
+  const mine = await env.DB.prepare("SELECT w.account, w.refresh FROM apple_web w JOIN players p ON p.account = w.account WHERE p.id = ?").bind(me.id).first();
   if (mine) {
-    try { appleRevoked = (await revokeAppleToken(env, mine.refresh, "refresh_token", APPLE_WEB_CLIENT)) || appleRevoked; } catch { /* keep what we have */ }
+    let done = false;
+    try { done = await revokeAppleToken(env, mine.refresh, "refresh_token", APPLE_WEB_CLIENT); } catch { done = false; }
+    if (done) { appleRevoked = true; await env.DB.prepare("DELETE FROM apple_web WHERE account = ?").bind(mine.account).run(); }
   }
   await env.DB.batch([
     env.DB.prepare("DELETE FROM coop WHERE player = ?").bind(me.id),
@@ -397,7 +401,6 @@ async function del(_req, env, body, me) {
     env.DB.prepare("DELETE FROM blocks WHERE player = ?1 OR blocked = ?1").bind(me.id),
     env.DB.prepare("DELETE FROM reports WHERE reporter = ?1 OR reported = ?1").bind(me.id),
     env.DB.prepare("DELETE FROM sessions WHERE player = ?").bind(me.id),
-    env.DB.prepare("DELETE FROM apple_web WHERE account = (SELECT account FROM players WHERE id = ?)").bind(me.id),
     env.DB.prepare("DELETE FROM players WHERE id = ?").bind(me.id),
   ]);
   return json({ ok: true, appleRevoked });
@@ -418,7 +421,10 @@ async function appleReturn(req, env) {
   const state = /^[A-Za-z0-9_-]{43}$/.test(form.get("state") || "") ? form.get("state") : "";
   const back = new URLSearchParams({ state });
   const token = form.get("id_token") || "", code = form.get("code") || "";
-  const sub = !form.get("error") && state ? await tokenSubject(token, APPLE_KEYS, [APPLE_ISSUER], [APPLE_WEB_CLIENT]) : null;
+  // The token must be genuine, for the Services ID, and carry this attempt's nonce (the game sets it to the state), so a
+  // token from any other sign-in can't be filed under this state.
+  let sub = !form.get("error") && state ? await tokenSubject(token, APPLE_KEYS, [APPLE_ISSUER], [APPLE_WEB_CLIENT]) : null;
+  if (sub && jwtClaims(token).nonce !== state) sub = null;
   if (form.get("error") === "user_cancelled_authorize") back.set("error", "cancelled");
   else if (!sub) back.set("error", "failed");
   else {
@@ -430,9 +436,11 @@ async function appleReturn(req, env) {
       env.DB.prepare("INSERT OR REPLACE INTO apple_handoff (state, id_token, name, made) VALUES (?, ?, ?, ?)").bind(state, token, first, t),
     ]);
     try {
-      const refresh = await appleRefreshToken(env, code, APPLE_WEB_CLIENT, new URL(req.url).origin + "/apple/return");
-      if (refresh) await env.DB.prepare("INSERT OR REPLACE INTO apple_web (account, refresh, made) VALUES (?, ?, ?)")
-        .bind(await sha256("account:" + sub), refresh, t).run();
+      // Kept only when Apple's own answer to the code names the same user as the token.
+      const tokens = await appleTokens(env, code, APPLE_WEB_CLIENT, new URL(req.url).origin + "/apple/return");
+      if (tokens && typeof tokens.refresh_token === "string" && jwtClaims(tokens.id_token).sub === sub)
+        await env.DB.prepare("INSERT OR REPLACE INTO apple_web (account, refresh, made) VALUES (?, ?, ?)")
+          .bind(await sha256("account:" + sub), tokens.refresh_token, t).run();
     } catch { /* without it the account still works; deletion then says how to revoke by hand */ }
   }
   const link = "crosswind://signin/apple?" + back.toString();
@@ -478,9 +486,9 @@ async function appleTokens(env, code, client, redirect) {
   return got.ok ? got.json() : null;
 }
 
-async function appleRefreshToken(env, code, client, redirect) {
-  const tokens = await appleTokens(env, code, client, redirect);
-  return tokens && typeof tokens.refresh_token === "string" ? tokens.refresh_token : null;
+// A JWT's claims, read without checking the signature: only for tokens already verified, or received straight from Apple.
+function jwtClaims(jwt) {
+  try { return JSON.parse(new TextDecoder().decode(b64url(String(jwt).split(".")[1]))) || {}; } catch { return {}; }
 }
 
 async function revokeAppleToken(env, token, hint, client) {

@@ -60,7 +60,9 @@ const linkOf = async res => new URL(/url=([^"]+)"/.exec(await res.text())[1].rep
 test("Apple's web answer is claimed once, only with the secret behind the state; the link carries nothing else", async () => {
   const handoff = b64url(crypto.getRandomValues(new Uint8Array(32)));
   const state = b64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(handoff))));
-  const idToken = await appleToken("000888.web.person", { aud: "com.rushingtech.crosswind.signin" });
+  const idToken = await appleToken("000888.web.person", { aud: "com.rushingtech.crosswind.signin", nonce: state });
+  const stray = await appleToken("000888.web.person", { aud: "com.rushingtech.crosswind.signin", nonce: "another-attempt" });
+  assert.equal((await linkOf(await returned({ state, id_token: stray }))).searchParams.get("error"), "failed", "a token from another attempt is refused");
   const res = await returned({ state, code: "c0de", id_token: idToken, user: JSON.stringify({ name: { firstName: "Ada" } }) });
   assert.equal(res.status, 200);
   assert.equal(res.headers.get("Cache-Control"), "no-store");
@@ -79,7 +81,7 @@ test("Apple's web answer is claimed once, only with the secret behind the state;
 
 test("Apple's web page refuses tokens for the iPhone app, a cancel goes back as a cancel, odd states are dropped", async () => {
   const state = b64url(crypto.getRandomValues(new Uint8Array(32)));
-  const wrong = await linkOf(await returned({ state, id_token: await appleToken("000888.web.person") }));
+  const wrong = await linkOf(await returned({ state, id_token: await appleToken("000888.web.person", { nonce: state }) }));
   assert.equal(wrong.searchParams.get("error"), "failed", "a token for the app itself is not what this page takes");
   assert.equal((await linkOf(await returned({ state, error: "user_cancelled_authorize" }))).searchParams.get("error"), "cancelled");
   const odd = await returned({ state: "<script>", id_token: "a.b.c" });

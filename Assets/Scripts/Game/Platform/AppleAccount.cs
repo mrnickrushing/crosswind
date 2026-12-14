@@ -46,12 +46,13 @@ namespace Crosswind.Game
         /// <summary>Pumps the native callbacks (call every frame).</summary>
         public static void Update() { if (_auth != null) _auth.Update(); }
 
-        public static void SignIn(Action<bool, string> done)
+        public static void SignIn(int attempt, Action<bool, string> done)
         {
             if (Application.isEditor) { EditorSignIn(done); return; }
             if (_auth == null) { done(false, "Sign in with Apple works on iPhone and iPad."); return; }
             _auth.LoginWithAppleId(new AppleAuthLoginArgs(LoginOptions.IncludeFullName), credential =>
             {
+                if (attempt != Account.Attempt) return;     // a newer attempt or a sign-out came first
                 var apple = credential as IAppleIDCredential;
                 if (GoogleAccount.SignedIn) { done(false, "Sign out of Google first."); return; }
                 Keep(apple);
@@ -121,12 +122,14 @@ namespace Crosswind.Game
         public static void Update() { }
 
         const string HandoffKey = "apple.handoff";   // "secret|unix time"
+        static int _attempt;
         const long HandoffFor = 10 * 60;
         static Action<bool, string> _pending;
 
-        public static void SignIn(Action<bool, string> done)
+        public static void SignIn(int attempt, Action<bool, string> done)
         {
             if (Application.isEditor) { EditorSignIn(done); return; }
+            _attempt = attempt;
             string secret = Random64(43);
             PlayerPrefs.SetString(HandoffKey, secret + "|" + DateTimeOffset.UtcNow.ToUnixTimeSeconds());
             PlayerPrefs.Save();
@@ -134,7 +137,7 @@ namespace Crosswind.Game
             Application.OpenURL("https://appleid.apple.com/auth/authorize?response_type=code%20id_token&response_mode=form_post&scope=name"
                 + "&client_id=" + Uri.EscapeDataString(WebClient)
                 + "&redirect_uri=" + Uri.EscapeDataString(FriendsClient.Endpoint + "/apple/return")
-                + "&state=" + StateOf(secret));
+                + "&state=" + StateOf(secret) + "&nonce=" + StateOf(secret));   // the nonce ties Apple's token to this attempt
         }
 
         /// <summary>Takes Apple's answer when the link is one (true). A link whose state isn't this game's own waiting
@@ -149,12 +152,15 @@ namespace Crosswind.Game
             if (secret == null || string.IsNullOrEmpty(state) || state != StateOf(secret)) return true;
             PlayerPrefs.DeleteKey(HandoffKey); PlayerPrefs.Save();
             var done = _pending; _pending = null;
+            // A cold return (the game was closed meanwhile) has no attempt to compare with: it lands only if nobody has
+            // signed in since. A warm one lands only while it is still the latest attempt.
+            if (done != null && _attempt != Account.Attempt) return true;
             if (q.TryGetValue("error", out error)) { done?.Invoke(false, error == "cancelled" ? null : "Sign in with Apple failed. Please try again."); return true; }
             FriendsClient.Run(FriendsClient.ClaimApple(secret, (token, name) =>
             {
                 string user = Jwt.Subject(token);
                 if (user == null) { done?.Invoke(false, "Sign in with Apple failed. Please try again."); return; }
-                if (GoogleAccount.SignedIn) { done?.Invoke(false, "Sign out of Google first."); return; }
+                if (Account.SignedIn || (done != null && _attempt != Account.Attempt)) { done?.Invoke(false, "Sign out first."); return; }
                 _idToken = token; _idTokenAt = Time.realtimeSinceStartup;
                 if (FriendsClient.SignedIn) FriendsClient.Forget();    // a new sign-in registers afresh
                 PlayerPrefs.SetString(UserKey, user);
@@ -219,7 +225,7 @@ namespace Crosswind.Game
         public static bool Supported { get { return Application.isEditor; } }
         public static void Start() { }
         public static void Update() { }
-        public static void SignIn(Action<bool, string> done) { if (Application.isEditor) EditorSignIn(done); else done(false, "Sign in with Apple works on iPhone and iPad."); }
+        public static void SignIn(int attempt, Action<bool, string> done) { if (Application.isEditor) EditorSignIn(done); else done(false, "Sign in with Apple works on iPhone and iPad."); }
 #endif
 
 #if !UNITY_ANDROID
@@ -239,6 +245,7 @@ namespace Crosswind.Game
         public static void SignOut()
         {
             PlayerPrefs.DeleteKey(UserKey);
+            PlayerPrefs.DeleteKey("apple.handoff");     // an Android sign-in still open in the browser can't land after this
             PlayerPrefs.Save();
             _idToken = null;
             if (FriendsClient.SignedIn) FriendsClient.Run(FriendsClient.SignOutHere());     // ends this device's session on the server

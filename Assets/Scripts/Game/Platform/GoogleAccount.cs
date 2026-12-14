@@ -45,11 +45,12 @@ namespace Crosswind.Game
         static bool OnIos { get { return Application.platform == RuntimePlatform.IPhonePlayer; } }
         const string RefreshKey = "google.refresh";
 
-        public static void SignIn(Action<bool, string> done)
+        public static void SignIn(int attempt, Action<bool, string> done)
         {
             if (!Supported) { done(false, "Sign in with Google isn't available here."); return; }
             Ask(false, (token, why) =>
             {
+                if (attempt != Account.Attempt) return;     // a newer attempt or a sign-out came first
                 string user = token != null ? Jwt.Subject(token) : null;
                 if (user == null) { done(false, why == "cancelled" ? null : why == "none" ? "No Google account on this device" : why ?? "Sign in with Google failed. Please try again."); return; }
                 if (AppleAccount.SignedIn) { done(false, "Sign out of Apple first."); return; }
@@ -288,9 +289,19 @@ namespace Crosswind.Game
 
         public static event Action Changed { add { AppleAccount.Changed += value; GoogleAccount.Changed += value; } remove { AppleAccount.Changed -= value; GoogleAccount.Changed -= value; } }
 
-        public static void SignIn(bool google, Action<bool, string> done) { if (google) GoogleAccount.SignIn(done); else AppleAccount.SignIn(done); }
+        /// <summary>Counts sign-in attempts and sign-outs: a provider's answer is taken only while it is still the
+        /// latest attempt, so one started earlier (a browser left open, the other provider used meanwhile) can't land.</summary>
+        public static int Attempt { get; private set; }
+
+        public static void SignIn(bool google, Action<bool, string> done)
+        {
+            if (SignedIn) { done(false, "Already signed in with " + With + "."); return; }
+            int mine = ++Attempt;
+            Action<bool, string> once = (ok, msg) => { if (mine == Attempt) done(ok, msg); };
+            if (google) GoogleAccount.SignIn(mine, once); else AppleAccount.SignIn(mine, once);
+        }
         public static void IdentityToken(Action<string> done) { if (Google) GoogleAccount.IdentityToken(done); else AppleAccount.IdentityToken(done); }
-        public static void SignOut() { if (GoogleAccount.SignedIn) GoogleAccount.SignOut(); if (AppleAccount.SignedIn) AppleAccount.SignOut(); }
+        public static void SignOut() { Attempt++; if (GoogleAccount.SignedIn) GoogleAccount.SignOut(); if (AppleAccount.SignedIn) AppleAccount.SignOut(); }
     }
 
     /// <summary>Reads an identity token's subject (the account's opaque id) from its middle part. The game does not

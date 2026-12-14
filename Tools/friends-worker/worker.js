@@ -47,12 +47,18 @@ const SWAPS = { "0": "o", "1": "i", "3": "e", "4": "a", "5": "s", "7": "t", "8":
 // the isolate, so nothing about an address is ever written anywhere.
 const LIMITS = { register: [10, 600], add: [30, 600], coop: [30, 600] };   // [requests, seconds]
 let salt = null;   // drawn at the first request (no random values at global scope)
+let lastRetry = 0;   // when retryRevocations last ran in this isolate
 const hits = new Map();
 
 export default {
-  async scheduled(_event, env, ctx) { ctx.waitUntil(retryRevocations(env).catch(() => {})); },
-  async fetch(req, env) {
+  async fetch(req, env, ctx) {
     try {
+      // Failed Sign in with Apple revocations are retried in the background of a sign-in, at most hourly per isolate
+      // (no cron: the account's free plan has no cron triggers left).
+      if (ctx && new URL(req.url).pathname === "/v1/register" && Date.now() - lastRetry > 3600_000) {
+        lastRetry = Date.now();
+        ctx.waitUntil(retryRevocations(env).catch(() => {}));
+      }
       return await route(req, env);
     } catch {
       return fail(500, "Something went wrong");   // the error is not logged: it could carry request details
@@ -492,7 +498,7 @@ async function sha256url(text) {
   return btoa(bin).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
 }
 
-// Once a day: a Sign in with Apple revocation that failed at deletion (Apple unreachable, marked doomed then) is tried
+// Now and then (see fetch): a Sign in with Apple revocation that failed at deletion (Apple unreachable, marked doomed then) is tried
 // again; after thirty days from the deletion the token is dropped either way.
 async function retryRevocations(env) {
   const rows = await env.DB.prepare("SELECT account, refresh, doomed FROM apple_web WHERE doomed IS NOT NULL LIMIT 50").all();

@@ -53,7 +53,9 @@ namespace Crosswind.Game
             _auth.LoginWithAppleId(new AppleAuthLoginArgs(LoginOptions.IncludeFullName), credential =>
             {
                 var apple = credential as IAppleIDCredential;
+                if (GoogleAccount.SignedIn) { done(false, "Sign out of Google first."); return; }
                 Keep(apple);
+                if (FriendsClient.SignedIn && credential.User != UserId) FriendsClient.Forget();    // a new account registers afresh
                 PlayerPrefs.SetString(UserKey, credential.User);
                 PlayerPrefs.Save();
                 // Apple sends the name only on the very first sign-in.
@@ -107,52 +109,75 @@ namespace Crosswind.Game
 #elif UNITY_ANDROID
         // Android has no Sign in with Apple of its own: the game opens Apple's sign-in page in the browser for the
         // Services ID below (grouped under the app, so it is the same Apple account and the same Crosswind account as on
-        // an iPhone). Apple posts its answer to the friends server's /apple/return, which hands it straight back through
-        // crosswind://signin/apple (GameRoot.OnLink -> OnReturn). The state proves the answer is for this request.
+        // an iPhone). The game makes a secret and keeps it (also across Android closing the game while the browser is
+        // open); Apple gets only its SHA-256 as the state. Apple posts its answer to the friends server's /apple/return,
+        // which keeps the identity token and sends the game back through crosswind://signin/apple?state=... carrying
+        // nothing else (GameRoot.OnLink -> OnReturn). The game then claims the token with the secret
+        // (FriendsClient.ClaimApple). The server also keeps what it needs to revoke Sign in with Apple on deletion.
         public const string WebClient = "com.rushingtech.crosswind.signin";
         public static bool Supported { get { return true; } }
         public static bool ViaWeb { get { return !Application.isEditor; } }
         public static void Start() { }
         public static void Update() { }
 
-        static string _state, _code; static float _codeAt = -999;
+        const string HandoffKey = "apple.handoff";   // "secret|unix time"
+        const long HandoffFor = 10 * 60;
         static Action<bool, string> _pending;
-        const float CodeFor = 4 * 60;   // Apple's authorization codes last five minutes and are good once
 
         public static void SignIn(Action<bool, string> done)
         {
             if (Application.isEditor) { EditorSignIn(done); return; }
-            _state = Random64(32);
+            string secret = Random64(43);
+            PlayerPrefs.SetString(HandoffKey, secret + "|" + DateTimeOffset.UtcNow.ToUnixTimeSeconds());
+            PlayerPrefs.Save();
             _pending = done;
             Application.OpenURL("https://appleid.apple.com/auth/authorize?response_type=code%20id_token&response_mode=form_post&scope=name"
                 + "&client_id=" + Uri.EscapeDataString(WebClient)
                 + "&redirect_uri=" + Uri.EscapeDataString(FriendsClient.Endpoint + "/apple/return")
-                + "&state=" + _state);
+                + "&state=" + StateOf(secret));
         }
 
-        /// <summary>Takes Apple's answer when the link is one (true), whatever it says.</summary>
+        /// <summary>Takes Apple's answer when the link is one (true). A link whose state isn't this game's own waiting
+        /// request is ignored and leaves that request waiting.</summary>
         public static bool OnReturn(string url)
         {
-            const string Prefix = "crosswind://signin/apple";
+            const string Prefix = "crosswind://signin/apple?";
             if (string.IsNullOrEmpty(url) || !url.StartsWith(Prefix, StringComparison.Ordinal)) return false;
             var q = Query(url);
+            string state, error, secret = WaitingSecret();
+            q.TryGetValue("state", out state);
+            if (secret == null || string.IsNullOrEmpty(state) || state != StateOf(secret)) return true;
+            PlayerPrefs.DeleteKey(HandoffKey); PlayerPrefs.Save();
             var done = _pending; _pending = null;
-            string want = _state; _state = null;
-            string state; q.TryGetValue("state", out state);
-            if (want == null || state != want) { done?.Invoke(false, "Sign in with Apple didn't finish. Please try again."); return true; }
-            string error, token, code, name;
             if (q.TryGetValue("error", out error)) { done?.Invoke(false, error == "cancelled" ? null : "Sign in with Apple failed. Please try again."); return true; }
-            q.TryGetValue("id_token", out token); q.TryGetValue("code", out code); q.TryGetValue("name", out name);
-            string user = Jwt.Subject(token);
-            if (user == null) { done?.Invoke(false, "Sign in with Apple failed. Please try again."); return true; }
-            _idToken = token; _idTokenAt = Time.realtimeSinceStartup;
-            _code = string.IsNullOrEmpty(code) ? null : code; _codeAt = Time.realtimeSinceStartup;
-            PlayerPrefs.SetString(UserKey, user);
-            PlayerPrefs.Save();
-            if (!string.IsNullOrEmpty(name) && GameRoot.Home != null && string.IsNullOrEmpty(GameRoot.Home.State.playerName)) GameRoot.Home.Rename(name);
-            Changed?.Invoke();
-            done?.Invoke(true, null);
+            FriendsClient.Run(FriendsClient.ClaimApple(secret, (token, name) =>
+            {
+                string user = Jwt.Subject(token);
+                if (user == null) { done?.Invoke(false, "Sign in with Apple failed. Please try again."); return; }
+                if (GoogleAccount.SignedIn) { done?.Invoke(false, "Sign out of Google first."); return; }
+                _idToken = token; _idTokenAt = Time.realtimeSinceStartup;
+                if (FriendsClient.SignedIn) FriendsClient.Forget();    // a new sign-in registers afresh
+                PlayerPrefs.SetString(UserKey, user);
+                PlayerPrefs.Save();
+                if (!string.IsNullOrEmpty(name) && GameRoot.Home != null && string.IsNullOrEmpty(GameRoot.Home.State.playerName)) GameRoot.Home.Rename(name);
+                Changed?.Invoke();
+                done?.Invoke(true, null);
+            }));
             return true;
+        }
+
+        static string WaitingSecret()
+        {
+            var parts = PlayerPrefs.GetString(HandoffKey, "").Split('|');
+            long at;
+            if (parts.Length != 2 || parts[0].Length != 43 || !long.TryParse(parts[1], out at)) return null;
+            return DateTimeOffset.UtcNow.ToUnixTimeSeconds() - at <= HandoffFor ? parts[0] : null;
+        }
+
+        static string StateOf(string secret)
+        {
+            using (var sha = System.Security.Cryptography.SHA256.Create())
+                return Convert.ToBase64String(sha.ComputeHash(System.Text.Encoding.ASCII.GetBytes(secret))).TrimEnd('=').Replace('+', '-').Replace('/', '_');
         }
 
         /// <summary>The identity token from a sign-in a few minutes ago, else null: the browser can't be opened quietly,
@@ -162,13 +187,8 @@ namespace Crosswind.Game
             done(_idToken != null && Time.realtimeSinceStartup - _idTokenAt < TokenFor ? _idToken : null);
         }
 
-        /// <summary>The code from a sign-in in the last few minutes (used once), for revoking on account deletion.</summary>
-        public static void AuthorizationCode(Action<string> done)
-        {
-            string code = _code != null && Time.realtimeSinceStartup - _codeAt < CodeFor ? _code : null;
-            _code = null;
-            done(code);
-        }
+        /// <summary>None on Android: the server revokes with the refresh token it kept at sign-in.</summary>
+        public static void AuthorizationCode(Action<string> done) { done(null); }
 
         static string Random64(int n)
         {

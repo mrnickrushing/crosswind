@@ -52,7 +52,9 @@ namespace Crosswind.Game
             {
                 string user = token != null ? Jwt.Subject(token) : null;
                 if (user == null) { done(false, why == "cancelled" ? null : why == "none" ? "No Google account on this device" : why ?? "Sign in with Google failed. Please try again."); return; }
+                if (AppleAccount.SignedIn) { done(false, "Sign out of Apple first."); return; }
                 _idToken = token; _idTokenAt = Time.realtimeSinceStartup; _quietFailedAt = -9999;
+                if (FriendsClient.SignedIn && user != UserId) FriendsClient.Forget();    // a new account registers afresh
                 PlayerPrefs.SetString(UserKey, user);
                 PlayerPrefs.Save();
                 Changed?.Invoke();
@@ -181,8 +183,8 @@ namespace Crosswind.Game
 
         static System.Collections.IEnumerator Refresh()
         {
-            string refresh = PlayerPrefs.GetString(RefreshKey, "");
-            if (refresh.Length == 0) { Answer(null, null); yield break; }
+            string refresh = Vault.Get(RefreshKey);
+            if (string.IsNullOrEmpty(refresh)) { Answer(null, null); yield break; }
             yield return Exchange("grant_type=refresh_token&refresh_token=" + Uri.EscapeDataString(refresh));
         }
 
@@ -199,27 +201,43 @@ namespace Crosswind.Game
                 if (req.result != UnityEngine.Networking.UnityWebRequest.Result.Success)
                 {
                     // A refresh token Google no longer honours (the player removed the game from their Google Account) is dropped.
-                    if (req.responseCode == 400 && form.StartsWith("grant_type=refresh_token", StringComparison.Ordinal)) PlayerPrefs.DeleteKey(RefreshKey);
+                    if (req.responseCode == 400 && form.StartsWith("grant_type=refresh_token", StringComparison.Ordinal)) Vault.Delete(RefreshKey);
                     Answer(null, req.responseCode == 0 ? "Couldn't reach Google. Check your connection." : null);
                     yield break;
                 }
                 TokenReply reply = null;
                 try { reply = JsonUtility.FromJson<TokenReply>(req.downloadHandler.text); } catch (Exception) { reply = null; }
                 if (reply == null || string.IsNullOrEmpty(reply.id_token)) { Answer(null, null); yield break; }
-                if (!string.IsNullOrEmpty(reply.refresh_token)) { PlayerPrefs.SetString(RefreshKey, reply.refresh_token); PlayerPrefs.Save(); }
+                if (!string.IsNullOrEmpty(reply.refresh_token)) Vault.Set(RefreshKey, reply.refresh_token);
                 Answer(reply.id_token, null);
             }
         }
 
         [Serializable] sealed class TokenReply { public string id_token; public string refresh_token; }
 
+        /// <summary>The refresh token lives in the iOS Keychain (this device only, after first unlock), never in PlayerPrefs.</summary>
+        static class Vault
+        {
+#if UNITY_IOS && !UNITY_EDITOR
+            [System.Runtime.InteropServices.DllImport("__Internal")] static extern void CrosswindVaultSet(string key, string value);
+            [System.Runtime.InteropServices.DllImport("__Internal")] static extern string CrosswindVaultGet(string key);
+            [System.Runtime.InteropServices.DllImport("__Internal")] static extern void CrosswindVaultDelete(string key);
+            public static void Set(string key, string value) { CrosswindVaultSet(key, value); }
+            public static string Get(string key) { return CrosswindVaultGet(key); }
+            public static void Delete(string key) { CrosswindVaultDelete(key); }
+#else
+            public static void Set(string key, string value) { }
+            public static string Get(string key) { return null; }
+            public static void Delete(string key) { }
+#endif
+        }
+
         /// <summary>Signing out on iPhone: the refresh token is revoked with Google (best effort) and forgotten.</summary>
         static void ForgetRefresh()
         {
-            string refresh = PlayerPrefs.GetString(RefreshKey, "");
-            PlayerPrefs.DeleteKey(RefreshKey);
-            PlayerPrefs.Save();
-            if (refresh.Length > 0 && _receiver != null) _receiver.StartCoroutine(Revoke(refresh));
+            string refresh = Vault.Get(RefreshKey);
+            Vault.Delete(RefreshKey);
+            if (!string.IsNullOrEmpty(refresh) && _receiver != null) _receiver.StartCoroutine(Revoke(refresh));
         }
 
         static System.Collections.IEnumerator Revoke(string token)

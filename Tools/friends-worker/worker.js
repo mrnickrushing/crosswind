@@ -63,7 +63,7 @@ async function route(req, env) {
   const path = new URL(req.url).pathname;
   if (path === "/v1/health") return new Response("ok");
   if (path.startsWith("/shift/")) return shiftPage(path.slice(7), new URL(req.url).searchParams.get("s"));
-  if (path === "/apple/return") return appleReturn(req);
+  if (path === "/apple/return") return appleReturn(req, env);
 
   if (path === "/v1/friends") {
     if (req.method !== "GET") return fail(405, "GET only");
@@ -73,7 +73,7 @@ async function route(req, env) {
   }
 
   const handler = { "/v1/register": register, "/v1/signout": signout, "/v1/profile": profile, "/v1/friends/add": add,
-    "/v1/friends/remove": remove, "/v1/friends/block": block, "/v1/friends/report": report, "/v1/coop/report": coopReport, "/v1/delete": del }[path];
+    "/v1/friends/remove": remove, "/v1/friends/block": block, "/v1/friends/report": report, "/v1/coop/report": coopReport, "/v1/delete": del, "/v1/apple/claim": appleClaim }[path];
   if (!handler) return fail(404, "Not found");
   if (req.method !== "POST") return fail(405, "POST only");
 
@@ -86,6 +86,7 @@ async function route(req, env) {
   }
 
   if (handler === register) return register(req, env, body);
+  if (handler === appleClaim) return appleClaim(req, env, body);
   const me = await auth(req, env);
   if (!me) return fail(401, "Sign in again");
   return handler(req, env, body, me);
@@ -382,9 +383,12 @@ function weekEnd(week) { return ((week + 1) * 7 - 3) * 86400; }
 // do it in Settings.
 async function del(_req, env, body, me) {
   let appleRevoked = false;
-  // A code from Android's Sign in with Apple belongs to the Services ID, not the app.
-  const client = body && body.client === APPLE_WEB_CLIENT ? APPLE_WEB_CLIENT : APP_IDS[0];
-  try { appleRevoked = await revokeApple(env, body && body.code, client); } catch { appleRevoked = false; }
+  try { appleRevoked = await revokeApple(env, body && body.code); } catch { appleRevoked = false; }
+  // Signed in with Apple on Android: the refresh token kept from that sign-in is revoked (and forgotten either way).
+  const mine = await env.DB.prepare("SELECT w.refresh FROM apple_web w JOIN players p ON p.account = w.account WHERE p.id = ?").bind(me.id).first();
+  if (mine) {
+    try { appleRevoked = (await revokeAppleToken(env, mine.refresh, "refresh_token", APPLE_WEB_CLIENT)) || appleRevoked; } catch { /* keep what we have */ }
+  }
   await env.DB.batch([
     env.DB.prepare("DELETE FROM coop WHERE player = ?").bind(me.id),
     env.DB.prepare("DELETE FROM coop_final WHERE player = ?").bind(me.id),
@@ -393,50 +397,96 @@ async function del(_req, env, body, me) {
     env.DB.prepare("DELETE FROM blocks WHERE player = ?1 OR blocked = ?1").bind(me.id),
     env.DB.prepare("DELETE FROM reports WHERE reporter = ?1 OR reported = ?1").bind(me.id),
     env.DB.prepare("DELETE FROM sessions WHERE player = ?").bind(me.id),
+    env.DB.prepare("DELETE FROM apple_web WHERE account = (SELECT account FROM players WHERE id = ?)").bind(me.id),
     env.DB.prepare("DELETE FROM players WHERE id = ?").bind(me.id),
   ]);
   return json({ ok: true, appleRevoked });
 }
 
-// Sign in with Apple on Android goes through Apple's web page: Apple posts the answer here (form_post), and this page
-// hands it straight back to the game through its own link (crosswind://signin/apple?...). Nothing is checked or kept
-// here: /v1/register checks the identity token as it does any other, and the state is checked by the game that made it.
-async function appleReturn(req) {
+// Sign in with Apple on Android goes through Apple's web page. The game makes a secret, keeps it, and sends Apple only
+// its SHA-256 as the state. Apple posts its answer here (form_post): the identity token is checked, Apple's code is
+// exchanged at once for the refresh token deletion will revoke (apple_web), and the token waits in apple_handoff under
+// the state for ten minutes. The page then sends the game back through crosswind://signin/apple carrying nothing but the
+// state; the game claims the token with POST /v1/apple/claim {handoff: secret}. An app that grabbed the link learns
+// only a hash it can't turn back into the secret.
+const HANDOFF_FOR = 600;
+async function appleReturn(req, env) {
   if (req.method !== "POST") return fail(405, "POST only");
   const text = await req.text();
   if (text.length > 16 * 1024) return fail(413, "Too large");
   const form = new URLSearchParams(text);
-  const state = form.get("state") || "", token = form.get("id_token") || "", code = form.get("code") || "";
-  const back = new URLSearchParams({ state: /^[A-Za-z0-9_-]{16,64}$/.test(state) ? state : "" });
-  if (form.get("error")) back.set("error", form.get("error") === "user_cancelled_authorize" ? "cancelled" : "failed");
-  else if (token.length > 0 && token.length <= 3000 && code.length <= 2048) {
-    back.set("id_token", token); back.set("code", code);
+  const state = /^[A-Za-z0-9_-]{43}$/.test(form.get("state") || "") ? form.get("state") : "";
+  const back = new URLSearchParams({ state });
+  const token = form.get("id_token") || "", code = form.get("code") || "";
+  const sub = !form.get("error") && state ? await tokenSubject(token, APPLE_KEYS, [APPLE_ISSUER], [APPLE_WEB_CLIENT]) : null;
+  if (form.get("error") === "user_cancelled_authorize") back.set("error", "cancelled");
+  else if (!sub) back.set("error", "failed");
+  else {
     let first = "";   // Apple sends the name once, on the very first sign-in
     try { const u = JSON.parse(form.get("user") || "{}"); first = String((u.name && u.name.firstName) || "").slice(0, 40); } catch { first = ""; }
-    if (first) back.set("name", first);
-  } else back.set("error", "failed");
+    const t = now();
+    await env.DB.batch([
+      env.DB.prepare("DELETE FROM apple_handoff WHERE made < ?").bind(t - HANDOFF_FOR),
+      env.DB.prepare("INSERT OR REPLACE INTO apple_handoff (state, id_token, name, made) VALUES (?, ?, ?, ?)").bind(state, token, first, t),
+    ]);
+    try {
+      const refresh = await appleRefreshToken(env, code, APPLE_WEB_CLIENT, new URL(req.url).origin + "/apple/return");
+      if (refresh) await env.DB.prepare("INSERT OR REPLACE INTO apple_web (account, refresh, made) VALUES (?, ?, ?)")
+        .bind(await sha256("account:" + sub), refresh, t).run();
+    } catch { /* without it the account still works; deletion then says how to revoke by hand */ }
+  }
   const link = "crosswind://signin/apple?" + back.toString();
-  const attr = link.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+  const attr = link.replace(/&/g, "&amp;").replace(/"/g, "&quot;").replace(/</g, "&lt;");
   const page = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
 <meta http-equiv="refresh" content="0;url=${attr}"><title>Crosswind</title>
-<style>body{font:17px system-ui,sans-serif;background:#0e2233;color:#fff;text-align:center;padding:64px 24px}a{color:#7fd3ff}</style></head>
-<body><p>Back to Crosswind&hellip;</p><p><a href="${attr}">Open Crosswind</a></p></body></html>`;
+<style>body{font:17px system-ui,sans-serif;background:#0e2233;color:#fff;text-align:center;padding:64px 24px}a{display:inline-block;margin-top:12px;padding:14px 28px;border-radius:12px;background:#2f8fd8;color:#fff;text-decoration:none;font-weight:600}</style></head>
+<body><p>Back to Crosswind&hellip;</p><a href="${attr}">Open Crosswind</a></body></html>`;
   return new Response(page, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
+}
+
+// The game claims the token Apple's web page sent (see appleReturn) with the secret behind the state; once only.
+async function appleClaim(req, env, body) {
+  if (await limited(req, "register")) return fail(429, "Too many tries, wait a few minutes");
+  if (typeof body.handoff !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(body.handoff)) return fail(400, "Sign in with Apple again");
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body.handoff)));
+  let bin = ""; for (const b of digest) bin += String.fromCharCode(b);
+  const state = btoa(bin).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
+  const row = await env.DB.prepare("DELETE FROM apple_handoff WHERE state = ? RETURNING id_token, name, made").bind(state).first();
+  if (!row || row.made < now() - HANDOFF_FOR) return fail(404, "Sign in with Apple again");
+  return json({ identityToken: row.id_token, name: row.name });
 }
 
 const APPLE_TOKEN = "https://appleid.apple.com/auth/token", APPLE_REVOKE = "https://appleid.apple.com/auth/revoke";
 
-async function revokeApple(env, code, client) {
+async function revokeApple(env, code) {
   if (typeof code !== "string" || code.length < 8 || code.length > 2048) return false;
   if (!env.APPLE_TEAM_ID || !env.APPLE_KEY_ID || !env.APPLE_PRIVATE_KEY) return false;
-  const secret = await appleClientSecret(env, client);
-  const form = o => ({ method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(o).toString() });
-  const got = await fetch(APPLE_TOKEN, form({ client_id: client, client_secret: secret, grant_type: "authorization_code", code }));
-  if (!got.ok) return false;
-  const tokens = await got.json();
+  const tokens = await appleTokens(env, code, APP_IDS[0], null);
+  if (!tokens) return false;
   const token = tokens.refresh_token || tokens.access_token;
   if (typeof token !== "string") return false;
-  const res = await fetch(APPLE_REVOKE, form({ client_id: client, client_secret: secret, token, token_type_hint: tokens.refresh_token ? "refresh_token" : "access_token" }));
+  return revokeAppleToken(env, token, tokens.refresh_token ? "refresh_token" : "access_token", APP_IDS[0]);
+}
+
+// Apple's tokens for an authorization code (redirect: the page the code was sent to, for the web flow), or null.
+async function appleTokens(env, code, client, redirect) {
+  if (typeof code !== "string" || code.length < 8 || code.length > 2048) return null;
+  if (!env.APPLE_TEAM_ID || !env.APPLE_KEY_ID || !env.APPLE_PRIVATE_KEY) return null;
+  const o = { client_id: client, client_secret: await appleClientSecret(env, client), grant_type: "authorization_code", code };
+  if (redirect) o.redirect_uri = redirect;
+  const got = await fetch(APPLE_TOKEN, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(o).toString() });
+  return got.ok ? got.json() : null;
+}
+
+async function appleRefreshToken(env, code, client, redirect) {
+  const tokens = await appleTokens(env, code, client, redirect);
+  return tokens && typeof tokens.refresh_token === "string" ? tokens.refresh_token : null;
+}
+
+async function revokeAppleToken(env, token, hint, client) {
+  if (!env.APPLE_TEAM_ID || !env.APPLE_KEY_ID || !env.APPLE_PRIVATE_KEY) return false;
+  const res = await fetch(APPLE_REVOKE, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ client_id: client, client_secret: await appleClientSecret(env, client), token, token_type_hint: hint }).toString() });
   return res.ok;
 }
 

@@ -49,19 +49,41 @@ test("a Google token from the iPhone client signs in, and is the same account as
   assert.equal((await register("google", await googleToken("g-555-person", { aud: "999-stranger.apps.googleusercontent.com" }))).status, 401);
 });
 
-test("Apple's web answer goes straight back to the game, and nothing else rides along", async () => {
-  const res = await returned({ state: "abcdefghijklmnop1234", code: "c0de", id_token: "a.b.c", user: JSON.stringify({ name: { firstName: "Ada" } }) });
-  assert.equal(res.status, 200);
-  const page = await res.text();
-  const link = /url=([^"]+)"/.exec(page)[1].replace(/&amp;/g, "&");
-  assert.ok(link.startsWith("crosswind://signin/apple?"));
-  const q = new URL(link.replace("crosswind://", "https://x/")).searchParams;
-  assert.equal(q.get("state"), "abcdefghijklmnop1234"); assert.equal(q.get("id_token"), "a.b.c"); assert.equal(q.get("code"), "c0de"); assert.equal(q.get("name"), "Ada");
-  assert.equal(res.headers.get("Cache-Control"), "no-store");
+const b64url = buf => Buffer.from(buf).toString("base64url");
+async function claim(handoff) {
+  const res = await worker.fetch(new Request("https://test/v1/apple/claim", { method: "POST",
+    headers: { "Content-Type": "application/json", "CF-Connecting-IP": "10.8.0." + (++ip % 250) }, body: JSON.stringify({ handoff }) }), env);
+  return { status: res.status, body: await res.json() };
+}
+const linkOf = async res => new URL(/url=([^"]+)"/.exec(await res.text())[1].replace(/&amp;/g, "&").replace("crosswind://", "https://x/"));
 
-  const cancel = /url=([^"]+)"/.exec(await (await returned({ state: "abcdefghijklmnop1234", error: "user_cancelled_authorize" })).text())[1].replace(/&amp;/g, "&");
-  assert.equal(new URL(cancel.replace("crosswind://", "https://x/")).searchParams.get("error"), "cancelled");
-  const odd = /url=([^"]+)"/.exec(await (await returned({ state: "<script>", id_token: "a.b.c" })).text())[1];
-  assert.ok(!odd.includes("<"), "a strange state is dropped, never echoed");
+test("Apple's web answer is claimed once, only with the secret behind the state; the link carries nothing else", async () => {
+  const handoff = b64url(crypto.getRandomValues(new Uint8Array(32)));
+  const state = b64url(new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(handoff))));
+  const idToken = await appleToken("000888.web.person", { aud: "com.rushingtech.crosswind.signin" });
+  const res = await returned({ state, code: "c0de", id_token: idToken, user: JSON.stringify({ name: { firstName: "Ada" } }) });
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.get("Cache-Control"), "no-store");
+  const link = await linkOf(res);
+  assert.equal(link.pathname, "/signin/apple");
+  assert.deepEqual([...link.searchParams.keys()], ["state"], "no token or code in the link");
+  assert.equal(link.searchParams.get("state"), state);
+
+  assert.equal((await claim(b64url(crypto.getRandomValues(new Uint8Array(32))))).status, 404, "another secret claims nothing");
+  assert.equal((await claim(state)).status, 404, "the state itself (all a link thief has) claims nothing");
+  const got = await claim(handoff);
+  assert.equal(got.status, 200); assert.equal(got.body.identityToken, idToken); assert.equal(got.body.name, "Ada");
+  assert.equal((await claim(handoff)).status, 404, "once only");
+  assert.equal((await register("apple", got.body.identityToken)).status, 200);
+});
+
+test("Apple's web page refuses tokens for the iPhone app, a cancel goes back as a cancel, odd states are dropped", async () => {
+  const state = b64url(crypto.getRandomValues(new Uint8Array(32)));
+  const wrong = await linkOf(await returned({ state, id_token: await appleToken("000888.web.person") }));
+  assert.equal(wrong.searchParams.get("error"), "failed", "a token for the app itself is not what this page takes");
+  assert.equal((await linkOf(await returned({ state, error: "user_cancelled_authorize" }))).searchParams.get("error"), "cancelled");
+  const odd = await returned({ state: "<script>", id_token: "a.b.c" });
+  assert.ok(!(await odd.clone().text()).includes("<script>"));
+  assert.equal((await linkOf(odd)).searchParams.get("state"), "");
   assert.equal((await worker.fetch(new Request("https://test/apple/return"), env)).status, 405);
 });

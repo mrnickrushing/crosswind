@@ -81,3 +81,5 @@ CREATE TABLE IF NOT EXISTS sessions (
   last_used INTEGER NOT NULL            -- unix seconds
 );
 CREATE INDEX IF NOT EXISTS sessions_player ON sessions(player);
+CREATE TABLE IF NOT EXISTS apple_handoff (state TEXT PRIMARY KEY, id_token TEXT NOT NULL, name TEXT NOT NULL DEFAULT '', made INTEGER NOT NULL);
+CREATE TABLE IF NOT EXISTS apple_web (account TEXT PRIMARY KEY, refresh TEXT NOT NULL, made INTEGER NOT NULL);

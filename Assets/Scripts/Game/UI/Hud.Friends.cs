@@ -172,11 +172,10 @@ namespace Crosswind.Game
         {
             System.Action again = () => EnsureRegistered(() => DeleteAccountNow(true));
             if (!FriendsClient.SignedIn) { if (retried) Toast("Couldn't reach the server: nothing was deleted. Try again."); else again(); return; }
-            // Apple's code goes with the request so the server can end Sign in with Apple for this app as well (from the
-            // last few minutes on Android, where it came through Apple's web page; none for Google: signing out makes
-            // Google forget the game's sign-in).
+            // Apple's code goes with the request so the server can end Sign in with Apple for this app as well (on Android
+            // the server revokes with what it kept at sign-in; none for Google: signing out makes Google forget the game).
             bool google = Account.Google, web = AppleAccount.ViaWeb;
-            AppleAccount.AuthorizationCode(code => FriendsClient.Run(FriendsClient.DeleteAccount(code, web ? AppleAccount.WebClient : null, ok =>
+            AppleAccount.AuthorizationCode(code => FriendsClient.Run(FriendsClient.DeleteAccount(code, ok =>
             {
                 if (!ok && !FriendsClient.SignedIn && !retried) { again(); return; }
                 if (!ok) { Toast("Couldn't reach the server: nothing was deleted. Try again."); return; }

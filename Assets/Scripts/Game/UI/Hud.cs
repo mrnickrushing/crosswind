@@ -87,12 +87,15 @@ namespace Crosswind.Game
             h._shownMoney = h._sim.State.money;
             h.OfferAway();
             h.OfferCloud();
+            Account.Changed += h.OnAccountChanged;
+            if (AppleAccount.TakeColdSignIn()) h.OnAccountChanged();     // finished while the game was still loading
             return h;
         }
 
         void OnDestroy()
         {
             if (_sim != null) { _sim.Changed -= OnChanged; _sim.Toast -= Toast; _sim.FlightPaid -= OnPaid; _sim.StarGained -= OnStar; }
+            Account.Changed -= OnAccountChanged;
             // What this interface made outside its own canvas, or holds that Unity does not free with it.
             foreach (var go in new[] { _ghost, _ghostItem, _paxRing })
                 if (go != null) { var mr = go.GetComponent<MeshRenderer>(); if (go == _paxRing && mr != null && mr.sharedMaterial != null) Destroy(mr.sharedMaterial); Destroy(go); }
@@ -103,6 +106,10 @@ namespace Crosswind.Game
         }
 
         void OnChanged() { _dirty = true; }
+
+        /// <summary>A sign-in that finished with no screen waiting for it (Android's Sign in with Apple when the game was
+        /// closed while the browser was open) still gets its friends account, while the identity token is fresh.</summary>
+        void OnAccountChanged() { _dirty = true; AppleAccount.TakeColdSignIn(); if (Account.SignedIn && !FriendsClient.SignedIn) EnsureRegistered(); }
 
         // ------------------------------------------------------------------ layout
 

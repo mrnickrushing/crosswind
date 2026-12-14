@@ -208,6 +208,20 @@ namespace Crosswind.Game
             Tell(done, error == null);
         }
 
+        /// <summary>Claims the identity token Apple's web sign-in left with the server (Android), with the secret only this
+        /// game holds. done(null, null) when there is none (expired, already claimed, offline).</summary>
+        public static IEnumerator ClaimApple(string secret, Action<string, string> done)
+        {
+            string token = null, name = null;
+            yield return Send("POST", "/v1/apple/claim", JsonUtility.ToJson(new HandoffBody { handoff = secret }), false, (r, e) =>
+            {
+                if (e == null && r != null) { token = r.identityToken; name = r.name; }
+            });
+            done(token, name);
+        }
+
+        [Serializable] sealed class HandoffBody { public string handoff; }
+
         /// <summary>Signs this device out: ends its session on the server (other devices stay signed in), then forgets it here.</summary>
         public static IEnumerator SignOutHere()
         {
@@ -353,6 +367,7 @@ namespace Crosswind.Game
             public int week; public long total; public long mine; public int members;   // co-op week (the tiers are worked out by Sim.CoopTargets)
             public int streak, friendStreak; public string streakBy, topName; public long topPassengers;   // its second half, and who helped (absent from an older server: zeros)
             public bool appleRevoked;       // account deletion: Sign in with Apple was revoked too
+            public string identityToken, name;   // /v1/apple/claim: Android's Sign in with Apple answer
             public CoopLast last;           // last week's final figures (absent from an older server)
         }
 

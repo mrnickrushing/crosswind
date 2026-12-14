@@ -172,16 +172,19 @@ namespace Crosswind.Game
         {
             System.Action again = () => EnsureRegistered(() => DeleteAccountNow(true));
             if (!FriendsClient.SignedIn) { if (retried) Toast("Couldn't reach the server: nothing was deleted. Try again."); else again(); return; }
-            // Apple's code goes with the request so the server can end Sign in with Apple for this app as well
-            // (there is none on Android: signing out there makes Google forget the game's sign-in).
+            // Apple's code goes with the request so the server can end Sign in with Apple for this app as well (on Android
+            // the server revokes with what it kept at sign-in; none for Google: signing out makes Google forget the game).
+            bool google = Account.Google, web = AppleAccount.ViaWeb;
             AppleAccount.AuthorizationCode(code => FriendsClient.Run(FriendsClient.DeleteAccount(code, ok =>
             {
                 if (!ok && !FriendsClient.SignedIn && !retried) { again(); return; }
                 if (!ok) { Toast("Couldn't reach the server: nothing was deleted. Try again."); return; }
                 bool revoked = FriendsClient.AppleRevoked;     // read before signing out
                 Account.SignOut(); _sim.State.gifts.Clear(); GameRoot.Instance.Save();
-                if (Account.Google) { Toast("Account deleted. To also remove Crosswind from your Google Account: myaccount.google.com > Security > Your connections."); _toastT = 8f; _dirty = true; return; }
-                Toast(revoked || Application.isEditor ? "Account deleted" : "Account deleted. To also remove Crosswind from Sign in with Apple: iPhone Settings > your name > Sign in with Apple.");
+                if (google) { Toast("Account deleted. To also remove Crosswind from your Google Account: myaccount.google.com > Security > Your connections."); _toastT = 8f; _dirty = true; return; }
+                Toast(revoked || Application.isEditor ? "Account deleted" : web
+                    ? "Account deleted. To also remove Crosswind from Sign in with Apple: account.apple.com > Sign-In and Security > Sign in with Apple."
+                    : "Account deleted. To also remove Crosswind from Sign in with Apple: iPhone Settings > your name > Sign in with Apple.");
                 if (!revoked) _toastT = 8f;
                 _dirty = true;
             })));

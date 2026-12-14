@@ -55,13 +55,17 @@ namespace Crosswind.Game
             if (!signed)
             {
                 Header("YOUR CROSSWIND ACCOUNT");
-                if (Account.Supported)
-                    Ico("user", TintSocial).Entry("Sign in with " + Account.With, null, "Your Crosswind account: add friends by code, compare airports, swap a daily gift. We never see your email.",
-                        "SIGN IN", null, () => Account.SignIn((ok, msg) => { if (ok) { Toast("Signed in"); EnsureRegistered(); } else if (msg != null) Toast(msg); _dirty = true; }), Ui.Ink + new Color(0.1f, 0.1f, 0.1f, 0));
-                else if (Device.Android)
-                    Ico("user", TintSocial).Entry("Friends are on iPhone and iPad for now", null, "Friend codes, the weekly co-op goal and daily gifts need a Crosswind account. Sign in with Google is coming to Android; everything else in the game is here.", null, null, null);
-                else
-                    Ico("user", TintSocial).Entry("Sign in with Apple", null, "Your Crosswind account: add friends by code, compare airports, swap a daily gift. We never see your email.", "SIGN IN", "On iPhone and iPad", null, Ui.Ink + new Color(0.1f, 0.1f, 0.1f, 0));
+                // Both, on every platform, with equal weight (App Review 4.8): the platform's own first.
+                bool appleFirst = !Device.Android;
+                for (int i = 0; i < 2; i++)
+                {
+                    bool google = (i == 0) != appleFirst;
+                    if (google ? !GoogleAccount.Supported : !AppleAccount.Supported) continue;
+                    Ico("user", TintSocial).Entry("Sign in with " + (google ? "Google" : "Apple"), null, "Your Crosswind account: add friends by code, compare airports, swap a daily gift. The same account on iPhone, iPad and Android. We never see your email.",
+                        "SIGN IN", null, () => Account.SignIn(google, (ok, msg) => { if (ok) { Toast("Signed in"); EnsureRegistered(); } else if (msg != null) Toast(msg); _dirty = true; }), Ui.Ink + new Color(0.1f, 0.1f, 0.1f, 0));
+                }
+                if (!Account.Supported)
+                    Ico("user", TintSocial).Entry("Sign in isn't available here", null, "Friend codes, the weekly co-op goal and daily gifts need a Crosswind account; everything else in the game is here.", null, null, null);
             }
             else
             {

@@ -23,6 +23,13 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="crosswind" android:host="shift" />
             </intent-filter>
+            <!-- Sign in with Apple's answer, handed back by the friends server: crosswind://signin/apple?... (AppleAccount.OnReturn). -->
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data android:scheme="crosswind" android:host="signin" />
+            </intent-filter>
             <meta-data android:name="unityplayer.UnityActivity" android:value="true" />
         </activity>
         <!-- Photo mode's SHARE: a read-only link to the one picture being shared (CrosswindShare.java). -->

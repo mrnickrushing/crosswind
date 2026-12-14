@@ -9,9 +9,14 @@
 // mutual friends (Core/Sim.Coop.cs claims the tiers). See README.md.
 
 const APPLE_ISSUER = "https://appleid.apple.com", APPLE_KEYS = "https://appleid.apple.com/auth/keys";
-const APP_IDS = ["com.rushingtech.crosswind"];   // the audience an Apple identity token must be for
-// Sign in with Google (Android): the ID token's audience is the game's OAuth web client id, given to the worker as
-// the variable GOOGLE_CLIENT_ID (several separated by commas). Until it is set, Google sign-ins are refused.
+// The audiences an Apple identity token may be for: the app itself (iPhone, iPad), and the Services ID Android's Sign in
+// with Apple uses through the web (grouped under the app in the developer account, so a player is the same account on
+// both). APP_IDS[0] stays the app: it is the client the iPhone's authorization codes belong to.
+const APP_IDS = ["com.rushingtech.crosswind", "com.rushingtech.crosswind.signin"];
+const APPLE_WEB_CLIENT = APP_IDS[1];
+// Sign in with Google: the ID token's audience is the OAuth client the game signed in through (the web client on
+// Android, the iOS client on iPhone and iPad), given to the worker as the variable GOOGLE_CLIENT_ID (several separated by
+// commas). Until it is set, Google sign-ins are refused.
 const GOOGLE_ISSUERS = ["https://accounts.google.com", "accounts.google.com"], GOOGLE_KEYS = "https://www.googleapis.com/oauth2/v3/certs";
 const ICONS = 16;                                 // the pictures a player can choose from (FriendRules.Faces)
 const MAX_SESSIONS = 10;                          // devices signed in at once; the oldest goes when an eleventh signs in
@@ -58,6 +63,7 @@ async function route(req, env) {
   const path = new URL(req.url).pathname;
   if (path === "/v1/health") return new Response("ok");
   if (path.startsWith("/shift/")) return shiftPage(path.slice(7), new URL(req.url).searchParams.get("s"));
+  if (path === "/apple/return") return appleReturn(req);
 
   if (path === "/v1/friends") {
     if (req.method !== "GET") return fail(405, "GET only");
@@ -376,7 +382,9 @@ function weekEnd(week) { return ((week + 1) * 7 - 3) * 86400; }
 // do it in Settings.
 async function del(_req, env, body, me) {
   let appleRevoked = false;
-  try { appleRevoked = await revokeApple(env, body && body.code); } catch { appleRevoked = false; }
+  // A code from Android's Sign in with Apple belongs to the Services ID, not the app.
+  const client = body && body.client === APPLE_WEB_CLIENT ? APPLE_WEB_CLIENT : APP_IDS[0];
+  try { appleRevoked = await revokeApple(env, body && body.code, client); } catch { appleRevoked = false; }
   await env.DB.batch([
     env.DB.prepare("DELETE FROM coop WHERE player = ?").bind(me.id),
     env.DB.prepare("DELETE FROM coop_final WHERE player = ?").bind(me.id),
@@ -390,12 +398,38 @@ async function del(_req, env, body, me) {
   return json({ ok: true, appleRevoked });
 }
 
+// Sign in with Apple on Android goes through Apple's web page: Apple posts the answer here (form_post), and this page
+// hands it straight back to the game through its own link (crosswind://signin/apple?...). Nothing is checked or kept
+// here: /v1/register checks the identity token as it does any other, and the state is checked by the game that made it.
+async function appleReturn(req) {
+  if (req.method !== "POST") return fail(405, "POST only");
+  const text = await req.text();
+  if (text.length > 16 * 1024) return fail(413, "Too large");
+  const form = new URLSearchParams(text);
+  const state = form.get("state") || "", token = form.get("id_token") || "", code = form.get("code") || "";
+  const back = new URLSearchParams({ state: /^[A-Za-z0-9_-]{16,64}$/.test(state) ? state : "" });
+  if (form.get("error")) back.set("error", form.get("error") === "user_cancelled_authorize" ? "cancelled" : "failed");
+  else if (token.length > 0 && token.length <= 3000 && code.length <= 2048) {
+    back.set("id_token", token); back.set("code", code);
+    let first = "";   // Apple sends the name once, on the very first sign-in
+    try { const u = JSON.parse(form.get("user") || "{}"); first = String((u.name && u.name.firstName) || "").slice(0, 40); } catch { first = ""; }
+    if (first) back.set("name", first);
+  } else back.set("error", "failed");
+  const link = "crosswind://signin/apple?" + back.toString();
+  const attr = link.replace(/&/g, "&amp;").replace(/"/g, "&quot;");
+  const page = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="refresh" content="0;url=${attr}"><title>Crosswind</title>
+<style>body{font:17px system-ui,sans-serif;background:#0e2233;color:#fff;text-align:center;padding:64px 24px}a{color:#7fd3ff}</style></head>
+<body><p>Back to Crosswind&hellip;</p><p><a href="${attr}">Open Crosswind</a></p></body></html>`;
+  return new Response(page, { headers: { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-store", "Referrer-Policy": "no-referrer" } });
+}
+
 const APPLE_TOKEN = "https://appleid.apple.com/auth/token", APPLE_REVOKE = "https://appleid.apple.com/auth/revoke";
 
-async function revokeApple(env, code) {
+async function revokeApple(env, code, client) {
   if (typeof code !== "string" || code.length < 8 || code.length > 2048) return false;
   if (!env.APPLE_TEAM_ID || !env.APPLE_KEY_ID || !env.APPLE_PRIVATE_KEY) return false;
-  const secret = await appleClientSecret(env), client = APP_IDS[0];
+  const secret = await appleClientSecret(env, client);
   const form = o => ({ method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(o).toString() });
   const got = await fetch(APPLE_TOKEN, form({ client_id: client, client_secret: secret, grant_type: "authorization_code", code }));
   if (!got.ok) return false;
@@ -407,10 +441,10 @@ async function revokeApple(env, code) {
 }
 
 // The client secret Apple asks for: a short-lived ES256 token signed with the app's Sign in with Apple key.
-async function appleClientSecret(env) {
+async function appleClientSecret(env, client) {
   const enc = o => btoa(JSON.stringify(o)).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
   const t = now();
-  const head = enc({ alg: "ES256", kid: env.APPLE_KEY_ID }), body = enc({ iss: env.APPLE_TEAM_ID, iat: t, exp: t + 300, aud: APPLE_ISSUER, sub: APP_IDS[0] });
+  const head = enc({ alg: "ES256", kid: env.APPLE_KEY_ID }), body = enc({ iss: env.APPLE_TEAM_ID, iat: t, exp: t + 300, aud: APPLE_ISSUER, sub: client });
   const pem = String(env.APPLE_PRIVATE_KEY).replace(/-----[A-Z ]+-----/g, "").replace(/\s+/g, "");
   const der = Uint8Array.from(atob(pem), c => c.charCodeAt(0));
   const key = await crypto.subtle.importKey("pkcs8", der, { name: "ECDSA", namedCurve: "P-256" }, false, ["sign"]);

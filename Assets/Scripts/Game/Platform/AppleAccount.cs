@@ -12,7 +12,8 @@ using AppleAuth.Native;
 namespace Crosswind.Game
 {
     /// <summary>
-    /// The player's account: Sign in with Apple (optional). Signing in creates the account the friends service knows
+    /// The player's account: Sign in with Apple (optional), on iPhone and iPad through the system's own sheet and on
+    /// Android through Apple's sign-in page. Signing in creates the account the friends service knows
     /// (Apple's opaque user id goes to it over HTTPS and is stored there only as a hash), and names the manager from the first name Apple
     /// sends if none was chosen. The airport itself travels through iCloud (<see cref="CloudSave"/>). In the Editor a
     /// stand-in account lets the whole flow be played without an iPhone.
@@ -103,6 +104,95 @@ namespace Crosswind.Game
                 done(System.Text.Encoding.UTF8.GetString(apple.AuthorizationCode));
             }, error => done(null));
         }
+#elif UNITY_ANDROID
+        // Android has no Sign in with Apple of its own: the game opens Apple's sign-in page in the browser for the
+        // Services ID below (grouped under the app, so it is the same Apple account and the same Crosswind account as on
+        // an iPhone). Apple posts its answer to the friends server's /apple/return, which hands it straight back through
+        // crosswind://signin/apple (GameRoot.OnLink -> OnReturn). The state proves the answer is for this request.
+        public const string WebClient = "com.rushingtech.crosswind.signin";
+        public static bool Supported { get { return true; } }
+        public static bool ViaWeb { get { return !Application.isEditor; } }
+        public static void Start() { }
+        public static void Update() { }
+
+        static string _state, _code; static float _codeAt = -999;
+        static Action<bool, string> _pending;
+        const float CodeFor = 4 * 60;   // Apple's authorization codes last five minutes and are good once
+
+        public static void SignIn(Action<bool, string> done)
+        {
+            if (Application.isEditor) { EditorSignIn(done); return; }
+            _state = Random64(32);
+            _pending = done;
+            Application.OpenURL("https://appleid.apple.com/auth/authorize?response_type=code%20id_token&response_mode=form_post&scope=name"
+                + "&client_id=" + Uri.EscapeDataString(WebClient)
+                + "&redirect_uri=" + Uri.EscapeDataString(FriendsClient.Endpoint + "/apple/return")
+                + "&state=" + _state);
+        }
+
+        /// <summary>Takes Apple's answer when the link is one (true), whatever it says.</summary>
+        public static bool OnReturn(string url)
+        {
+            const string Prefix = "crosswind://signin/apple";
+            if (string.IsNullOrEmpty(url) || !url.StartsWith(Prefix, StringComparison.Ordinal)) return false;
+            var q = Query(url);
+            var done = _pending; _pending = null;
+            string want = _state; _state = null;
+            string state; q.TryGetValue("state", out state);
+            if (want == null || state != want) { done?.Invoke(false, "Sign in with Apple didn't finish. Please try again."); return true; }
+            string error, token, code, name;
+            if (q.TryGetValue("error", out error)) { done?.Invoke(false, error == "cancelled" ? null : "Sign in with Apple failed. Please try again."); return true; }
+            q.TryGetValue("id_token", out token); q.TryGetValue("code", out code); q.TryGetValue("name", out name);
+            string user = Jwt.Subject(token);
+            if (user == null) { done?.Invoke(false, "Sign in with Apple failed. Please try again."); return true; }
+            _idToken = token; _idTokenAt = Time.realtimeSinceStartup;
+            _code = string.IsNullOrEmpty(code) ? null : code; _codeAt = Time.realtimeSinceStartup;
+            PlayerPrefs.SetString(UserKey, user);
+            PlayerPrefs.Save();
+            if (!string.IsNullOrEmpty(name) && GameRoot.Home != null && string.IsNullOrEmpty(GameRoot.Home.State.playerName)) GameRoot.Home.Rename(name);
+            Changed?.Invoke();
+            done?.Invoke(true, null);
+            return true;
+        }
+
+        /// <summary>The identity token from a sign-in a few minutes ago, else null: the browser can't be opened quietly,
+        /// and the friends server's own session carries the player after the first registration.</summary>
+        public static void IdentityToken(Action<string> done)
+        {
+            done(_idToken != null && Time.realtimeSinceStartup - _idTokenAt < TokenFor ? _idToken : null);
+        }
+
+        /// <summary>The code from a sign-in in the last few minutes (used once), for revoking on account deletion.</summary>
+        public static void AuthorizationCode(Action<string> done)
+        {
+            string code = _code != null && Time.realtimeSinceStartup - _codeAt < CodeFor ? _code : null;
+            _code = null;
+            done(code);
+        }
+
+        static string Random64(int n)
+        {
+            const string Chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
+            var bytes = new byte[n];
+            using (var rng = System.Security.Cryptography.RandomNumberGenerator.Create()) rng.GetBytes(bytes);
+            var sb = new System.Text.StringBuilder(n);
+            foreach (var b in bytes) sb.Append(Chars[b & 63]);
+            return sb.ToString();
+        }
+
+        static System.Collections.Generic.Dictionary<string, string> Query(string url)
+        {
+            var d = new System.Collections.Generic.Dictionary<string, string>();
+            int at = url.IndexOf('?');
+            if (at < 0) return d;
+            foreach (var pair in url.Substring(at + 1).Split('&'))
+            {
+                int eq = pair.IndexOf('=');
+                if (eq <= 0) continue;
+                d[Uri.UnescapeDataString(pair.Substring(0, eq).Replace('+', ' '))] = Uri.UnescapeDataString(pair.Substring(eq + 1).Replace('+', ' '));
+            }
+            return d;
+        }
 #else
         public static void AuthorizationCode(Action<string> done) { done(null); }
         public static void IdentityToken(Action<string> done) { done(null); }
@@ -110,6 +200,12 @@ namespace Crosswind.Game
         public static void Start() { }
         public static void Update() { }
         public static void SignIn(Action<bool, string> done) { if (Application.isEditor) EditorSignIn(done); else done(false, "Sign in with Apple works on iPhone and iPad."); }
+#endif
+
+#if !UNITY_ANDROID
+        public const string WebClient = "";
+        public static bool ViaWeb { get { return false; } }
+        public static bool OnReturn(string url) { return false; }
 #endif
 
         static void EditorSignIn(Action<bool, string> done)

@@ -206,7 +206,7 @@ namespace Crosswind.Game
             Rebuild(GameState.New());
         }
 
-        static void OnLink(string url) { string id = Sim.GuestFromLink(url); if (id != null) { PendingGuest = id; PendingGuestTarget = Sim.GuestTargetFromLink(url); } }
+        static void OnLink(string url) { if (AppleAccount.OnReturn(url)) return; string id = Sim.GuestFromLink(url); if (id != null) { PendingGuest = id; PendingGuestTarget = Sim.GuestTargetFromLink(url); } }
         /// <summary>The score the waiting challenge link asks to be beaten (0: none).</summary>
         public static int PendingGuestTarget;
 

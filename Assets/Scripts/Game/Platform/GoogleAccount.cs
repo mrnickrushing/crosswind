@@ -304,7 +304,14 @@ namespace Crosswind.Game
             if (google) GoogleAccount.SignIn(mine, once); else AppleAccount.SignIn(mine, once);
         }
         public static void IdentityToken(Action<string> done) { if (Google) GoogleAccount.IdentityToken(done); else AppleAccount.IdentityToken(done); }
-        public static void SignOut() { Attempt++; if (GoogleAccount.SignedIn) GoogleAccount.SignOut(); if (AppleAccount.SignedIn) AppleAccount.SignOut(); }
+        public static void SignOut()
+        {
+            Attempt++;
+            PlayerPrefs.DeleteKey("apple.handoff");     // an Android Sign in with Apple still open in the browser can't land after this
+            if (GoogleAccount.SignedIn) GoogleAccount.SignOut();
+            if (AppleAccount.SignedIn) AppleAccount.SignOut();
+            PlayerPrefs.Save();
+        }
     }
 
     /// <summary>Reads an identity token's subject (the account's opaque id) from its middle part. The game does not

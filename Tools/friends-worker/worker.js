@@ -387,12 +387,13 @@ async function del(_req, env, body, me) {
   try { appleRevoked = await revokeApple(env, body && body.code); } catch { appleRevoked = false; }
   // Signed in with Apple on Android: the refresh token kept from that sign-in is revoked (and forgotten either way).
   // Signed in with Apple on Android: the refresh token kept from that sign-in is revoked. If Apple can't be reached it is
-  // kept (keyed by the account hash only) so the next deletion of the same account tries again.
+  // marked doomed (keyed by the account hash only) and the daily job tries again.
   const mine = await env.DB.prepare("SELECT w.account, w.refresh FROM apple_web w JOIN players p ON p.account = w.account WHERE p.id = ?").bind(me.id).first();
   if (mine) {
     let done = false;
     try { done = await revokeAppleToken(env, mine.refresh, "refresh_token", APPLE_WEB_CLIENT); } catch { done = false; }
     if (done) { appleRevoked = true; await env.DB.prepare("DELETE FROM apple_web WHERE account = ?").bind(mine.account).run(); }
+    else await env.DB.prepare("UPDATE apple_web SET doomed = ? WHERE account = ?").bind(now(), mine.account).run();
   }
   await env.DB.batch([
     env.DB.prepare("DELETE FROM coop WHERE player = ?").bind(me.id),
@@ -490,14 +491,14 @@ async function sha256url(text) {
   return btoa(bin).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
 }
 
-// Once a day: a Sign in with Apple revocation that failed at deletion (Apple unreachable) is tried again for accounts
-// that no longer exist; a token Apple turns away for good is dropped after thirty days either way.
+// Once a day: a Sign in with Apple revocation that failed at deletion (Apple unreachable, marked doomed then) is tried
+// again; after thirty days from the deletion the token is dropped either way.
 async function retryRevocations(env) {
-  const rows = await env.DB.prepare("SELECT w.account, w.refresh, w.made FROM apple_web w LEFT JOIN players p ON p.account = w.account WHERE p.id IS NULL LIMIT 50").all();
+  const rows = await env.DB.prepare("SELECT account, refresh, doomed FROM apple_web WHERE doomed IS NOT NULL LIMIT 50").all();
   for (const r of rows.results || []) {
     let done = false;
     try { done = await revokeAppleToken(env, r.refresh, "refresh_token", APPLE_WEB_CLIENT); } catch { done = false; }
-    if (done || r.made < now() - 30 * 86400) await env.DB.prepare("DELETE FROM apple_web WHERE account = ?").bind(r.account).run();
+    if (done || r.doomed < now() - 30 * 86400) await env.DB.prepare("DELETE FROM apple_web WHERE account = ?").bind(r.account).run();
   }
 }
 

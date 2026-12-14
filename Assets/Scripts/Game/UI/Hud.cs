@@ -88,6 +88,7 @@ namespace Crosswind.Game
             h.OfferAway();
             h.OfferCloud();
             Account.Changed += h.OnAccountChanged;
+            if (AppleAccount.TakeColdSignIn()) h.OnAccountChanged();     // finished while the game was still loading
             return h;
         }
 
@@ -108,7 +109,7 @@ namespace Crosswind.Game
 
         /// <summary>A sign-in that finished with no screen waiting for it (Android's Sign in with Apple when the game was
         /// closed while the browser was open) still gets its friends account, while the identity token is fresh.</summary>
-        void OnAccountChanged() { _dirty = true; if (Account.SignedIn && !FriendsClient.SignedIn) EnsureRegistered(); }
+        void OnAccountChanged() { _dirty = true; AppleAccount.TakeColdSignIn(); if (Account.SignedIn && !FriendsClient.SignedIn) EnsureRegistered(); }
 
         // ------------------------------------------------------------------ layout
 

@@ -137,7 +137,7 @@ namespace Crosswind.Game
             Application.OpenURL("https://appleid.apple.com/auth/authorize?response_type=code%20id_token&response_mode=form_post&scope=name"
                 + "&client_id=" + Uri.EscapeDataString(WebClient)
                 + "&redirect_uri=" + Uri.EscapeDataString(FriendsClient.Endpoint + "/apple/return")
-                + "&state=" + StateOf(secret) + "&nonce=" + StateOf(secret));   // the nonce ties Apple's token to this attempt
+                + "&state=" + StateOf(secret) + "&nonce=" + StateOf("nonce:" + secret));   // checked by the server at the claim; never in the link
         }
 
         /// <summary>Takes Apple's answer when the link is one (true). A link whose state isn't this game's own waiting
@@ -152,25 +152,33 @@ namespace Crosswind.Game
             if (secret == null || string.IsNullOrEmpty(state) || state != StateOf(secret)) return true;
             PlayerPrefs.DeleteKey(HandoffKey); PlayerPrefs.Save();
             var done = _pending; _pending = null;
-            // A cold return (the game was closed meanwhile) has no attempt to compare with: it lands only if nobody has
-            // signed in since. A warm one lands only while it is still the latest attempt.
+            // A warm return lands only while it is still the latest attempt; a cold one (the game was closed meanwhile)
+            // only if nothing happened since it came back. Either way the generation is fixed now and checked again
+            // when the claim answers.
             if (done != null && _attempt != Account.Attempt) return true;
+            int at = Account.Attempt;
             if (q.TryGetValue("error", out error)) { done?.Invoke(false, error == "cancelled" ? null : "Sign in with Apple failed. Please try again."); return true; }
             FriendsClient.Run(FriendsClient.ClaimApple(secret, (token, name) =>
             {
                 string user = Jwt.Subject(token);
                 if (user == null) { done?.Invoke(false, "Sign in with Apple failed. Please try again."); return; }
-                if (Account.SignedIn || (done != null && _attempt != Account.Attempt)) { done?.Invoke(false, "Sign out first."); return; }
+                if (at != Account.Attempt) return;
+                if (Account.SignedIn) { done?.Invoke(false, "Sign out first."); return; }
                 _idToken = token; _idTokenAt = Time.realtimeSinceStartup;
                 if (FriendsClient.SignedIn) FriendsClient.Forget();    // a new sign-in registers afresh
                 PlayerPrefs.SetString(UserKey, user);
                 PlayerPrefs.Save();
                 if (!string.IsNullOrEmpty(name) && GameRoot.Home != null && string.IsNullOrEmpty(GameRoot.Home.State.playerName)) GameRoot.Home.Rename(name);
+                if (done == null) _coldSignIn = true;
                 Changed?.Invoke();
                 done?.Invoke(true, null);
             }));
             return true;
         }
+
+        static bool _coldSignIn;
+        /// <summary>A sign-in finished with no screen waiting for it (the HUD registers it once, when it can).</summary>
+        public static bool TakeColdSignIn() { bool was = _coldSignIn; _coldSignIn = false; return was; }
 
         static string WaitingSecret()
         {
@@ -229,6 +237,7 @@ namespace Crosswind.Game
 #endif
 
 #if !UNITY_ANDROID
+        public static bool TakeColdSignIn() { return false; }
         public const string WebClient = "";
         public static bool ViaWeb { get { return false; } }
         public static bool OnReturn(string url) { return false; }

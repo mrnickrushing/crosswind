@@ -50,6 +50,7 @@ let salt = null;   // drawn at the first request (no random values at global sco
 const hits = new Map();
 
 export default {
+  async scheduled(_event, env, ctx) { ctx.waitUntil(retryRevocations(env).catch(() => {})); },
   async fetch(req, env) {
     try {
       return await route(req, env);
@@ -421,10 +422,9 @@ async function appleReturn(req, env) {
   const state = /^[A-Za-z0-9_-]{43}$/.test(form.get("state") || "") ? form.get("state") : "";
   const back = new URLSearchParams({ state });
   const token = form.get("id_token") || "", code = form.get("code") || "";
-  // The token must be genuine, for the Services ID, and carry this attempt's nonce (the game sets it to the state), so a
-  // token from any other sign-in can't be filed under this state.
-  let sub = !form.get("error") && state ? await tokenSubject(token, APPLE_KEYS, [APPLE_ISSUER], [APPLE_WEB_CLIENT]) : null;
-  if (sub && jwtClaims(token).nonce !== state) sub = null;
+  // The token must be genuine and for the Services ID. Its nonce (the SHA-256 of "nonce:" + the game's secret, never in
+  // the link) is checked when the game claims it, so a token from any other sign-in can't be claimed under this state.
+  const sub = !form.get("error") && state ? await tokenSubject(token, APPLE_KEYS, [APPLE_ISSUER], [APPLE_WEB_CLIENT]) : null;
   if (form.get("error") === "user_cancelled_authorize") back.set("error", "cancelled");
   else if (!sub) back.set("error", "failed");
   else {
@@ -433,7 +433,7 @@ async function appleReturn(req, env) {
     const t = now();
     await env.DB.batch([
       env.DB.prepare("DELETE FROM apple_handoff WHERE made < ?").bind(t - HANDOFF_FOR),
-      env.DB.prepare("INSERT OR REPLACE INTO apple_handoff (state, id_token, name, made) VALUES (?, ?, ?, ?)").bind(state, token, first, t),
+      env.DB.prepare("INSERT OR IGNORE INTO apple_handoff (state, id_token, name, made) VALUES (?, ?, ?, ?)").bind(state, token, first, t),   // the first answer stands
     ]);
     try {
       // Kept only when Apple's own answer to the code names the same user as the token.
@@ -456,11 +456,9 @@ async function appleReturn(req, env) {
 async function appleClaim(req, env, body) {
   if (await limited(req, "register")) return fail(429, "Too many tries, wait a few minutes");
   if (typeof body.handoff !== "string" || !/^[A-Za-z0-9_-]{43}$/.test(body.handoff)) return fail(400, "Sign in with Apple again");
-  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(body.handoff)));
-  let bin = ""; for (const b of digest) bin += String.fromCharCode(b);
-  const state = btoa(bin).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
+  const state = await sha256url(body.handoff), nonce = await sha256url("nonce:" + body.handoff);
   const row = await env.DB.prepare("DELETE FROM apple_handoff WHERE state = ? RETURNING id_token, name, made").bind(state).first();
-  if (!row || row.made < now() - HANDOFF_FOR) return fail(404, "Sign in with Apple again");
+  if (!row || row.made < now() - HANDOFF_FOR || jwtClaims(row.id_token).nonce !== nonce) return fail(404, "Sign in with Apple again");
   return json({ identityToken: row.id_token, name: row.name });
 }
 
@@ -484,6 +482,23 @@ async function appleTokens(env, code, client, redirect) {
   if (redirect) o.redirect_uri = redirect;
   const got = await fetch(APPLE_TOKEN, { method: "POST", headers: { "Content-Type": "application/x-www-form-urlencoded" }, body: new URLSearchParams(o).toString() });
   return got.ok ? got.json() : null;
+}
+
+async function sha256url(text) {
+  const digest = new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
+  let bin = ""; for (const b of digest) bin += String.fromCharCode(b);
+  return btoa(bin).replace(/=+$/, "").replace(/\+/g, "-").replace(/\//g, "_");
+}
+
+// Once a day: a Sign in with Apple revocation that failed at deletion (Apple unreachable) is tried again for accounts
+// that no longer exist; a token Apple turns away for good is dropped after thirty days either way.
+async function retryRevocations(env) {
+  const rows = await env.DB.prepare("SELECT w.account, w.refresh, w.made FROM apple_web w LEFT JOIN players p ON p.account = w.account WHERE p.id IS NULL LIMIT 50").all();
+  for (const r of rows.results || []) {
+    let done = false;
+    try { done = await revokeAppleToken(env, r.refresh, "refresh_token", APPLE_WEB_CLIENT); } catch { done = false; }
+    if (done || r.made < now() - 30 * 86400) await env.DB.prepare("DELETE FROM apple_web WHERE account = ?").bind(r.account).run();
+  }
 }
 
 // A JWT's claims, read without checking the signature: only for tokens already verified, or received straight from Apple.

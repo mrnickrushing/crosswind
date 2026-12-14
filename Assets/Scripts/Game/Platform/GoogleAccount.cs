@@ -27,6 +27,8 @@ namespace Crosswind.Game
         public static string UserId { get { return PlayerPrefs.GetString(UserKey, ""); } }
         public static bool SignedIn { get { return UserId.Length > 0; } }
         public static event Action Changed;
+        /// <summary>Google's sheet (or a token exchange) is open.</summary>
+        public static bool Busy { get { return _waiting != null; } }
 
         /// <summary>Google's ID tokens are good for an hour; one is reused for fifty minutes.</summary>
         static string _idToken; static float _idTokenAt = -9999;
@@ -296,6 +298,7 @@ namespace Crosswind.Game
         public static void SignIn(bool google, Action<bool, string> done)
         {
             if (SignedIn) { done(false, "Already signed in with " + With + "."); return; }
+            if (GoogleAccount.Busy) return;     // a second tap while Google's sheet is up: the first attempt carries on
             int mine = ++Attempt;
             Action<bool, string> once = (ok, msg) => { if (mine == Attempt) done(ok, msg); };
             if (google) GoogleAccount.SignIn(mine, once); else AppleAccount.SignIn(mine, once);

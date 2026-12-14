@@ -392,8 +392,9 @@ async function del(_req, env, body, me) {
   if (mine) {
     let done = false;
     try { done = await revokeAppleToken(env, mine.refresh, "refresh_token", APPLE_WEB_CLIENT); } catch { done = false; }
-    if (done) { appleRevoked = true; await env.DB.prepare("DELETE FROM apple_web WHERE account = ?").bind(mine.account).run(); }
-    else await env.DB.prepare("UPDATE apple_web SET doomed = ? WHERE account = ?").bind(now(), mine.account).run();
+    // Matched on the token read, so a sign-in that replaced the row meanwhile is left alone.
+    if (done) { appleRevoked = true; await env.DB.prepare("DELETE FROM apple_web WHERE account = ? AND refresh = ?").bind(mine.account, mine.refresh).run(); }
+    else await env.DB.prepare("UPDATE apple_web SET doomed = ? WHERE account = ? AND refresh = ?").bind(now(), mine.account, mine.refresh).run();
   }
   await env.DB.batch([
     env.DB.prepare("DELETE FROM coop WHERE player = ?").bind(me.id),
@@ -498,7 +499,7 @@ async function retryRevocations(env) {
   for (const r of rows.results || []) {
     let done = false;
     try { done = await revokeAppleToken(env, r.refresh, "refresh_token", APPLE_WEB_CLIENT); } catch { done = false; }
-    if (done || r.doomed < now() - 30 * 86400) await env.DB.prepare("DELETE FROM apple_web WHERE account = ?").bind(r.account).run();
+    if (done || r.doomed < now() - 30 * 86400) await env.DB.prepare("DELETE FROM apple_web WHERE account = ? AND refresh = ?").bind(r.account, r.refresh).run();
   }
 }
 

@@ -7,7 +7,8 @@ namespace Crosswind.Game
     /// Asking for a rating, once, the stores' way: after a star-up banner (three stars and up, the tutorial done, the
     /// screen clear) iOS is asked for Apple's own rating sheet directly. The game shows no question of its own first
     /// (App Review Guideline 5.6.1 disallows custom review prompts; Apple decides whether its sheet appears). Android
-    /// gets no automatic ask. Settings keeps a Rate row that opens the store page on both.
+    /// asks Google Play's in-app review the same way (Plugins/Android/CrosswindReview.java; Play decides whether its card
+    /// appears and nothing is reported back). Settings keeps a Rate row that opens the store page on both.
     /// </summary>
     public sealed partial class Hud
     {
@@ -18,6 +19,9 @@ namespace Crosswind.Game
 #else
         public const string ReviewUrl = "https://apps.apple.com/app/id6833564340?action=write-review";
 #endif
+
+        public const string PrivacyUrl = "https://mrnickrushing.github.io/crosswind/privacy.html";
+        public const string SupportUrl = "https://mrnickrushing.github.io/crosswind/support.html";
 
         float _rateIn = -1;
         RectTransform _rateCard;
@@ -41,10 +45,20 @@ namespace Crosswind.Game
             if ((_rateIn -= Time.unscaledDeltaTime) > 0) return;
             _rateIn = -1;
             if (RateAsked) return;
-            MarkRateAsked();
 #if UNITY_IOS && !UNITY_EDITOR
+            MarkRateAsked();
             UnityEngine.iOS.Device.RequestStoreReview();
             Telemetry.Feature("rate", "native_sheet_asked");
+#elif UNITY_ANDROID && !UNITY_EDITOR
+            try
+            {
+                using (var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer"))
+                using (var review = new AndroidJavaClass("com.rushingtech.crosswind.CrosswindReview"))
+                    review.CallStatic("ask", player.GetStatic<AndroidJavaObject>("currentActivity"));
+                MarkRateAsked();        // only once the ask reached Play; a call that failed is tried at the next star
+                Telemetry.Feature("rate", "play_card_asked");
+            }
+            catch (System.Exception) { }
 #endif
         }
 

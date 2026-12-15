@@ -1,0 +1,8 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Google Play's in-app review (Assets/Plugins/Android/CrosswindReview.java, Game/UI/Hud.Rate.cs). The dependency
+     resolver writes it into mainTemplate.gradle at build time. -->
+<dependencies>
+  <androidPackages>
+    <androidPackage spec="com.google.android.play:review:2.0.2" />
+  </androidPackages>
+</dependencies>

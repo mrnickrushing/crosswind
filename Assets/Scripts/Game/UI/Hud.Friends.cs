@@ -74,7 +74,7 @@ namespace Crosswind.Game
             {
                 Header("FRIENDS");
                 Pic(s.Face, TintSocial).Entry("Sign in to add friends", null, "Friend codes, the weekly co-op goal and daily gifts need a Crosswind account. It is under your picture, at the top left of the airfield.", "ACCOUNT", null, () => OpenTab(AccountTab), Ui.Blue);
-                if (!Device.Android) GameCenterRows();
+                GameCenterRows();
                 return;
             }
             EnsureRegistered();
@@ -102,15 +102,44 @@ namespace Crosswind.Game
             }
 
             CoopSection();
-            if (!Device.Android) GameCenterRows();
+            GameCenterRows();
         }
 
-        /// <summary>Apple's own boards: the whole world, under the player's Game Center name.</summary>
+        /// <summary>Apple's own boards (Google Play Games' on Android): the whole world, under the player's name there.</summary>
         void GameCenterRows()
         {
+            if (Device.Android)
+            {
+                Header("GOOGLE PLAY GAMES  ·  THE WHOLE WORLD");
+                Ico("trophy", TintGold).Entry("Leaderboards", null, "Flights, Wings and grade-A days against every Crosswind manager, under your Play Games name.", "OPEN", GameCenter.Blocked, GameCenter.ShowBoards, Ui.Gold);
+                Ico("star", TintGold).Entry("Achievements", null, "Every achievement you finish here is also kept on your Play Games profile.", "OPEN", GameCenter.Blocked, GameCenter.ShowAchievements, Ui.Card);
+                if (!PlayHangar.SignedIn) PlaySignInRow();
+                return;
+            }
             Header("GAME CENTER  ·  THE WHOLE WORLD");
             Ico("trophy", TintGold).Entry("Leaderboards", null, "Flights, Wings and grade-A days against every Crosswind manager, under your Game Center name.", "OPEN", GameCenter.Blocked, GameCenter.ShowBoards, Ui.Gold);
             Ico("star", TintGold).Entry("Achievements", null, "Every achievement you finish here is also kept on your Game Center profile.", "OPEN", GameCenter.Blocked, GameCenter.ShowAchievements, Ui.Card);
+        }
+
+        /// <summary>Settings on Android: the Google Play Games sign-in, the saved game that plays iCloud's part, and Play's
+        /// own leaderboards and achievements screens.</summary>
+        void PlayGamesRows()
+        {
+            if (PlayHangar.SignedIn)
+                Ico("gamepad", TintSocial).Entry("Google Play Games", PlayHangar.Checking ? "CONNECTING" : "SIGNED IN", (PlayHangar.PlayerName.Length > 0 ? "Signed in as " + PlayHangar.PlayerName + ". " : "") + "Your leaderboards and achievements are kept on your Play Games profile.", null, null, null);
+            else PlaySignInRow();
+            string save = CloudSave.Available ? "ON" : PlayHangar.SignedIn ? "CONNECTING" : "OFF";
+            Ico("cloud", TintAir).Entry("Play Games save", save, PlayHangar.SignedIn
+                ? "Your airport is kept in your own Google Play Games saved game and follows you to a new phone." + (CloudSave.LastPushed > 0 ? " Last saved " + Format.Time(System.Math.Max(0, SaveSystem.Now - CloudSave.LastPushed)) + " ago." : "")
+                : "Your airport is on this device only. Sign in to Google Play Games to keep it safe and move it to a new phone.", null, null, null);
+            Ico("trophy", TintGold).Entry("Leaderboards", null, "Flights, Wings and grade-A days against every Crosswind manager, on Google Play Games.", "OPEN", GameCenter.Blocked, GameCenter.ShowBoards, Ui.Gold);
+            Ico("star", TintGold).Entry("Play Games achievements", null, "Every achievement you finish here is also kept on your Play Games profile.", "OPEN", GameCenter.Blocked, GameCenter.ShowAchievements, Ui.Card);
+        }
+
+        void PlaySignInRow()
+        {
+            Ico("gamepad", TintSocial).Entry("Google Play Games", "SIGNED OUT", "Sign in to keep your airport in your Google Play Games saved game and to post your leaderboards and achievements.", "SIGN IN",
+                PlayHangar.Checking ? "Connecting" : null, () => PlayHangar.SignIn(ok => { Toast(ok ? "Signed in to Google Play Games" : "Not signed in to Google Play Games"); _dirty = true; }), Ui.Blue);
         }
 
         /// <summary>Who the player is to everyone else: the picture and the name, each with its own button. Signed in,

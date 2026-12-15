@@ -47,6 +47,7 @@ namespace Crosswind.Game
 
             AppleAccount.Start();
             GameCenter.Start();
+            PlayHangar.Begin();     // Android: Play Games sign-in, the saved game, boards and achievements (nothing elsewhere)
             Reminders.Clear();
             var state = SaveSystem.Load();
             // The save in the player's iCloud: a new phone continues from it; a newer one from another device is offered.
@@ -60,7 +61,8 @@ namespace Crosswind.Game
             }
             CloudSave.NewerElsewhere += meta => { if (PendingCloud != null) return; var c = CloudSave.Fetch(); if (c == null) return; PendingCloud = c; PendingMeta = meta; if (Hud.Instance != null) Hud.Instance.OfferCloud(); };
             bool fresh = state == null;
-            if (fresh) state = GameState.New();
+            // Android reads its cloud copy (Play Games) after launch: a game begun now never silently replaces it.
+            if (fresh) { state = GameState.New(); CloudSave.BeganWithoutSave(); }
             Sim = new Sim(state);
             Sim.SettleClock();      // timers left ahead by a wrong device date come back to what they could be from now
             if (!fresh && state.savedAt > 0) { Sim.SettleAway(state.savedAt, SaveSystem.Now); SaveSystem.Save(state); }     // kept until collected
@@ -178,7 +180,7 @@ namespace Crosswind.Game
             var cloud = PendingCloud; var meta = PendingMeta;
             PendingCloud = null; PendingMeta = null;
             if (cloud == null) return;
-            CloudSave.Seen = meta != null ? meta.SavedAt : cloud.savedAt;
+            CloudSave.Settle(meta != null ? meta.SavedAt : cloud.savedAt);
             // An order still open on this device follows the player into the save they chose (Sim.CarryPurchases).
             if (useCloud) { cloud.Repair(); Sim.CarryPurchases(Home.State, cloud); _home = null; Rebuild(cloud); SaveSystem.Save(Sim.State); }
             else Save(true);
@@ -187,7 +189,7 @@ namespace Crosswind.Game
         void OnApplicationPause(bool paused)
         {
             if (paused) { Save(true); Reminders.Schedule(); }
-            else { Reminders.Clear(); Reminders.NotedOpen(); }
+            else { Reminders.Clear(); Reminders.NotedOpen(); PlayHangar.Resume(); }
             if (!paused)
                 if (Sim != null && Home.State.savedAt > 0) { Home.SettleAway(Home.State.savedAt, SaveSystem.Now); Save(); if (Hud.Instance != null && !Guesting) Hud.Instance.OfferAway(); }
         }

@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Google Play Games Services v2 on Android (Assets/Plugins/Android/CrosswindPlayGames.java, Game/Platform/PlayHangar.cs):
+     sign-in, the saved game, leaderboards and achievements. The dependency resolver writes it into mainTemplate.gradle
+     at build time. -->
+<dependencies>
+  <androidPackages>
+    <androidPackage spec="com.google.android.gms:play-services-games-v2:22.1.0" />
+  </androidPackages>
+</dependencies>

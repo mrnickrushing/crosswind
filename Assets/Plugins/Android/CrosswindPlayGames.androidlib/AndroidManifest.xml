@@ -1,0 +1,9 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Google Play Games for Crosswind: the SDK reads the game's Play Games Services project id from this meta-data
+     (Play Console > Play Games Services > Configuration). Merged into the app's manifest. -->
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.rushingtech.crosswind.playgames">
+  <application>
+    <meta-data android:name="com.google.android.gms.games.APP_ID" android:value="@string/game_services_project_id" />
+  </application>
+</manifest>

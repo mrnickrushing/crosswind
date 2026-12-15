@@ -88,6 +88,7 @@ namespace Crosswind.Game
             h.OfferAway();
             h.OfferCloud();
             Account.Changed += h.OnAccountChanged;
+            PlayHangar.Changed += h.OnChanged;     // Android: Play Games signed in or out, or its saved game read
             if (AppleAccount.TakeColdSignIn()) h.OnAccountChanged();     // finished while the game was still loading
             return h;
         }
@@ -96,6 +97,7 @@ namespace Crosswind.Game
         {
             if (_sim != null) { _sim.Changed -= OnChanged; _sim.Toast -= Toast; _sim.FlightPaid -= OnPaid; _sim.StarGained -= OnStar; }
             Account.Changed -= OnAccountChanged;
+            PlayHangar.Changed -= OnChanged;
             // What this interface made outside its own canvas, or holds that Unity does not free with it.
             foreach (var go in new[] { _ghost, _ghostItem, _paxRing })
                 if (go != null) { var mr = go.GetComponent<MeshRenderer>(); if (go == _paxRing && mr != null && mr.sharedMaterial != null) Destroy(mr.sharedMaterial); Destroy(go); }

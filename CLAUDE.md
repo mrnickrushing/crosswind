@@ -490,7 +490,10 @@ Tools/unity-test.sh                          # EditMode tests in the Editor, or 
 - **Android / Google Play** (`docs/ANDROID.md`): `Tools/android-build.sh` builds `android/crosswind.aab` in batch
   mode from the `../crosswind-android` checkout (`Editor/AndroidBuild.cs`). Android branches: `Ads`, `Reminders`,
   `Store` (`GoogleKey`), `Hud.Back`, `Hud.Photo` share (`Plugins/Android/CrosswindShare.java`), `Device.Android` for
-  wording. No cloud save, Game Center or friends on Android yet.
+  wording. Google Play Games (2026-12-15) stands in for Game Center and iCloud: `Platform/PlayHangar.cs` +
+  `Plugins/Android/CrosswindPlayGames.java` (project 331293896956 in `CrosswindPlayGames.androidlib`), boards and
+  achievements through `GameCenter` (ids `Core/PlayGamesIds.cs` = `docs/play/games.json`), the save through
+  `CloudSave` (a saved game read after launch: `CloudSave.Unseen`, `Core/CloudFiling`). Details in `docs/ANDROID.md`.
 - **TestFlight builds go through Expo** (`.eas/build/ios-unity.yml`, `eas.json`, `app.json`; `docs/STORE.md`):
   `Tools/ios-export.sh`, then `eas build -p ios --profile production --non-interactive --no-wait`. `app.json`'s
   version must equal the game's. Ask before starting a build. Codemagic is the fallback.

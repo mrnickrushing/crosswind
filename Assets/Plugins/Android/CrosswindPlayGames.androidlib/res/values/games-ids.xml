@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <!-- Crosswind's Play Games Services project (com.rushingtech.crosswind); ids of its boards and achievements are in
+         docs/play/games.json and Core/PlayGamesIds.cs. -->
+    <string name="game_services_project_id" translatable="false">331293896956</string>
+</resources>

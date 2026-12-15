@@ -32,9 +32,22 @@ Upload: `play-publish upload com.rushingtech.crosswind android/crosswind.aab --t
 - **Photo SHARE** (`Plugins/Android/CrosswindShare.java`): Android's share sheet; on Android 10+ the picture is first
   copied to Pictures/Crosswind.
 - **Rating**: the Settings row and the rating card open the Play Store page.
-- **Not on Android yet**: the save is on the device only (no iCloud; a Play Games saved game would be its
-  counterpart), no Game Center boards, and no friends, co-op week or gifts (the friends service knows players by
-  Sign in with Apple; `Hud.Friends` says so). `Device.Android` switches the wording.
+- **Google Play Games** (2026-12-15): Play Games Services project **331293896956** (Saved Games on, an Android
+  credential for the Play app-signing key). `Plugins/Android/CrosswindPlayGames.java` (sign-in, one saved game
+  named `crosswind`, scores, achievements, Play's own screens) driven by `Game/Platform/PlayHangar.cs`; the project id is
+  `game_services_project_id` in `Plugins/Android/CrosswindPlayGames.androidlib`; library
+  `play-services-games-v2:22.1.0` from `Editor/CrosswindPlayGamesDependencies.xml` (resolved into `mainTemplate.gradle`
+  at build time). Play Games v2 signs the player in by itself at launch; Settings has SIGN IN, the save's state and
+  Play's leaderboards and achievements, FRIENDS has the boards too. Ids (mirroring Game Center) are
+  `docs/play/games.json` = `Core/PlayGamesIds.cs` (`PlayGamesTests` keeps them equal). Their Play icons are still missing.
+- **Cloud save** = the Play Games saved game, doing iCloud's job (`CloudSave` keeps the same save + meta in it). It is
+  read over the network after launch, so a game begun with no save on the device (`CloudSave.Unseen`), or last
+  synced with another Google account, never replaces it: the player is asked (`Hud.OfferCloud`). Writes go once a
+  minute and on pause, never over a copy another device wrote since (then the player is asked), and count as synced
+  only when Play confirms them (`Core/CloudFiling`). Erase everything empties the signed-in player's copy.
+  Only builds installed from Google Play can sign in (the credential is for the app-signing key); until the Play
+  Games project is published only testers can. Not yet tested on a device.
+- **Not on Android yet**: nothing else; friends, co-op week and gifts work with Sign in with Google.
 
 ## Before production
 

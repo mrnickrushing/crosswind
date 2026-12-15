@@ -514,13 +514,13 @@ namespace Crosswind.Game
             Ico("chartbar").Entry("Share anonymous play statistics", Telemetry.Sharing ? "ON" : "OFF", "Tells us where players get stuck and what they use: the tutorial, goals and stars reached, features tried, which product a purchase was for (never prices or payment details), errors, frame rate. Nothing about you, no tracking.", Telemetry.Sharing ? "TURN OFF" : "TURN ON", null, () => { Telemetry.Sharing = !Telemetry.Sharing; Telemetry.Setting("statistics", Telemetry.Sharing); }, Ui.Card);
             Ico("bell").Entry("Reminders", Reminders.On ? "ON" : "OFF", "A notification when the builders or research finish, a free crate is ready, or the airport has earned all it can.", Reminders.On ? "TURN OFF" : "TURN ON", null, () => { Reminders.On = !Reminders.On; Telemetry.Setting("reminders", Reminders.On); }, Ui.Card);
             if (Ads.PrivacyOptionsRequired) Ico("eye", TintSocial).Entry("Advert privacy choices", null, "Change what you agreed to for the adverts you choose to watch.", "OPEN", null, () => Ads.ShowPrivacyOptions(m => { if (m != null) Toast(m); }), Ui.Card);
-            if (Device.Android) Ico("cloud", TintAir).Entry("Your save", "ON THIS DEVICE", "Your airport is kept on this phone or tablet only and saved every few seconds. It is not backed up: a new phone, or removing the game, starts a new airport.", null, null, null);
+            if (Device.Android) PlayGamesRows();
             else Ico("cloud", TintAir).Entry("iCloud save", CloudSave.Available ? "ON" : "OFF", CloudSave.Available ? "Your airport is kept in your own iCloud and follows you to a new phone." + (CloudSave.LastPushed > 0 ? " Last saved " + Format.Time(System.Math.Max(0, SaveSystem.Now - CloudSave.LastPushed)) + " ago." : "")
                 : "Sign in to iCloud in the iPhone's Settings to keep your airport safe and move it to a new phone.", null, null, null);
             Ico("star", TintGold).Entry("Rate Crosswind", null, "Enjoying the game? A rating on " + Device.StoreName + " helps other players find it.", "RATE", null, () => { Telemetry.Track("Rate.settingsTapped"); OpenStoreReview(); }, Ui.Gold);
             Ico("lock", TintSocial).Entry("Privacy policy", null, "What the game keeps, what it sends and what it never does.", "READ", null, () => Application.OpenURL(PrivacyUrl), Ui.Card);
             Ico("book", TintSocial).Entry("Help and support", null, "Questions, a purchase that went wrong, or an idea for the airport.", "OPEN", null, () => Application.OpenURL(SupportUrl), Ui.Card);
-            Ico("trash", TintRed).Entry("Erase everything", null, "Deletes your airports, team and progress from this device" + (Device.Android ? "" : " and from your iCloud") + ", and gives the statistics a new anonymous id. This can't be undone.", "ERASE", null, ConfirmErase, Ui.Red);
+            Ico("trash", TintRed).Entry("Erase everything", null, "Deletes your airports, team and progress from this device" + (Device.Android ? (PlayHangar.SignedIn ? " and from your Google Play Games save" : "") : " and from your iCloud") + ", and gives the statistics a new anonymous id. This can't be undone.", "ERASE", null, ConfirmErase, Ui.Red);
             Header("CREDITS");
             Ico("users", TintSocial).Entry("People, vehicles and buildings", "CC0", "Characters and cars by Quaternius. Ground and floor textures and the sky from Poly Haven and ambientCG. Interface sounds and small icons by Kenney. Aircraft, airport vehicles and buildings are our own.", null, null, null);
             Ico("pen").Entry("Icons and lettering", null, "Flat glyphs from Font Awesome Free (CC BY 4.0, fontawesome.com). Lettering in Barlow by Jeremy Tribby (SIL Open Font License).", null, null, null);
@@ -609,7 +609,7 @@ namespace Crosswind.Game
             var box = Ui.Img("Box", _confirm, Ui.Panel, true).rectTransform;
             box.Place(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(920, 620));
             Ui.Label("T", box, "ERASE EVERYTHING?", 58, Color.white).rectTransform.Place(new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -40), new Vector2(840, 80));
-            Ui.Label("B", box, "Every airport, your team, gems, Wings and research are deleted from this device" + (Device.Android ? "" : " and from your iCloud") + ".\n\nYou start again with a grass strip. This can't be undone.", 36, Ui.Dim, TextAnchor.UpperCenter, false)
+            Ui.Label("B", box, "Every airport, your team, gems, Wings and research are deleted from this device" + (Device.Android ? (PlayHangar.SignedIn ? " and from your Google Play Games save" : "") : " and from your iCloud") + ".\n\nYou start again with a grass strip. This can't be undone.", 36, Ui.Dim, TextAnchor.UpperCenter, false)
                 .rectTransform.Place(new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -140), new Vector2(820, 280));
             var yes = Ui.Button("Yes", box, "ERASE", Ui.Red, () =>
             {
@@ -634,13 +634,13 @@ namespace Crosswind.Game
             _cloud.Fill(); _cloud.GetComponent<Image>().raycastTarget = true;
             var box = Ui.Img("Box", _cloud, Ui.Panel, true).rectTransform;
             box.Place(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(920, 700));
-            Ui.Label("T", box, "CONTINUE FROM YOUR OTHER DEVICE?", 52, Color.white).rectTransform.Place(new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -40), new Vector2(840, 80));
+            Ui.Label("T", box, Device.Android ? "CONTINUE YOUR SAVED AIRPORT?" : "CONTINUE FROM YOUR OTHER DEVICE?", 52, Color.white).rectTransform.Place(new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -40), new Vector2(840, 80));
             int theirs = meta != null ? meta.Stars : new Sim(cloud).Stars;
-            Ui.Label("B", box, "iCloud has a newer save from another device:\n<color=#FFC83D>" + theirs + (theirs == 1 ? " star" : " stars") + "</color>, saved " + Format.Time(System.Math.Max(0, SaveSystem.Now - cloud.savedAt)) + " ago.\n\n"
+            Ui.Label("B", box, (Device.Android ? "Your Google Play Games account has a saved airport:" : "iCloud has a newer save from another device:") + "\n<color=#FFC83D>" + theirs + (theirs == 1 ? " star" : " stars") + "</color>, saved " + Format.Time(System.Math.Max(0, SaveSystem.Now - cloud.savedAt)) + " ago.\n\n"
                 + "This device has a <color=#FFC83D>" + _sim.Stars + "-star</color> airport.\n\nThe one you don't pick is replaced.", 36, Ui.Dim, TextAnchor.UpperCenter, false)
                 .rectTransform.Place(new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -140), new Vector2(820, 360));
             Telemetry.Track("Cloud.offered", ("Cloud.stars", theirs.ToString(System.Globalization.CultureInfo.InvariantCulture)), ("Cloud.localStars", _sim.Stars.ToString(System.Globalization.CultureInfo.InvariantCulture)));
-            var yes = Ui.Button("Yes", box, "USE ICLOUD", Ui.Blue, () => { Telemetry.Track("Cloud.choice", ("Cloud.kept", "cloud")); Destroy(_cloud.gameObject); _cloud = null; GameRoot.Instance.ResolveCloud(true); }, 44);
+            var yes = Ui.Button("Yes", box, Device.Android ? "USE SAVED" : "USE ICLOUD", Ui.Blue, () => { Telemetry.Track("Cloud.choice", ("Cloud.kept", "cloud")); Destroy(_cloud.gameObject); _cloud = null; GameRoot.Instance.ResolveCloud(true); }, 44);
             ((RectTransform)yes.transform).Place(new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(210, 50), new Vector2(400, 120));
             var no = Ui.Button("No", box, "KEEP THIS ONE", Ui.Off, () => { Telemetry.Track("Cloud.choice", ("Cloud.kept", "local")); Destroy(_cloud.gameObject); _cloud = null; GameRoot.Instance.ResolveCloud(false); }, 44);
             ((RectTransform)no.transform).Place(new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(-210, 50), new Vector2(400, 120));

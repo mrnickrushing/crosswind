@@ -140,6 +140,7 @@ namespace Crosswind.Game
 
         public static void Play(string name, float volume = 1f, float pitch = 1f)
         {
+            Taps.Cue(name);
             if (_pool == null) return;
             var clip = Clip(name);
             if (clip != null) Voice(clip, volume, pitch);

@@ -202,7 +202,7 @@ namespace Crosswind.Game
             _bannerSub.text = "New airlines and buildings unlocked  ·  +1 team crate";
             _banner.gameObject.SetActive(true);
             _banner.SetAsLastSibling();
-            Sfx.Play("star");
+            Taps.Feel(Taps.Kind.Good); Sfx.Play("star");
             _bannerT = 4f; _bannerAge = 0;
             _dirty = true;
             RateSoon(stars);

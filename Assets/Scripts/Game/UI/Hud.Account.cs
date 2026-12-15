@@ -62,7 +62,7 @@ namespace Crosswind.Game
                     bool google = (i == 0) != appleFirst;
                     if (google ? !GoogleAccount.Supported : !AppleAccount.Supported) continue;
                     Ico("user", TintSocial).Entry("Sign in with " + (google ? "Google" : "Apple"), null, "Your Crosswind account: add friends by code, compare airports, swap a daily gift. The same account on iPhone, iPad and Android. We never see your email.",
-                        "SIGN IN", null, () => Account.SignIn(google, (ok, msg) => { if (ok) { Toast("Signed in"); EnsureRegistered(); } else if (msg != null) Toast(msg); _dirty = true; }), Ui.Ink + new Color(0.1f, 0.1f, 0.1f, 0));
+                        "SIGN IN", null, () => Account.SignIn(google, (ok, msg) => { if (ok) { Telemetry.Track("Account.signedIn", ("Account.provider", google ? "google" : "apple")); Toast("Signed in"); EnsureRegistered(); } else if (msg != null) Toast(msg); _dirty = true; }), Ui.Ink + new Color(0.1f, 0.1f, 0.1f, 0));
                 }
                 if (!Account.Supported)
                     Ico("user", TintSocial).Entry("Sign in isn't available here", null, "Friend codes, the weekly co-op goal and daily gifts need a Crosswind account; everything else in the game is here.", null, null, null);
@@ -70,7 +70,7 @@ namespace Crosswind.Game
             else
             {
                 Header("SIGNED IN WITH " + Account.With.ToUpperInvariant());
-                Ico("signout").Entry("Sign out", null, Device.Android ? "Your airport stays on this device. Your friends keep you on their list." : "Your airport stays on this device and in your iCloud. Your friends keep you on their list.", "SIGN OUT", null, () => { Account.SignOut(); Toast("Signed out"); }, Ui.Card);
+                Ico("signout").Entry("Sign out", null, Device.Android ? "Your airport stays on this device. Your friends keep you on their list." : "Your airport stays on this device and in your iCloud. Your friends keep you on their list.", "SIGN OUT", null, () => { Telemetry.Track("Account.signedOut", ("Account.provider", Account.Google ? "google" : "apple")); Account.SignOut(); Toast("Signed out"); }, Ui.Card);
                 Ico("trash", TintRed).Entry("Delete account", null, "Erases your account, your code and every friendship from our server for good. Your airport stays on this device (Settings > Erase everything removes that too).", "DELETE", null, ConfirmDeleteAccount, Ui.Red);
             }
             Header("HELP");

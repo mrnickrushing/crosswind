@@ -463,7 +463,7 @@ namespace Crosswind.Game
             if (s.AdOffered(AdReward.Boost) && s.AdFree)
                 Ico("bolt", TintGreen).Entry("Boost", s.AdsLeft + " LEFT TODAY", "Express Lane: " + Content.BoostMinutes + " minutes of double income, no advert.", "BOOST", null,
                     () => { if (s.BoostByAd()) { Toast("Income doubled for " + Content.BoostMinutes + " minutes"); Telemetry.Feature("adpass_reward", "boost"); GameRoot.Instance.Save(); } }, Ui.Green);
-            else if (s.AdOffered(AdReward.Boost) && Ads.Ready)
+            else if (s.AdOffered(AdReward.Boost) && Ads.Ready && Ads.OfferingNow("boost"))
                 Ico("bolt", TintGreen).Entry("Boost for an advert", s.AdsLeft + " LEFT TODAY", "Watch a short advert for " + Content.BoostMinutes + " minutes of double income. Only if you want to: nothing here needs it.",
                     "WATCH", null, () => Ads.Show(watched =>
                     {
@@ -507,17 +507,17 @@ namespace Crosswind.Game
             JournalSection();
             HallOfFameSection();
             Header("SETTINGS");
-            Ico("sound").Entry("Sound", Sfx.Muted ? "OFF" : "ON", "Interface sounds and the airfield.", Sfx.Muted ? "TURN ON" : "TURN OFF", null, () => { Sfx.Muted = !Sfx.Muted; }, Ui.Card);
-            Ico("sound", TintSocial).Entry("Music", Sfx.Music ? "ON" : "OFF", "A calm loop by day and a quieter one after dark.", Sfx.Music ? "TURN OFF" : "TURN ON", null, () => { Sfx.Music = !Sfx.Music; }, Ui.Blue);
-            Ico("gamepad", TintSocial).Entry("Vibration", Taps.On ? "ON" : "OFF", "A light tap under your finger for buttons, a firmer one for building and dispatching, and a buzz for good news.", Taps.On ? "TURN OFF" : "TURN ON", null, () => { Taps.On = !Taps.On; }, Ui.Blue);
-            Ico("bolt", TintSocial).Entry("Battery saver", FrameBudget.BatterySaver ? "ON" : "OFF", "30 frames a second instead of 60: a cooler phone and a longer charge.", FrameBudget.BatterySaver ? "TURN OFF" : "TURN ON", null, () => { FrameBudget.BatterySaver = !FrameBudget.BatterySaver; }, Ui.Blue);
-            Ico("chartbar").Entry("Share anonymous play statistics", Telemetry.Sharing ? "ON" : "OFF", "Tells us where players get stuck and what they use: the tutorial, goals and stars reached, features tried, frame rate. Nothing about you, never your purchases, no tracking.", Telemetry.Sharing ? "TURN OFF" : "TURN ON", null, () => { Telemetry.Sharing = !Telemetry.Sharing; }, Ui.Card);
-            Ico("bell").Entry("Reminders", Reminders.On ? "ON" : "OFF", "A notification when the builders or research finish, a free crate is ready, or the airport has earned all it can.", Reminders.On ? "TURN OFF" : "TURN ON", null, () => { Reminders.On = !Reminders.On; }, Ui.Card);
+            Ico("sound").Entry("Sound", Sfx.Muted ? "OFF" : "ON", "Interface sounds and the airfield.", Sfx.Muted ? "TURN ON" : "TURN OFF", null, () => { Sfx.Muted = !Sfx.Muted; Telemetry.Setting("sound", !Sfx.Muted); }, Ui.Card);
+            Ico("sound", TintSocial).Entry("Music", Sfx.Music ? "ON" : "OFF", "A calm loop by day and a quieter one after dark.", Sfx.Music ? "TURN OFF" : "TURN ON", null, () => { Sfx.Music = !Sfx.Music; Telemetry.Setting("music", Sfx.Music); }, Ui.Blue);
+            Ico("gamepad", TintSocial).Entry("Vibration", Taps.On ? "ON" : "OFF", "A light tap under your finger for buttons, a firmer one for building and dispatching, and a buzz for good news.", Taps.On ? "TURN OFF" : "TURN ON", null, () => { Taps.On = !Taps.On; Telemetry.Setting("vibration", Taps.On); }, Ui.Blue);
+            Ico("bolt", TintSocial).Entry("Battery saver", FrameBudget.BatterySaver ? "ON" : "OFF", "30 frames a second instead of 60: a cooler phone and a longer charge.", FrameBudget.BatterySaver ? "TURN OFF" : "TURN ON", null, () => { FrameBudget.BatterySaver = !FrameBudget.BatterySaver; Telemetry.Setting("batterySaver", FrameBudget.BatterySaver); }, Ui.Blue);
+            Ico("chartbar").Entry("Share anonymous play statistics", Telemetry.Sharing ? "ON" : "OFF", "Tells us where players get stuck and what they use: the tutorial, goals and stars reached, features tried, which product a purchase was for (never prices or payment details), errors, frame rate. Nothing about you, no tracking.", Telemetry.Sharing ? "TURN OFF" : "TURN ON", null, () => { Telemetry.Sharing = !Telemetry.Sharing; Telemetry.Setting("statistics", Telemetry.Sharing); }, Ui.Card);
+            Ico("bell").Entry("Reminders", Reminders.On ? "ON" : "OFF", "A notification when the builders or research finish, a free crate is ready, or the airport has earned all it can.", Reminders.On ? "TURN OFF" : "TURN ON", null, () => { Reminders.On = !Reminders.On; Telemetry.Setting("reminders", Reminders.On); }, Ui.Card);
             if (Ads.PrivacyOptionsRequired) Ico("eye", TintSocial).Entry("Advert privacy choices", null, "Change what you agreed to for the adverts you choose to watch.", "OPEN", null, () => Ads.ShowPrivacyOptions(m => { if (m != null) Toast(m); }), Ui.Card);
             if (Device.Android) Ico("cloud", TintAir).Entry("Your save", "ON THIS DEVICE", "Your airport is kept on this phone or tablet only and saved every few seconds. It is not backed up: a new phone, or removing the game, starts a new airport.", null, null, null);
             else Ico("cloud", TintAir).Entry("iCloud save", CloudSave.Available ? "ON" : "OFF", CloudSave.Available ? "Your airport is kept in your own iCloud and follows you to a new phone." + (CloudSave.LastPushed > 0 ? " Last saved " + Format.Time(System.Math.Max(0, SaveSystem.Now - CloudSave.LastPushed)) + " ago." : "")
                 : "Sign in to iCloud in the iPhone's Settings to keep your airport safe and move it to a new phone.", null, null, null);
-            Ico("star", TintGold).Entry("Rate Crosswind", null, "Enjoying the game? A rating on " + Device.StoreName + " helps other players find it.", "RATE", null, OpenStoreReview, Ui.Gold);
+            Ico("star", TintGold).Entry("Rate Crosswind", null, "Enjoying the game? A rating on " + Device.StoreName + " helps other players find it.", "RATE", null, () => { Telemetry.Track("Rate.settingsTapped"); OpenStoreReview(); }, Ui.Gold);
             Ico("lock", TintSocial).Entry("Privacy policy", null, "What the game keeps, what it sends and what it never does.", "READ", null, () => Application.OpenURL(PrivacyUrl), Ui.Card);
             Ico("book", TintSocial).Entry("Help and support", null, "Questions, a purchase that went wrong, or an idea for the airport.", "OPEN", null, () => Application.OpenURL(SupportUrl), Ui.Card);
             Ico("trash", TintRed).Entry("Erase everything", null, "Deletes your airports, team and progress from this device" + (Device.Android ? "" : " and from your iCloud") + ", and gives the statistics a new anonymous id. This can't be undone.", "ERASE", null, ConfirmErase, Ui.Red);
@@ -639,9 +639,10 @@ namespace Crosswind.Game
             Ui.Label("B", box, "iCloud has a newer save from another device:\n<color=#FFC83D>" + theirs + (theirs == 1 ? " star" : " stars") + "</color>, saved " + Format.Time(System.Math.Max(0, SaveSystem.Now - cloud.savedAt)) + " ago.\n\n"
                 + "This device has a <color=#FFC83D>" + _sim.Stars + "-star</color> airport.\n\nThe one you don't pick is replaced.", 36, Ui.Dim, TextAnchor.UpperCenter, false)
                 .rectTransform.Place(new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -140), new Vector2(820, 360));
-            var yes = Ui.Button("Yes", box, "USE ICLOUD", Ui.Blue, () => { Destroy(_cloud.gameObject); _cloud = null; GameRoot.Instance.ResolveCloud(true); }, 44);
+            Telemetry.Track("Cloud.offered", ("Cloud.stars", theirs.ToString(System.Globalization.CultureInfo.InvariantCulture)), ("Cloud.localStars", _sim.Stars.ToString(System.Globalization.CultureInfo.InvariantCulture)));
+            var yes = Ui.Button("Yes", box, "USE ICLOUD", Ui.Blue, () => { Telemetry.Track("Cloud.choice", ("Cloud.kept", "cloud")); Destroy(_cloud.gameObject); _cloud = null; GameRoot.Instance.ResolveCloud(true); }, 44);
             ((RectTransform)yes.transform).Place(new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(210, 50), new Vector2(400, 120));
-            var no = Ui.Button("No", box, "KEEP THIS ONE", Ui.Off, () => { Destroy(_cloud.gameObject); _cloud = null; GameRoot.Instance.ResolveCloud(false); }, 44);
+            var no = Ui.Button("No", box, "KEEP THIS ONE", Ui.Off, () => { Telemetry.Track("Cloud.choice", ("Cloud.kept", "local")); Destroy(_cloud.gameObject); _cloud = null; GameRoot.Instance.ResolveCloud(false); }, 44);
             ((RectTransform)no.transform).Place(new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(-210, 50), new Vector2(400, 120));
         }
 
@@ -712,6 +713,7 @@ namespace Crosswind.Game
             }
             else if (_sim.AdOffered(AdReward.Double) && Ads.Ready)
             {
+                Ads.Offering("double_away");
                 ((RectTransform)ok.transform).Place(new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(-218, 46), new Vector2(410, 124));
                 var twice = Ui.Button("Double", box, "DOUBLE IT\n<size=30>WATCH AN ADVERT</size>", Ui.Gold, () =>
                     Ads.Show(watched =>

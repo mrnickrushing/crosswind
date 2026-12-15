@@ -180,6 +180,7 @@ namespace Crosswind.Game
                 if (!ok && !FriendsClient.SignedIn && !retried) { again(); return; }
                 if (!ok) { Toast("Couldn't reach the server: nothing was deleted. Try again."); return; }
                 bool revoked = FriendsClient.AppleRevoked;     // read before signing out
+                Telemetry.Track("Account.deleted", ("Account.provider", google ? "google" : "apple"));
                 Account.SignOut(); _sim.State.gifts.Clear(); GameRoot.Instance.Save();
                 if (google) { Toast("Account deleted. To also remove Crosswind from your Google Account: myaccount.google.com > Security > Your connections."); _toastT = 8f; _dirty = true; return; }
                 Toast(revoked || Application.isEditor ? "Account deleted" : web

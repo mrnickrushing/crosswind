@@ -30,6 +30,7 @@ namespace Crosswind.Game
         static readonly CloudFiling Filing = new CloudFiling();
         static string _seen;                // the slot as last read or written (base64); null = not read for this player
         static bool _unsent, _overrule;
+        static bool _unreadable;            // the slot holds something that isn't a Crosswind slot: never written over
         static string _label = "";
         static float _askedAt = -1, _readAt = -1, _writeAt = -1, _lastRead = -1, _lastWrite = -1;
         static Action<bool> _sheet;         // the SIGN IN row's callback while Play's sheet is up
@@ -47,7 +48,11 @@ namespace Crosswind.Game
         /// <summary>Signed in, settled and safe to post scores and achievements under <see cref="PlayerId"/>.</summary>
         public static bool Seated { get { return SignedIn && !Checking && PlayerId.Length > 0; } }
         /// <summary>The slot has been read for the signed-in player: only now can it be looked at or written.</summary>
-        public static bool Ready { get { return Seated && _seen != null; } }
+        public static bool Ready { get { return Seated && _seen != null && !_unreadable; } }
+        /// <summary>The player's saved game could not be understood (damaged, or from a newer game): it is left alone.</summary>
+        public static bool Unreadable { get { return Seated && _unreadable; } }
+        /// <summary>A write is on its way or waiting to go.</summary>
+        public static bool Writing { get { return _unsent || Busy(ref _writeAt); } }
 
         /// <summary>Signed in or out, another player, or the slot was read and differs from what was known.</summary>
         public static event Action Changed;
@@ -146,7 +151,8 @@ namespace Crosswind.Game
         {
             if (!Ready) return;
             _label = label ?? "";
-            _overrule |= overrule;
+            // An overruling write (an erase) always goes out, even when it changes nothing here, so it is confirmed.
+            if (overrule) { _overrule = true; _unsent = true; }
             if (tag > 0) Filing.File(tag);
             Flush();
         }
@@ -177,12 +183,8 @@ namespace Crosswind.Game
             int id = Filing.Depart();
             _unsent = false;
             _writeAt = _lastWrite = Time.unscaledTime;
-            if (!Call("write", Slot, body, _seen, _overrule, _label, id))
-            {
-                _unsent = true; _writeAt = -1; Filing.Missed(id);
-                return;
-            }
-            _overrule = false;
+            // _overrule stays until a write lands or is turned back: a failed erase is retried as an erase.
+            if (!Call("write", Slot, body, _seen, _overrule, _label, id)) { _unsent = true; _writeAt = -1; Filing.Missed(id); }
         }
 
         /// <summary>Takes in the slot as it is in the player's account.</summary>
@@ -191,8 +193,14 @@ namespace Crosswind.Game
             data = data ?? "";
             if (_seen == data) return;
             _seen = data;
+            _unreadable = false;
             try { CloudSlot.Read(Decode(data), Values); }
-            catch (Exception e) { Values.Clear(); Debug.LogWarning("[PlayHangar] saved game unreadable: " + e.Message); }
+            catch (Exception e)
+            {
+                // Never treated as empty: an empty slot may be written, this one is not (nothing is offered either).
+                Values.Clear(); _unreadable = true; _unsent = _overrule = false; Filing.Clear();
+                Debug.LogWarning("[PlayHangar] saved game unreadable, left alone: " + e.Message);
+            }
             if (Changed != null) Changed();
         }
 
@@ -202,6 +210,7 @@ namespace Crosswind.Game
             _readTicket = "";
             _readAt = _writeAt = _lastRead = -1;
             _seen = null;
+            _unreadable = false;
             Values.Clear();
             _unsent = _overrule = false;
             Filing.Clear();
@@ -292,6 +301,7 @@ namespace Crosswind.Game
             if (!Filing.Awaited(id)) return;
             _writeAt = -1;
             _seen = data;
+            _overrule = false;
             double tag = Filing.Landed(id);
             if (tag > 0 && Landed != null) Landed(tag);
             if (_unsent) Flush();

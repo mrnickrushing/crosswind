@@ -125,6 +125,7 @@ namespace Crosswind.Game
         {
             if (Play)
             {
+                _offeredFor = null;     // an offer waiting on the card goes with the erased airport (GameRoot.Restart)
                 PlayerPrefs.DeleteKey(PilotPref);
                 if (PlayHangar.SignedIn && PlayHangar.PlayerId.Length > 0)
                 {
@@ -184,7 +185,9 @@ namespace Crosswind.Game
 
         static void Offer(CloudMeta meta)
         {
-            if (Play) _offeredFor = PlayHangar.PlayerId;
+            // The first offer's player is kept until the player answers: a later one (another account signed in while
+            // the card waits) is not the copy on the card, and settling must not credit it to that account.
+            if (Play && _offeredFor == null) _offeredFor = PlayHangar.PlayerId;
             NewerElsewhere?.Invoke(meta);
         }
 
@@ -206,7 +209,7 @@ namespace Crosswind.Game
             double eraseAt = EraseAt;
             if (ErasePending && savedAt >= eraseAt) { PlayerPrefs.DeleteKey(ErasePref); PlayerPrefs.DeleteKey(EraseForPref); }
             PlayerPrefs.SetString(PilotPref, PlayHangar.PlayerId);
-            if (savedAt != eraseAt)
+            if (savedAt != eraseAt && savedAt != _erasing)
             {
                 if (savedAt > Seen) Seen = savedAt;
                 PlayerPrefs.SetString(PushedPref, savedAt.ToString("R", System.Globalization.CultureInfo.InvariantCulture));
@@ -235,10 +238,13 @@ namespace Crosswind.Game
                 return false;
             }
             if (!Available) return true;        // still reading the slot
+            if (_erasing == EraseAt && PlayHangar.Writing) return true;     // sent; PlayHangar retries it until it lands
+            _erasing = EraseAt;
             CWCloudRemove(SaveKey); CWCloudRemove(MetaKey);
             Commit("", true, EraseAt);
             return true;
         }
+        static double _erasing;     // the erase last sent (its EraseAt)
 
         static string Pack(string json)
         {

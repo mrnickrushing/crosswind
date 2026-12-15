@@ -128,8 +128,10 @@ namespace Crosswind.Game
             if (PlayHangar.SignedIn)
                 Ico("gamepad", TintSocial).Entry("Google Play Games", PlayHangar.Checking ? "CONNECTING" : "SIGNED IN", (PlayHangar.PlayerName.Length > 0 ? "Signed in as " + PlayHangar.PlayerName + ". " : "") + "Your leaderboards and achievements are kept on your Play Games profile.", null, null, null);
             else PlaySignInRow();
-            string save = CloudSave.Available ? "ON" : PlayHangar.SignedIn ? "CONNECTING" : "OFF";
-            Ico("cloud", TintAir).Entry("Play Games save", save, PlayHangar.SignedIn
+            string save = CloudSave.Available ? "ON" : PlayHangar.Unreadable ? "CAN'T READ" : PlayHangar.SignedIn ? "CONNECTING" : "OFF";
+            Ico("cloud", TintAir).Entry("Play Games save", save, PlayHangar.Unreadable
+                ? "The saved game in your Google account can't be read by this version of Crosswind, so it is left untouched. Your airport is kept on this device; updating the game may fix this."
+                : PlayHangar.SignedIn
                 ? "Your airport is kept in your own Google Play Games saved game and follows you to a new phone." + (CloudSave.LastPushed > 0 ? " Last saved " + Format.Time(System.Math.Max(0, SaveSystem.Now - CloudSave.LastPushed)) + " ago." : "")
                 : "Your airport is on this device only. Sign in to Google Play Games to keep it safe and move it to a new phone.", null, null, null);
             Ico("trophy", TintGold).Entry("Leaderboards", null, "Flights, Wings and grade-A days against every Crosswind manager, on Google Play Games.", "OPEN", GameCenter.Blocked, GameCenter.ShowBoards, Ui.Gold);

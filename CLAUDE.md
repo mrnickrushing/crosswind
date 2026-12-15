@@ -248,7 +248,8 @@ Tools/unity-test.sh                          # EditMode tests in the Editor, or 
 - Shop rows say what is spent and what is kept and open a card first (`UI/Hud.Offer.cs`, `Sim.ProductContents`); the
   Time Warp card shows `Sim.PreviewWarp` (money after the bank's share, what it would finish).
 - Telemetry events (`Telemetry.Track/Feature/LayoutEdit/OfferViewed`; list in `Tools/stats-worker/README.md` with the
-  retention queries): never purchases (the privacy label and `docs/privacy.html` promise it). Glyphs added to
+  retention queries): purchases only as product id + outcome (`Purchase.*`, since 2026-12-15), never prices, receipts or
+  transaction ids (`docs/privacy.html` says so; the App Store privacy label must list Purchases > Analytics, not linked). Glyphs added to
   `Tools/art/icons.py` (render only new names: `icons.py camera eye`).
 - Placement has reach (`Core/Sim.Coverage.cs`, `CoverageTests`): an item serves the floor cells within `Reach(want)`
   of its footprint (+1 a level; food and shops 7, fun and info 6, toilets 5, seating and cleanliness 4; the lounge has

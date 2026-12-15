@@ -77,7 +77,7 @@ namespace Crosswind.Game
 
         public static void Buy(ProductDef p, Action<bool, string> done)
         {
-            if (!Available) { done(false, "The shop can't reach " + Device.StoreName + " right now. Check your connection and try again."); return; }
+            if (!Available) { Telemetry.Track("Purchase.failed", ("Purchase.product", p.Id), ("Purchase.reason", "storeUnavailable")); done(false, "The shop can't reach " + Device.StoreName + " right now. Check your connection and try again."); return; }
             if (Buying || Opening) { done(false, "A purchase is already under way"); return; }
             if (p.Once && GameRoot.Home.Owns(p.Id)) { done(false, "You already own this"); return; }
             // The account's transactions as they stand now are read first: an earlier attempt that never answered is
@@ -111,6 +111,7 @@ namespace Crosswind.Game
                 return;
             }
             _buying = attempt; _buyingAt = Time.realtimeSinceStartup;
+            Telemetry.Track("Purchase.started", ("Purchase.product", p.Id));
             Current.Purchase(p.Id, (outcome, txOrMessage) =>
             {
                 if (_buying == attempt) _buying = null;
@@ -122,13 +123,16 @@ namespace Crosswind.Game
                         msg = ok ? p.Name + (Testing ? " added (test purchase)" : " added. Thank you!")
                             : GameRoot.Home.PurchaseUnplaced ? "This purchase was already settled. See Your purchases in the shop." : "Already delivered";
                         if (!ok) GameRoot.Home.EndAttempt(attempt);
+                        Telemetry.Track("Purchase.completed", ("Purchase.product", p.Id), ("Purchase.granted", ok ? "true" : "false"));
                         break;
                     case PurchaseOutcome.Cancelled:
                         GameRoot.Home.EndAttempt(attempt);       // this attempt only: an earlier one may still be paid for
                         msg = txOrMessage;
+                        Telemetry.Track("Purchase.cancelled", ("Purchase.product", p.Id));
                         break;
                     default:        // the App Store may still have charged (a dropped connection, Ask to Buy): keep watching
                         msg = txOrMessage;
+                        Telemetry.Track("Purchase.failed", ("Purchase.product", p.Id), ("Purchase.reason", FailureKind(txOrMessage)));
                         Reconcile();
                         break;
                 }
@@ -137,10 +141,27 @@ namespace Crosswind.Game
             });
         }
 
+        /// <summary>The store's failure message boiled down to a fixed word for the statistics (its own text never leaves
+        /// the device: it can carry account or order details).</summary>
+        static string FailureKind(string message)
+        {
+            string m = (message ?? "").ToLowerInvariant();
+            if (m.Length == 0) return "unknown";
+            if (m.Contains("network") || m.Contains("internet") || m.Contains("connection") || m.Contains("offline") || m.Contains("timed out")) return "network";
+            if (m.Contains("pending") || m.Contains("deferred") || m.Contains("ask to buy") || m.Contains("approval")) return "pending";
+            if (m.Contains("not allowed") || m.Contains("restricted") || m.Contains("permission")) return "notAllowed";
+            if (m.Contains("already") || m.Contains("owned")) return "alreadyOwned";
+            if (m.Contains("not available") || m.Contains("unavailable") || m.Contains("product")) return "productUnavailable";
+            if (m.Contains("payment") || m.Contains("billing") || m.Contains("declined")) return "payment";
+            if (m.Contains("store") || m.Contains("configuration") || m.Contains("receipt")) return "storeProblem";
+            return "other";
+        }
+
         /// <summary>Restores one-time purchases. Receipts for purchases this device started are settled first, so a pack
         /// that is restored and also waiting to be delivered still pays what it contains.</summary>
         public static void Restore(Action<string> done)
         {
+            Telemetry.Track("Purchase.restorePressed");
             if (GameRoot.Home != null && GameRoot.Home.WatchingReceipts) Current.Receipts(r => { Deliver(r); RestoreNow(done); });
             else RestoreNow(done);
         }
@@ -149,6 +170,7 @@ namespace Crosswind.Game
         {
             Current.Restore(n =>
             {
+                Telemetry.Track("Purchase.restored", ("Purchase.count", n.ToString(System.Globalization.CultureInfo.InvariantCulture)));
                 if (n > 0) GameRoot.Instance.Save();
                 done(n < 0 ? "Couldn't reach " + Device.StoreName + ". Try again in a moment." : n == 0 ? "Nothing to restore: one-time purchases you own are already here" : n == 1 ? "1 purchase restored" : n + " purchases restored");
             });
@@ -167,6 +189,7 @@ namespace Crosswind.Game
             if (sim == null || !sim.WatchingReceipts || receipts == null) return;
             var got = sim.ReconcilePurchases(receipts);
             GameRoot.Instance.Save();
+            if (got.Count > 0) Telemetry.Track("Purchase.reconciled", ("Purchase.count", got.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)));
             if (got.Count > 0 && Hud.Instance != null) Hud.Instance.Toast("Your purchase arrived: " + string.Join(", ", got));
         }
     }

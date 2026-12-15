@@ -55,7 +55,7 @@ namespace Crosswind.Game
             {
                 var meta = CloudSave.Meta();
                 var step = CloudRules.Decide(state != null, meta, CloudSave.Me, CloudSave.Seen);
-                if (step == CloudStep.Adopt) { cloud.Repair(); state = cloud; CloudSave.Seen = cloud.savedAt; }
+                if (step == CloudStep.Adopt) { cloud.Repair(); state = cloud; CloudSave.Seen = cloud.savedAt; _cameFromCloud = true; }
                 else if (step == CloudStep.Offer) { PendingCloud = cloud; PendingMeta = meta; }
             }
             CloudSave.NewerElsewhere += meta => { if (PendingCloud != null) return; var c = CloudSave.Fetch(); if (c == null) return; PendingCloud = c; PendingMeta = meta; if (Hud.Instance != null) Hud.Instance.OfferCloud(); };
@@ -95,6 +95,8 @@ namespace Crosswind.Game
 
             Shader.SetGlobalFloat("_NightGlow", 0);
             gameObject.AddComponent<Telemetry>();   // anonymous play statistics (off in the Editor)
+            if (_cameFromCloud) Telemetry.Track("Cloud.adopted");     // a new device took the iCloud airport at launch
+            Reminders.NotedOpen();
             gameObject.AddComponent<FrameBudget>(); // on a device: the 3D view at no more than about 2000 px across, lower while frames run long
             Sfx.Init(transform);
             var rig = CameraRig.Create();
@@ -164,6 +166,8 @@ namespace Crosswind.Game
             return false;
         }
 
+        bool _cameFromCloud;
+
         /// <summary>A newer save from another device, waiting for the player's choice (null: none).</summary>
         public GameState PendingCloud { get; private set; }
         public CloudMeta PendingMeta { get; private set; }
@@ -183,7 +187,7 @@ namespace Crosswind.Game
         void OnApplicationPause(bool paused)
         {
             if (paused) { Save(true); Reminders.Schedule(); }
-            else Reminders.Clear();
+            else { Reminders.Clear(); Reminders.NotedOpen(); }
             if (!paused)
                 if (Sim != null && Home.State.savedAt > 0) { Home.SettleAway(Home.State.savedAt, SaveSystem.Now); Save(); if (Hud.Instance != null && !Guesting) Hud.Instance.OfferAway(); }
         }

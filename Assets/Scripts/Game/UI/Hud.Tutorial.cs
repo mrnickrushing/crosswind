@@ -77,7 +77,7 @@ namespace Crosswind.Game
             _coachNext = Ui.Button("Next", _coach, "NEXT", Ui.Green, () => TutNext(), 30);
             ((RectTransform)_coachNext.transform).Place(new Vector2(1, 0), new Vector2(1, 0), new Vector2(-20, 14), new Vector2(190, 74));
             _coachNextLabel = _coachNext.GetComponentInChildren<Text>();
-            var skip = Ui.Button("Skip", _coach, "SKIP TUTORIAL", new Color(0, 0, 0, 0), () => { Sfx.Play("close", 0.5f); EndTutorial(); }, 20);
+            var skip = Ui.Button("Skip", _coach, "SKIP TUTORIAL", new Color(0, 0, 0, 0), () => { Sfx.Play("close", 0.5f); if (_gc == GC.Off) { Telemetry.Track("Tutorial.skipped", ("Tutorial.at", TutStep.ToString())); Telemetry.TutorialSkipping = true; } EndTutorial(); }, 20);
             ((RectTransform)skip.transform).Place(new Vector2(1, 1), new Vector2(1, 1), new Vector2(-16, -12), new Vector2(200, 40));
             _coachSkip = skip.GetComponentInChildren<Text>(); _coachSkip.color = new Color(1, 1, 1, 0.55f);
 
@@ -369,7 +369,7 @@ namespace Crosswind.Game
                 ((RectTransform)go.transform).Place(new Vector2(1, 0), new Vector2(1, 0), new Vector2(-40, 40), new Vector2(330, 104));
                 if (hello)
                 {
-                    var skip = Ui.Button("Skip", _tutCard, "I KNOW THE ROPES", new Color(0, 0, 0, 0), () => { Sfx.Play("close", 0.5f); EndTutorial(); }, 24);
+                    var skip = Ui.Button("Skip", _tutCard, "I KNOW THE ROPES", new Color(0, 0, 0, 0), () => { Sfx.Play("close", 0.5f); Telemetry.Track("Tutorial.skipped", ("Tutorial.at", "hello")); Telemetry.TutorialSkipping = true; EndTutorial(); }, 24);
                     ((RectTransform)skip.transform).Place(new Vector2(0, 0), new Vector2(0, 0), new Vector2(430, 64), new Vector2(280, 56));
                     skip.GetComponentInChildren<Text>().color = new Color(1, 1, 1, 0.55f);
                 }

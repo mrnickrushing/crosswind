@@ -153,16 +153,26 @@ namespace Crosswind.Game
             finish();
         }
 
+        static readonly System.Collections.Generic.HashSet<string> _offeredOnce = new System.Collections.Generic.HashSet<string>();
+
+        /// <summary>A WATCH button for <paramref name="reward"/> is on screen. Sheets redraw often, so it is counted once a
+        /// launch per reward: how many players see the offer, set against Ad.requested and Ad.completed.</summary>
+        public static void Offering(string reward) { if (_offeredOnce.Add(reward)) Telemetry.Track("Ad.offered", ("Ad.reward", reward)); }
+
+        /// <summary><see cref="Offering"/> for a row chosen inside a condition; always true.</summary>
+        public static bool OfferingNow(string reward) { Offering(reward); return true; }
+
         /// <summary>Shows an advert; <paramref name="done"/> hears true only if it was watched to the reward.</summary>
         public static void Show(Action<bool> done, string reward = "")
         {
             // A finished advert is counted (anonymously, with what it was for); one that wasn't finished, as offered but not finished.
             var inner = done;
+            Telemetry.Track("Ad.requested", ("Ad.reward", reward));
             done = watched => { Telemetry.Track(watched ? "Ad.completed" : "Ad.unfinished", ("Ad.reward", reward)); inner(watched); };
 #if UNITY_EDITOR
             done(true);
 #elif UNITY_IOS || UNITY_ANDROID
-            if (!Ready) { done(false); return; }
+            if (!Ready) { Telemetry.Track("Ad.unavailable", ("Ad.reward", reward)); inner(false); return; }
             var ad = _ad; _ad = null;
             bool earned = false, told = false;
             Action finish = () => { if (told) return; told = true; ad.Destroy(); AudioListener.volume = Sfx.Muted ? 0 : 1; Load(); done(earned); };

@@ -15,8 +15,10 @@ namespace Crosswind.Game
     /// Anonymous play statistics, sent to the game's own Cloudflare Worker (`Tools/stats-worker`, stored in D1), to see
     /// where players stop and what they use: sittings, the tutorial's steps, each guide goal reached, stars gained,
     /// airports sold, the first manager of each department, contracts finished or given up, layout edits, features
-    /// tried (once a sitting each), offers looked at, rewarded adverts finished, and a frame-rate sample every five
-    /// minutes. Never purchases: those stay with the App Store and RevenueCat, so these events can't be tied to them. The player is a random id made on this device, hashed before it leaves it; nothing about
+    /// tried (once a sitting each), offers looked at, rewarded adverts asked for and finished, purchases counted by
+    /// product id and outcome only (never a price, receipt or transaction: those stay with the App Store, Google Play and
+    /// RevenueCat), Settings switches, sign-in and the iCloud save's choices, the reminder permission, uncaught errors
+    /// (a short cleaned message and where), and a frame-rate sample every five minutes. The player is a random id made on this device, hashed before it leaves it; nothing about
     /// the person, no advertising id, no IP kept, no tracking. Off in the Editor and when the player turns it off in
     /// Settings. Events wait in a small queue (kept across launches) and go out in batches.
     /// </summary>
@@ -38,7 +40,7 @@ namespace Crosswind.Game
             set
             {
                 PlayerPrefs.SetInt(OffKey, value ? 0 : 1);
-                if (!value && Instance != null) Instance._queue.Clear();   // nothing more leaves, not even what waited
+                if (!value && Instance != null) { Instance._queue.Clear(); Instance._queueEpoch++; }   // nothing more leaves, not even what waited
                 PlayerPrefs.DeleteKey(QueueKey);
                 PlayerPrefs.Save();
             }
@@ -49,10 +51,13 @@ namespace Crosswind.Game
         {
             if (Instance == null) return;
             Instance._queue.Clear();
+            Instance._queueEpoch++;
             PlayerPrefs.DeleteKey(QueueKey);
             PlayerPrefs.SetString(IdKey, Guid.NewGuid().ToString("N"));
             PlayerPrefs.Save();
             Instance._user = Hash(PlayerPrefs.GetString(IdKey) + Salt);
+            Instance._sessionId = Guid.NewGuid().ToString();
+            Instance.Send("Data.erased");      // counted under the new id, with nothing to tie it to the old one
         }
 
         static bool Active { get { return !Application.isEditor && Endpoint.Length > 0 && Sharing; } }
@@ -61,6 +66,10 @@ namespace Crosswind.Game
         public static readonly List<string> Recent = new List<string>();
 
         readonly List<string> _queue = new List<string>();
+        int _queueEpoch;    // bumped when the queue is emptied: a POST begun before that leaves the new queue alone
+
+        /// <summary>SKIP on the tutorial: the next tutorialDone is a skip (Tutorial.skipped), not Tutorial.finished.</summary>
+        public static bool TutorialSkipping;
         string _user, _sessionId;
         bool _firstLaunch, _started, _sending, _test;
         float _sendIn = 10f, _sampleIn = SampleEvery, _frameSum, _sittingStart;
@@ -74,6 +83,54 @@ namespace Crosswind.Game
 
         /// <summary>Queues an event if statistics are on (anywhere in the game).</summary>
         public static void Track(string type, params (string key, string value)[] extra) { if (Instance != null) Instance.Send(type, extra); }
+
+        /// <summary>A Settings switch was flipped (which, and its new position).</summary>
+        public static void Setting(string which, bool on) { Track("Settings.changed", ("Settings.name", which), ("Settings.on", on ? "true" : "false")); }
+
+        // Uncaught exceptions: one event per distinct message a sitting, a dozen-proof cap of ten, and never from inside
+        // sending one (a fault in Send can't loop back here).
+        const int ErrorsPerSitting = 10;
+        readonly HashSet<string> _errorKeys = new HashSet<string>();
+        bool _inIntercept;
+
+        void Intercept(string logString, string stackTrace, LogType type)
+        {
+            if (type != LogType.Exception || _inIntercept) return;
+            _inIntercept = true;
+            try
+            {
+                if (_errorKeys.Count >= ErrorsPerSitting) return;
+                string head = Clean(logString, 100);
+                if (!_errorKeys.Add(head)) return;
+                string frame = "";
+                if (stackTrace != null)
+                {
+                    int nl = stackTrace.IndexOf('\n');
+                    frame = Clean(nl >= 0 ? stackTrace.Substring(0, nl) : stackTrace, 150);
+                }
+                Send("Error.caught", ("Error.message", head), ("Error.frame", frame));
+            }
+            catch (Exception) { }
+            finally { _inIntercept = false; }
+        }
+
+        static readonly System.Text.RegularExpressions.Regex Addresses = new System.Text.RegularExpressions.Regex(@"[\w.+-]+@[\w-]+(\.[\w-]+)+"),
+            Secrets = new System.Text.RegularExpressions.Regex(@"(?=[A-Za-z0-9_\-+/=]*[0-9])[A-Za-z0-9_\-+/=]{24,}"),
+            Homes = new System.Text.RegularExpressions.Regex(@"/(?:Users|home|var/mobile/Containers/Data/Application|data/user/\d+)/[^/\s]+");
+
+        /// <summary>Text safe to send: one line, without e-mail addresses, long ids or tokens, or the folder after a home or
+        /// app-container path; at most <paramref name="limit"/> characters.</summary>
+        public static string Clean(string text, int limit)
+        {
+            if (string.IsNullOrEmpty(text)) return "";
+            string t = text.Replace('\r', ' ').Replace('\n', ' ').Trim();
+            t = Addresses.Replace(t, "(email)");
+            t = Homes.Replace(t, "/(folder)");
+            t = Secrets.Replace(t, "(id)");
+            return t.Length <= limit ? t : t.Substring(0, limit);
+        }
+
+        void OnDestroy() { Application.logMessageReceived -= Intercept; }
 
         /// <summary>A feature was used: sent the first time in a sitting (how many players find it, not how often they tap).</summary>
         public static void Feature(string name, string detail = null)
@@ -122,6 +179,7 @@ namespace Crosswind.Game
             if (saved.Length > 0 && Sharing) _queue.AddRange(saved.Split('\n'));
             PlayerPrefs.DeleteKey(QueueKey);
             _sittingStart = Time.realtimeSinceStartup;
+            Application.logMessageReceived += Intercept;
         }
 
         void Update()
@@ -139,7 +197,7 @@ namespace Crosswind.Game
             if (s.State.goalIndex != _goal) { if (s.State.goalIndex > _goal) Send("Goal.reached"); _goal = s.State.goalIndex; }
             if (s.Stars != _stars) { if (s.Stars > _stars) Send("Stars.gained"); _stars = s.Stars; }
             if (s.State.tutorialStep != _tutStep) { _tutStep = s.State.tutorialStep; if (!s.State.tutorialDone) Send("Tutorial.step", ("Tutorial.step", _tutStep.ToString(CultureInfo.InvariantCulture))); }
-            if (s.State.tutorialDone != _tutDone) { _tutDone = s.State.tutorialDone; if (_tutDone) Send("Tutorial.finished", ("Tutorial.step", s.State.tutorialStep.ToString(CultureInfo.InvariantCulture))); }
+            if (s.State.tutorialDone != _tutDone) { _tutDone = s.State.tutorialDone; if (_tutDone && !TutorialSkipping) Send("Tutorial.finished", ("Tutorial.step", s.State.tutorialStep.ToString(CultureInfo.InvariantCulture))); TutorialSkipping = false; }
             if (s.State.managers.Count != _managers.Count)
                 foreach (var m in s.State.managers)
                     if (_managers.Add(m)) Send(_managers.Count == 1 ? "Automation.first" : "Automation.hired", ("Automation.department", m));
@@ -210,6 +268,7 @@ namespace Crosswind.Game
         IEnumerator Post(int n)
         {
             _sending = true;
+            int epoch = _queueEpoch;
             var body = "[" + string.Join(",", _queue.GetRange(0, n)) + "]";
             using (var req = new UnityWebRequest(Endpoint, "POST"))
             {
@@ -221,7 +280,7 @@ namespace Crosswind.Game
                 long code = req.responseCode;
                 // Stored, or refused for good (bad input would fail again): either way they leave the queue. A full
                 // server queue (503) or no connection keeps them for the next try.
-                if (code == 200 || code == 400 || code == 413 || code == 422) _queue.RemoveRange(0, Mathf.Min(n, _queue.Count));
+                if (code == 200 || code == 400 || code == 413 || code == 422) { if (epoch == _queueEpoch) _queue.RemoveRange(0, Mathf.Min(n, _queue.Count)); }
                 if (code == 503) _sendIn = 10f;
             }
             _sending = false;
@@ -241,6 +300,7 @@ namespace Crosswind.Game
                 _sessionId = Guid.NewGuid().ToString();   // back after a while: a new sitting
                 _sittingStart = Time.realtimeSinceStartup;
                 _featuresThisSitting.Clear();
+                _errorKeys.Clear();
                 Send("Session.started", ("Session.firstLaunch", "false"));
             }
         }

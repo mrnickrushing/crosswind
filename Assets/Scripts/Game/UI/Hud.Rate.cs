@@ -29,7 +29,7 @@ namespace Crosswind.Game
         void FileAReport()
         {
             Telemetry.Track("Feedback.opened");
-            string tail = "\n\n\n---\nCrosswind " + Application.version + "\nPhone: " + SystemInfo.deviceModel + "\nSystem: " + SystemInfo.operatingSystem;
+            string tail = "\r\n\r\n\r\n---\r\nCrosswind " + Application.version + "\r\nPhone: " + SystemInfo.deviceModel + "\r\nSystem: " + SystemInfo.operatingSystem;
             Application.OpenURL("mailto:" + FeedbackInbox + "?subject=" + System.Uri.EscapeDataString("Crosswind feedback") + "&body=" + System.Uri.EscapeDataString(tail));
         }
 

@@ -22,6 +22,16 @@ namespace Crosswind.Game
 
         public const string PrivacyUrl = "https://mrnickrushing.github.io/crosswind/privacy.html";
         public const string SupportUrl = "https://mrnickrushing.github.io/crosswind/support.html";
+        public const string FeedbackInbox = "nickrushing@rushingtechnologies.com";
+
+        /// <summary>Settings → Send feedback: the phone's mail app, addressed to the studio, with the build and device
+        /// already written under the space for the player's report.</summary>
+        void FileAReport()
+        {
+            Telemetry.Track("Feedback.opened");
+            string tail = "\n\n\n---\nCrosswind " + Application.version + "\nPhone: " + SystemInfo.deviceModel + "\nSystem: " + SystemInfo.operatingSystem;
+            Application.OpenURL("mailto:" + FeedbackInbox + "?subject=" + System.Uri.EscapeDataString("Crosswind feedback") + "&body=" + System.Uri.EscapeDataString(tail));
+        }
 
         float _rateIn = -1;
         RectTransform _rateCard;

@@ -57,6 +57,9 @@ namespace Crosswind.Game
             _started = true;
 #if (UNITY_IOS || UNITY_ANDROID) && !UNITY_EDITOR
             MobileAds.RaiseAdEventsOnUnityMainThread = true;
+            // The consent callbacks below are delivered through the plugin's main-thread queue. That queue is normally
+            // created when the advert SDK starts, which here waits on those callbacks: create it now, or adverts never begin.
+            GoogleMobileAds.Common.MobileAdsEventExecutor.Initialize();
             // Ask where consent stands (a network call), show Google's form if this player needs to answer one, and only
             // then start the advert SDK. Offline or on an error, a consent given earlier still counts (CanRequestAds).
             ConsentInformation.Update(new ConsentRequestParameters { TagForUnderAgeOfConsent = false }, updateError =>

@@ -42,22 +42,69 @@ namespace Crosswind.Tests
             Assert.IsNotNull(GameState.SaveProblem(Whole, empty, Now), "an airport with nothing built");
         }
 
+        static string Encode(GameState state)
+        {
+#if UNITY_5_3_OR_NEWER
+            // This test assembly has no engine references (noEngineReferences), so there is no JSON reader here:
+            // the round-trip checks run in Tools/core-test.sh and are skipped inside the Editor.
+            Assert.Ignore("runs in Tools/core-test.sh"); return null;
+#else
+            return System.Text.Json.JsonSerializer.Serialize(state, new System.Text.Json.JsonSerializerOptions { IncludeFields = true });
+#endif
+        }
+
+        static GameState Decode(string json)
+        {
+#if UNITY_5_3_OR_NEWER
+            // This test assembly has no engine references (noEngineReferences), so there is no JSON reader here:
+            // the round-trip checks run in Tools/core-test.sh and are skipped inside the Editor.
+            Assert.Ignore("runs in Tools/core-test.sh"); return null;
+#else
+            return System.Text.Json.JsonSerializer.Deserialize<GameState>(json, new System.Text.Json.JsonSerializerOptions { IncludeFields = true });
+#endif
+        }
+
         [Test]
-        public void TheBackupWinsOverADamagedNewerCopy()
+        public void SaveSelectionChecksRealPayloadsBeforeConsideringTheClock()
         {
             string dir = System.IO.Path.Combine(System.IO.Path.GetTempPath(), "cw-pick-" + Guid.NewGuid().ToString("N"));
             System.IO.Directory.CreateDirectory(dir);
             try
             {
                 string path = System.IO.Path.Combine(dir, "save.json");
-                string good = Whole, bad = "{\"version\":999,\"savedAt\":1800000100.0,\"money\":17.0}";
+                var damaged = Saved(at: Now + 100);
+                damaged.levels.Clear();
+                damaged.levels.Add(new LevelEntry { id = "unknown-facility", level = 1 });
+                string good = Encode(Saved()), bad = Encode(damaged);
                 SaveFiles.Write(path, good);
-                SaveFiles.Write(path, bad);   // the damaged one is now the primary, the good one the backup
-                var picked = SaveFiles.ReadBest(path, t => t == good ? (GameState.SaveProblem(t, Saved(), Now) == null ? Now : (double?)null)
-                                                      : (GameState.SaveProblem(t, Saved(999, Now + 100, 17), Now) == null ? Now + 100 : (double?)null));
-                Assert.AreEqual(good, picked);
+                SaveFiles.Write(path, bad);
+                Assert.AreEqual(good, SaveFiles.ReadGame(path, Decode, out bool newer));
+                Assert.IsFalse(newer);
+
+                string ahead = Encode(Saved(at: Now + 30 * 86400));
+                SaveFiles.Write(path, good);
+                SaveFiles.Write(path, ahead);
+                Assert.AreEqual(ahead, SaveFiles.ReadGame(path, Decode, out newer));
+                Assert.IsFalse(newer);
+
+                SaveFiles.Write(path, Encode(Saved(version: GameState.SaveVersion + 1)));
+                Assert.AreEqual(ahead, SaveFiles.ReadGame(path, Decode, out newer));
+                Assert.IsTrue(newer, "the fallback can be read while writes are blocked");
             }
-            finally { try { System.IO.Directory.Delete(dir, true); } catch (Exception) { } }
+            finally { System.IO.Directory.Delete(dir, true); }
+        }
+
+        [Test]
+        public void AdoptingASavedAirportKeepsItsTimeAway()
+        {
+            var state = Saved(at: Now - 600);
+            state.levels.Add(new LevelEntry { id = "parking", level = 5 });
+            var sim = new Sim(state) { RealNow = () => Now };
+            sim.SettleLoadedSave(Now);
+            Assert.Greater(sim.AwayOwed, 0);
+            double owed = sim.AwayOwed;
+            sim.SettleLoadedSave(Now);
+            Assert.AreEqual(owed, sim.AwayOwed);
         }
 
         [Test]

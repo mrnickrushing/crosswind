@@ -305,10 +305,11 @@ namespace Crosswind.Core
             foreach (var c in State.contracts)
             {
                 if (State.time < c.nextArrival) continue;
+                c.waitingForSlot = false;
                 var r = Content.Routes[c.route];
                 if (!Active(r.Airline)) { c.nextArrival = State.time + 5; continue; }       // told to stay away for now
                 float pace = ScheduleRate(c);
-                if (pace <= 0) { c.nextArrival = State.time + UntilSlot(c.slot) + Rand() * 4; continue; }     // outside its slot: back when it opens
+                if (pace <= 0) { c.waitingForSlot = true; c.nextArrival = State.time + UntilSlot(c.slot) + Rand() * 4; continue; }     // outside its slot: back when it opens
                 double gap = 3600.0 / (ListedRate(c) * pace);
                 // Never more waiting than the tower can watch: a full pattern sends the next one round again.
                 if (State.flights.Count >= TowerSlots) { c.nextArrival = State.time + Math.Min(gap, 5); continue; }

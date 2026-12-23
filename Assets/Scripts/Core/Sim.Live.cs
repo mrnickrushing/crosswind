@@ -150,9 +150,13 @@ namespace Crosswind.Core
 
         // ------------------------------------------------------------------ today's tasks
 
-        /// <summary>The local day number (tests set the offset).</summary>
+        /// <summary>Calendar rewards turn over at UTC midnight in the game. Tests can shift the boundary.</summary>
         public static int UtcOffsetSeconds = 0;
-        public int Today { get { return (int)Math.Floor((RealNow() + UtcOffsetSeconds) / 86400.0); } }
+        int CalendarDay { get { return (int)Math.Floor((RealNow() + UtcOffsetSeconds) / 86400.0); } }
+        public int Today
+        {
+            get { return Math.Max(CalendarDay, Math.Max(Math.Max(State.taskDay, State.signInDay), Math.Max(State.adDay, State.shiftGemDay))); }
+        }
 
         void RollTasks()
         {

@@ -4,6 +4,12 @@ namespace Crosswind.Core
 {
     public sealed partial class Sim
     {
+        public void SettleLoadedSave(double now)
+        {
+            SettleClock();
+            SettleAway(State.savedAt, now);
+        }
+
         /// <summary>
         /// Called once when a save is loaded: no real-time timer may stand further ahead than it could have been set
         /// from now. A device whose date was ahead for a while (set wrong, or moved on and back) would otherwise leave

@@ -75,6 +75,11 @@ namespace Crosswind.Core
         public const string AdPass = "crosswind.adpass";
         public bool AdFree { get { return Owns(AdPass); } }
 
+        public static bool PurchaseResultMatches(string requested, string returned, string transaction)
+        {
+            return Product(requested) != null && requested == returned && !string.IsNullOrEmpty(transaction);
+        }
+
         /// <summary>Grants a purchase (idempotent per transaction). Returns false if it gave nothing (this transaction was
         /// already granted, or a one-time purchase already owned with its contents paid). A restore (<paramref name="restored"/>)
         /// brings back what is kept for good (the crew, the doubled income) but not a pack's gems: those come only with a
@@ -99,6 +104,8 @@ namespace Crosswind.Core
                 }
             }
             if (!string.IsNullOrEmpty(transaction)) { if (State.transactions.Contains(transaction)) return false; State.transactions.Add(transaction); }
+            if (!restored && !string.IsNullOrEmpty(transaction))
+                State.paidPurchases.Add(new PurchaseNote { product = product, transaction = transaction, at = RealNow(), status = PurchasePaid });
             if (!restored && !string.IsNullOrEmpty(transaction) && !State.purchaseLog.Exists(x => x.transaction == transaction)) LogPurchase(product, transaction, RealNow(), PurchasePaid);
             bool gave = false;
             if (p.Once && !State.owned.Contains(product)) { State.owned.Add(product); gave = true; }
@@ -191,7 +198,7 @@ namespace Crosswind.Core
         public string BeginPurchase(string product, IEnumerable<StoreReceipt> known = null)
         {
             if (Product(product) == null) return null;
-            string id = "a" + (++_attempts).ToString() + "-" + ((long)(RealNow() * 1000)).ToString();
+            string id = Guid.NewGuid().ToString("N");
             var pend = new PendingPurchase { product = product, since = RealNow(), attempt = id, knew = known != null };
             if (known != null)
                 foreach (var r in known)
@@ -202,7 +209,6 @@ namespace Crosswind.Core
             State.knewAtAttempt = pend.knew;
             return id;
         }
-        int _attempts;
 
         /// <summary>How many settled attempts are remembered.</summary>
         public const int SettledKept = 24;
@@ -252,9 +258,9 @@ namespace Crosswind.Core
         /// Pays out purchases this device started that the store charged but never reported back (a crash, a lost
         /// connection, Ask to Buy approved later). Returns the names of what arrived.
         /// The rule is one payout for each attempt, never more:
-        ///  - a receipt settles an attempt at once when it is certainly that attempt's or a later one's: not paid out here
-        ///    before, not in the store's list when the attempt began, and stamped at or after the moment it began (no
-        ///    allowance: a receipt stamped even seconds earlier may be another order). The oldest attempt takes the oldest;
+        ///  - a receipt stamped at or after an attempt can settle it if it was unseen when the order began and
+        ///    no other pending attempt can use it. A complete batch can settle all overlapping attempts together;
+        ///  - while a native callback is outstanding for a product, its orders wait for that explicit answer;
         ///  - a receipt stamped up to <see cref="ClockSlack"/> BEFORE the attempt is ambiguous: this phone's clock may run
         ///    fast, or it is an earlier order (another device, a second try). It is left alone while the attempt's own
         ///    receipt could still come. Only after <see cref="AmbiguousWait"/> with nothing better does it settle the
@@ -263,7 +269,7 @@ namespace Crosswind.Core
         ///    in the purchase record (<see cref="PurchaseLog"/>) with its reference, for the player and support to see.
         /// Anything older is another phone's history and is neither paid nor recorded here.
         /// </summary>
-        public List<string> ReconcilePurchases(IEnumerable<StoreReceipt> receipts)
+        public List<string> ReconcilePurchases(IEnumerable<StoreReceipt> receipts, string buyingProduct = null)
         {
             var got = new List<string>();
             if (receipts == null) return got;
@@ -275,21 +281,53 @@ namespace Crosswind.Core
             var taken = new HashSet<string>();
             foreach (var pend in pend0)                                         // receipts that are certainly this attempt's or later
             {
+                if (pend.product == buyingProduct) continue;
                 foreach (var r in list)
                 {
                     if (!Candidate(pend, r, taken) || r.At < pend.since) continue;
+                    if (State.pending.Exists(x => x != pend && r.At >= x.since && Candidate(x, r, taken))) continue;
                     taken.Add(r.Transaction);
                     if (Grant(r.Product, r.Transaction, attempt: pend.attempt)) { got.Add(Product(r.Product).Name); LogPurchase(r, PurchasePaid); }
                     else Settle(pend.attempt, r.Transaction);     // owned already, its contents paid
                     break;
                 }
             }
+            // On relaunch, several approved orders may have the same receipt time. Only settle a shared
+            // batch when every remaining attempt for this product can be paired with a distinct receipt.
+            foreach (var product in Products)
+            {
+                if (product.Id == buyingProduct) continue;
+                var batch = new List<(PendingPurchase Attempt, StoreReceipt Receipt)>();
+                var reserved = new HashSet<string>(taken);
+                for (int i = pend0.Length - 1; i >= 0; i--)
+                {
+                    var pend = pend0[i];
+                    if (pend.product != product.Id || !State.pending.Contains(pend)) continue;
+                    int match = list.FindLastIndex(r => r.At >= pend.since && Candidate(pend, r, reserved));
+                    if (match < 0) { batch.Clear(); break; }
+                    var receipt = list[match];
+                    reserved.Add(receipt.Transaction);
+                    batch.Add((pend, receipt));
+                }
+                foreach (var pair in batch)
+                {
+                    var receipt = pair.Receipt;
+                    taken.Add(receipt.Transaction);
+                    if (Grant(receipt.Product, receipt.Transaction, attempt: pair.Attempt.attempt))
+                    {
+                        got.Add(product.Name);
+                        LogPurchase(receipt, PurchasePaid);
+                    }
+                    else Settle(pair.Attempt.attempt, receipt.Transaction);
+                }
+            }
             foreach (var pend in pend0)                                         // then the ambiguous ones, for attempts that have waited
             {
-                if (!State.pending.Contains(pend) || now - pend.since < AmbiguousWait) continue;
+                if (pend.product == buyingProduct || !State.pending.Contains(pend) || now - pend.since < AmbiguousWait) continue;
                 foreach (var r in list)
                 {
                     if (!Candidate(pend, r, taken) || r.At < pend.since - ClockSlack) continue;
+                    if (State.pending.Exists(x => x != pend && r.At >= x.since - ClockSlack && Candidate(x, r, taken))) continue;
                     taken.Add(r.Transaction);
                     if (Grant(r.Product, r.Transaction, attempt: pend.attempt)) { got.Add(Product(r.Product).Name); LogPurchase(r, PurchaseLate); }
                     else Settle(pend.attempt, r.Transaction);
@@ -311,7 +349,7 @@ namespace Crosswind.Core
                 if (State.knownAtAttempt.Contains(r.Transaction)) continue;                       // it was there before the attempt began
                 LogPurchase(r, PurchaseUnmatched);
             }
-            State.pending.RemoveAll(x => now - x.since > PendingFor);
+            State.pending.RemoveAll(x => x.product != buyingProduct && now - x.since > PendingFor);
             return got;
         }
 
@@ -320,17 +358,34 @@ namespace Crosswind.Core
         /// afterwards is still paid, once, into the save they chose.</summary>
         public static void CarryPurchases(GameState from, GameState to)
         {
-            if (from == null || to == null || ReferenceEquals(from, to)) return;
+            CarryPurchases(from, new Sim(to));
+        }
+
+        public static void CarryPurchases(GameState from, Sim destination)
+        {
+            var to = destination.State;
+            if (from == null || ReferenceEquals(from, to)) return;
+            foreach (var paid in from.paidPurchases)
+                CarryPaid(paid, destination);
+            // Older saves only have the recent purchase record with both product and transaction.
+            for (int i = from.purchaseLog.Count - 1; i >= 0; i--)
+                CarryPaid(from.purchaseLog[i], destination);
             foreach (var p in from.pending)
-                if (p != null && !to.pending.Exists(x => x.attempt == p.attempt)) to.pending.Add(p);
+                if (p != null && !to.settled.Exists(x => x.attempt == p.attempt) && !to.pending.Exists(x => x.attempt == p.attempt)) to.pending.Add(p);
             if (from.lastAttemptAt > to.lastAttemptAt) { to.lastAttemptAt = from.lastAttemptAt; to.knownAtAttempt = new List<string>(from.knownAtAttempt); to.knewAtAttempt = from.knewAtAttempt; }
             // What this device already paid out is not "unmatched" in the save taken over: it is remembered as seen.
             foreach (var n in from.purchaseLog)
                 if (n != null && n.status != PurchaseUnmatched && !string.IsNullOrEmpty(n.transaction) && !to.knownAtAttempt.Contains(n.transaction)) to.knownAtAttempt.Add(n.transaction);
             foreach (var d in from.settled)
-                if (d != null && !to.settled.Exists(x => x.attempt == d.attempt)) to.settled.Add(d);
+                if (d != null) destination.Settle(d.attempt, d.transaction);
             foreach (var n in from.purchaseLog)
                 if (n != null && n.status == PurchaseUnmatched && !to.purchaseLog.Exists(x => x.transaction == n.transaction)) to.purchaseLog.Add(n);
+        }
+
+        static void CarryPaid(PurchaseNote paid, Sim destination)
+        {
+            if (paid == null || paid.status == PurchaseUnmatched || string.IsNullOrEmpty(paid.transaction)) return;
+            destination.Grant(paid.product, paid.transaction, attempt: "");
         }
 
         public const int PurchasePaid = 1, PurchaseLate = 2, PurchaseUnmatched = 3;

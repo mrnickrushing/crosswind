@@ -43,8 +43,8 @@ namespace Crosswind.Core
 
         public static EventDef EventById(string id) { return Events.Find(e => e.Id == id); }
 
-        /// <summary>Weeks since the epoch, turning over on Monday at local midnight.</summary>
-        public int Week { get { return (int)Math.Floor((Today + 3) / 7.0); } }
+        /// <summary>Weeks since the epoch, turning over on Monday at UTC midnight.</summary>
+        public int Week { get { return Math.Max((int)Math.Floor((Today + 3) / 7.0), Math.Max(State.eventWeek, State.boardWeek)); } }
         static EventDef EventOfWeek(int week) { return Events[((week % Events.Count) + Events.Count) % Events.Count]; }
         public EventDef CurrentEvent
         {
@@ -105,13 +105,27 @@ namespace Crosswind.Core
             State.eventId = EventOfWeek(Week).Id;
         }
 
+        double _eventIdleRate, _eventRateUntil;
+        int _eventRateWeek = int.MinValue;
+
+        double EventIncomeMinute()
+        {
+            if (_eventRateWeek != State.eventWeek || State.time >= _eventRateUntil)
+            {
+                _eventIdleRate = IdleRate();
+                _eventRateUntil = State.time + 1;
+                _eventRateWeek = State.eventWeek;
+            }
+            return Math.Max(60 * Map.IncomeScale, Math.Max(State.incomeRate, _eventIdleRate) * 60);
+        }
+
         void CountEvent(string kind, double n)
         {
             RollEvent();
             var e = CurrentEvent;
             if (e.Counts == kind) State.eventProgress += n;
             else if ((e.Counts == "earnMinutes" && kind == "earn") || (e.Counts == "cargoMinutes" && kind == "cargo"))
-                State.eventProgress += n / Math.Max(60 * Map.IncomeScale, Math.Max(State.incomeRate, IdleRate()) * 60);   // money, in minutes of this airport's income
+                State.eventProgress += n / EventIncomeMinute();   // money, in minutes of this airport's income
         }
 
         /// <summary>Milestones reached but not yet claimed.</summary>

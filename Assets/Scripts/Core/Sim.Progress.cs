@@ -193,7 +193,7 @@ namespace Crosswind.Core
         public static readonly string[] CareerFields =
         {
             "version", "savedAt", "gems", "nextFlightId", "goals", "seed", "map", "wings", "mapsRun", "researched", "research",
-            "boostUntil", "adDay", "adCount", "freeBoostAt", "achievements", "owned", "transactions", "pending", "settled", "purchaseLog", "lastAttemptAt", "knewAtAttempt", "knownAtAttempt", "oncePaid", "oncePaidSet", "tutorialDone",
+            "boostUntil", "adDay", "adCount", "freeBoostAt", "achievements", "owned", "transactions", "paidPurchases", "pending", "settled", "purchaseLog", "lastAttemptAt", "knewAtAttempt", "knownAtAttempt", "oncePaid", "oncePaidSet", "tutorialDone",
             "tutorialStep", "livery", "incidentSeed", "lastIncident", "incidentsDecided", "incidentLog", "taskDay", "tasks",
             "upgradesBought", "signInDay", "signInStreak", "eventWeek", "eventClaimed", "eventId", "eventProgress", "sessionEarned",
             "crew", "duty", "crates", "cratesOpened", "sinceEpic", "playerName", "playerIcon", "gifts", "resurfaced", "ambitionsDone",

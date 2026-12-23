@@ -57,6 +57,22 @@ namespace Crosswind.Core
             return best;
         }
 
+        /// <summary>Chooses the newest structurally valid save and detects copies written by a newer build.</summary>
+        public static string ReadGame(string path, Func<string, GameState> decode, out bool newerVersion)
+        {
+            bool newer = false;
+            var best = ReadBest(path, json =>
+            {
+                var trimmed = json.Trim();
+                if (!trimmed.StartsWith("{") || !trimmed.EndsWith("}")) return null;
+                var state = decode(trimmed);
+                if (GameState.IsNewerSave(json, state)) newer = true;
+                return GameState.SaveProblem(json, state, double.MaxValue) == null ? state.savedAt : (double?)null;
+            });
+            newerVersion = newer;
+            return best;
+        }
+
         /// <summary>Removes the save and both of its other copies.</summary>
         public static void Delete(string path)
         {

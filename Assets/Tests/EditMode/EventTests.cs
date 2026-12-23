@@ -1,3 +1,4 @@
+using System;
 using System.Linq;
 using Crosswind.Core;
 using NUnit.Framework;
@@ -28,6 +29,52 @@ namespace Crosswind.Tests
                 foreach (var (f, j) in s.Waiting.ToList()) s.Dispatch(f.id, j.service);
                 s.Tick(0.5f);
             }
+        }
+
+        [Test]
+        public void ClockRollbackKeepsWeeklyProgressAndDailyClaims()
+        {
+            var s = InWeekOf("storm");
+            s.RealNow = () => _clock;
+            s.Tick(0.25f);
+            int day = s.Today, week = s.Week;
+            s.State.eventProgress = Sim.EventById("storm").Targets[1];
+            Assert.Greater(s.ClaimEvent(), 0);
+            Assert.Greater(s.ClaimSignIn(), 0);
+            var task = s.State.tasks[0];
+            task.claimed = true;
+
+            _clock -= 7 * 86400;
+            var loaded = new Sim(s.State) { RealNow = () => _clock };
+            loaded.Tick(0.25f);
+            Assert.AreEqual(day, loaded.Today);
+            Assert.AreEqual(week, loaded.Week);
+            Assert.AreSame(task, loaded.State.tasks[0]);
+            Assert.AreEqual(1, loaded.State.eventClaimed);
+            Assert.AreEqual(1, loaded.EventWaiting);
+            Assert.AreEqual(0, loaded.ClaimSignIn());
+            _clock += 8 * 86400;
+            Assert.IsTrue(loaded.SignInReady);
+        }
+
+        [Test]
+        public void GoldenWeekRefreshesItsParkingIncomeBaseline()
+        {
+            var s = InWeekOf("gold");
+            s.State.contracts.Clear();
+            s.State.levels.Add(new LevelEntry { id = "parking", level = 10 });
+            s.Tick(0.25f);
+            double initial = s.State.eventProgress;
+            s.State.levels.Find(l => l.id == "parking").level = 100;
+            s.Tick(0.25f);
+            double cachedStep = s.State.eventProgress - initial;
+            Run(s, 2);
+            initial = s.State.eventProgress;
+            double minute = Math.Max(60 * s.Map.IncomeScale, Math.Max(s.State.incomeRate, s.IdleRate()) * 60);
+            double expected = s.ParkingRate * 0.25 / minute;
+            s.Tick(0.25f);
+            Assert.Greater(cachedStep, expected);
+            Assert.AreEqual(expected, s.State.eventProgress - initial, 1e-6);
         }
 
         [Test]

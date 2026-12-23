@@ -44,7 +44,7 @@ namespace Crosswind.Core
 
         /// <summary>This week's three on offer (ids), drawn the first time the week is looked at and then kept.</summary>
         public List<string> RecruitBoard { get { EnsureBoard(); return State.board; } }
-        /// <summary>Seconds until the board changes (Monday at local midnight, with the weekly event).</summary>
+        /// <summary>Seconds until the board changes (Monday at UTC midnight, with the weekly event).</summary>
         public double RecruitLeft { get { return EventLeft; } }
 
         void EnsureBoard()

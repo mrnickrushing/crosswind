@@ -46,9 +46,12 @@ namespace Crosswind.Core
 
         /// <summary>A new week: tiers reached last week and not claimed are kept to claim (<see cref="CoopCarry"/>), then
         /// the count starts again.</summary>
+        public int CoopCalendarWeek { get { return (int)Math.Floor((RealNow() + 3 * 86400.0) / (7 * 86400.0)); } }
+        public int CoopWeek { get { return Math.Max(CoopCalendarWeek, State.coopWeek); } }
+
         void RollCoop()
         {
-            if (State.coopWeek == Week) return;
+            if (State.coopWeek == CoopWeek) return;
             if (State.coopWeek >= 0)
             {
                 int earned = Math.Max(State.coopEarned, ReachedNow());
@@ -62,7 +65,7 @@ namespace Crosswind.Core
                 // count, and friends' totals only include it once it has arrived.
                 State.coopPrevOwed = State.coopPassengers > 0 || State.coopBestStreak > 0;
             }
-            State.coopWeek = Week; State.coopPassengers = 0; State.coopFriends = 0; State.coopMembers = 1; State.coopClaimed = 0; State.coopEarned = 0;
+            State.coopWeek = CoopWeek; State.coopPassengers = 0; State.coopFriends = 0; State.coopMembers = 1; State.coopClaimed = 0; State.coopEarned = 0;
             State.coopStreak = 0; State.coopBestStreak = 0; State.coopFriendStreak = 0; State.coopStreakBy = ""; State.coopTopName = ""; State.coopTopPassengers = 0;
             State.coopPairClaimed = 0; State.coopPairEarned = 0;
         }
@@ -197,7 +200,7 @@ namespace Crosswind.Core
         {
             RollCoop();
             week = State.coopPrevWeek; passengers = State.coopPrevMine; streak = State.coopPrevBest;
-            if (State.coopPrevOwed && State.coopPrevWeek != Week - 1) State.coopPrevOwed = false;     // too old for any server to take
+            if (State.coopPrevOwed && State.coopPrevWeek != CoopWeek - 1) State.coopPrevOwed = false;     // too old for any server to take
             return State.coopPrevOwed;
         }
 
@@ -247,7 +250,7 @@ namespace Crosswind.Core
         public bool SetCoopGroup(int week, long total, long mine, int members, int myStreak, int friendStreak, string streakBy, string topName, long topPassengers)
         {
             RollCoop();
-            if (week != Week) return false;
+            if (week != CoopWeek) return false;
             State.coopBestStreak = Math.Max(State.coopBestStreak, Math.Max(0, myStreak));
             State.coopFriendStreak = Math.Max(0, friendStreak);
             State.coopStreakBy = friendStreak > 0 ? streakBy ?? "" : "";

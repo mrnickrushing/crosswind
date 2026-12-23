@@ -17,6 +17,21 @@ namespace Crosswind.Tests
         }
 
         [Test]
+        public void PrivacyOptionsInvalidateCachedAndInFlightAds()
+        {
+            var consent = new AdConsent();
+            int old = consent.Revision;
+            Assert.IsTrue(consent.Allows(old, true));
+            consent.Open();
+            Assert.IsFalse(consent.Allows(old, true));
+            Assert.IsFalse(consent.Allows(consent.Revision, true));
+            consent.Close();
+            Assert.IsFalse(consent.Allows(old, true), "a load from before the form stays stale");
+            Assert.IsFalse(consent.Allows(consent.Revision, false));
+            Assert.IsTrue(consent.Allows(consent.Revision, true));
+        }
+
+        [Test]
         public void TheTimeWarpPreviewIsWhatTheWarpDoes()
         {
             var s = Airport();
@@ -225,6 +240,58 @@ namespace Crosswind.Tests
         }
 
         [Test]
+        public void RecoveryWaitsForExplicitAnswersWhenOrdersOverlap()
+        {
+            var s = Airport();
+            const string product = "crosswind.gems.small";
+            string first = s.BeginPurchase(product);
+            _clock += 1;
+            string second = s.BeginPurchase(product);
+            var receipt = new StoreReceipt(product, "second", ++_clock);
+            Assert.IsEmpty(s.ReconcilePurchases(new[] { receipt }));
+            Assert.IsEmpty(s.ReconcilePurchases(new[] { receipt }, product));
+            Assert.IsTrue(Sim.PurchaseResultMatches(product, receipt.Product, receipt.Transaction));
+            Assert.IsFalse(Sim.PurchaseResultMatches("crosswind.warp", receipt.Product, receipt.Transaction));
+            Assert.IsTrue(s.Grant(product, "second", attempt: second));
+            Assert.IsTrue(s.Grant(product, "first", attempt: first));
+            Assert.AreEqual(160, s.State.gems);
+        }
+
+        [Test]
+        public void RelaunchRecoversACompleteBatchOfOverlappingOrders()
+        {
+            var s = Airport();
+            const string product = "crosswind.gems.small";
+            s.BeginPurchase(product);
+            s.BeginPurchase(product);
+            var first = new StoreReceipt(product, "first", ++_clock);
+            var second = new StoreReceipt(product, "second", _clock);
+            Assert.IsEmpty(s.ReconcilePurchases(new[] { second }));
+            Assert.AreEqual(2, s.ReconcilePurchases(new[] { second, first }).Count);
+            Assert.AreEqual(160, s.State.gems);
+            Assert.IsFalse(s.HasPendingPurchases);
+        }
+
+        [Test]
+        public void PaidOrdersMissingFromTheChosenSaveCarryExactlyOnce()
+        {
+            var here = Airport();
+            const string product = "crosswind.gems.small";
+            var attempt = here.BeginPurchase(product);
+            var cloud = GameState.New();
+            cloud.pending.Add(here.State.pending[0]);
+            here.Grant(product, "paid", attempt: attempt);
+            here.State.purchaseLog.Clear(); // the recent history may have rolled over
+            int gems = cloud.gems;
+            Sim.CarryPurchases(here.State, cloud);
+            Sim.CarryPurchases(here.State, cloud);
+            var there = new Sim(cloud);
+            Assert.AreEqual(gems + 80, cloud.gems);
+            Assert.IsFalse(there.HasPendingPurchases);
+            Assert.IsFalse(there.Grant(product, "paid", attempt: attempt));
+        }
+
+        [Test]
         public void AnAnswerThatComesAfterItsReceiptWasPaidGivesNothingMore()
         {
             var s = Airport();
@@ -343,7 +410,7 @@ namespace Crosswind.Tests
             Assert.IsFalse(there.HasPendingPurchases);
             Assert.AreEqual(0, there.ReconcilePurchases(new[] { new StoreReceipt("crosswind.gems.small", "tx-1", _clock) }).Count);
             Sim.CarryPurchases(here.State, cloud);
-            Assert.AreEqual(1, cloud.pending.Count, "carried again it is the same attempt, not a second one");
+            Assert.AreEqual(0, cloud.pending.Count, "carrying again does not reopen a settled attempt");
         }
 
         [Test]

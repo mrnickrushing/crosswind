@@ -45,7 +45,9 @@ namespace Crosswind.Tests
         static string Encode(GameState state)
         {
 #if UNITY_5_3_OR_NEWER
-            return UnityEngine.JsonUtility.ToJson(state);
+            // This test assembly has no engine references (noEngineReferences), so there is no JSON reader here:
+            // the round-trip checks run in Tools/core-test.sh and are skipped inside the Editor.
+            Assert.Ignore("runs in Tools/core-test.sh"); return null;
 #else
             return System.Text.Json.JsonSerializer.Serialize(state, new System.Text.Json.JsonSerializerOptions { IncludeFields = true });
 #endif
@@ -54,7 +56,9 @@ namespace Crosswind.Tests
         static GameState Decode(string json)
         {
 #if UNITY_5_3_OR_NEWER
-            return UnityEngine.JsonUtility.FromJson<GameState>(json);
+            // This test assembly has no engine references (noEngineReferences), so there is no JSON reader here:
+            // the round-trip checks run in Tools/core-test.sh and are skipped inside the Editor.
+            Assert.Ignore("runs in Tools/core-test.sh"); return null;
 #else
             return System.Text.Json.JsonSerializer.Deserialize<GameState>(json, new System.Text.Json.JsonSerializerOptions { IncludeFields = true });
 #endif

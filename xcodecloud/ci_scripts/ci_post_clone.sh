@@ -16,6 +16,10 @@ test -d "$TMP/x/ios/Unity-iPhone.xcodeproj"
 rm -rf "$HERE/Unity-iPhone.xcodeproj"
 cp -R "$TMP/x/ios/." "$HERE/"
 rm -rf "$TMP"
+# Apple's builders don't resolve Swift packages on their own: they need the pinned versions beside the project.
+# Unity's export carries none, so the pins from the last good build are kept next to this script.
+SPM="$HERE/Unity-iPhone.xcodeproj/project.xcworkspace/xcshareddata/swiftpm"
+mkdir -p "$SPM" && cp "$HERE/ci_scripts/Package.resolved" "$SPM/Package.resolved"
 PLIST="$HERE/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleVersion $CI_BUILD_NUMBER" "$PLIST"
 /usr/libexec/PlistBuddy -c "Add :ITSAppUsesNonExemptEncryption bool false" "$PLIST" 2>/dev/null || /usr/libexec/PlistBuddy -c "Set :ITSAppUsesNonExemptEncryption false" "$PLIST"

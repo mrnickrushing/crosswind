@@ -21,6 +21,9 @@ rm -rf "$TMP"
 SPM="$HERE/Unity-iPhone.xcodeproj/project.xcworkspace/xcshareddata/swiftpm"
 mkdir -p "$SPM" && cp "$HERE/ci_scripts/Package.resolved" "$SPM/Package.resolved"
 PLIST="$HERE/Info.plist"
-/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $CI_BUILD_NUMBER" "$PLIST"
+# Xcode Cloud counts its builds from 1, but TestFlight already holds higher numbers from the earlier build
+# machines. The offset keeps every cloud build above them.
+BUILD=$((CI_BUILD_NUMBER + 100))
+/usr/libexec/PlistBuddy -c "Set :CFBundleVersion $BUILD" "$PLIST"
 /usr/libexec/PlistBuddy -c "Add :ITSAppUsesNonExemptEncryption bool false" "$PLIST" 2>/dev/null || /usr/libexec/PlistBuddy -c "Set :ITSAppUsesNonExemptEncryption false" "$PLIST"
-echo "version $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PLIST") build $CI_BUILD_NUMBER"
+echo "version $(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$PLIST") build $BUILD (cloud run $CI_BUILD_NUMBER)"

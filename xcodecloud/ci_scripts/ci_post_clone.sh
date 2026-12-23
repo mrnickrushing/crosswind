@@ -13,6 +13,10 @@ shasum -a 256 "$TMP/ios-xcode.zip"
 unzip -q "$TMP/ios-xcode.zip" -d "$TMP/x"
 test -d "$TMP/x/ios/Unity-iPhone.xcodeproj"
 [ -f "$TMP/x/ios/EXPORT.json" ] && cat "$TMP/x/ios/EXPORT.json" || true
+# The export must never bring its own build scripts or package pins: those are the reviewed ones in this folder.
+rm -rf "$TMP/x/ios/ci_scripts"
+# shortcut: builds whatever export is published as ios-latest (only repo writers can publish one); pin the zip's
+# SHA-256 and source commit in this folder if exports ever come from more than one machine.
 rm -rf "$HERE/Unity-iPhone.xcodeproj"
 cp -R "$TMP/x/ios/." "$HERE/"
 rm -rf "$TMP"

@@ -5,6 +5,26 @@ namespace Crosswind.Core
     /// <summary>What a watched advert can pay for. Always the player's choice, never shown unasked.</summary>
     public enum AdReward { Double, Boost }
 
+    /// <summary>A privacy form invalidates adverts requested under the previous choices.</summary>
+    public sealed class AdConsent
+    {
+        public int Revision { get; private set; }
+        public bool Editing { get; private set; }
+
+        public void Open()
+        {
+            Revision++;
+            Editing = true;
+        }
+
+        public void Close() { Editing = false; }
+
+        public bool Allows(int revision, bool canRequest)
+        {
+            return canRequest && !Editing && revision == Revision;
+        }
+    }
+
     /// <summary>
     /// Rewarded adverts: the only way to double (the time away paid twice over, half an hour of double income) short
     /// of the Golden Runway purchase, a few times a day. The rules are here; showing the advert is <c>Game/Platform/Ads</c>.

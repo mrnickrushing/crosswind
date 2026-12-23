@@ -46,6 +46,11 @@ namespace Crosswind.Core
     /// </summary>
     public static class CloudRules
     {
+        public static bool SameSlot(string player, string revision, string currentPlayer, string currentRevision)
+        {
+            return !string.IsNullOrEmpty(player) && revision != null && player == currentPlayer && revision == currentRevision;
+        }
+
         public static CloudStep Decide(bool haveLocal, CloudMeta cloud, string me, double seen, bool unseen = false)
         {
             if (cloud == null) return CloudStep.Upload;

@@ -1,4 +1,5 @@
 using System;
+using Crosswind.Core;
 using UnityEngine;
 #if (UNITY_IOS || UNITY_ANDROID) && !UNITY_EDITOR
 using GoogleMobileAds.Api;
@@ -33,6 +34,8 @@ namespace Crosswind.Game
         static float _retryAt, _startAfter;
 #if (UNITY_IOS || UNITY_ANDROID) && !UNITY_EDITOR
         static RewardedAd _ad;
+        static int _adRevision;
+        static readonly AdConsent Consent = new AdConsent();
 #endif
 
         /// <summary>An advert is loaded and can be shown this moment.</summary>
@@ -43,7 +46,7 @@ namespace Crosswind.Game
 #if UNITY_EDITOR
                 return true;
 #elif UNITY_IOS || UNITY_ANDROID
-                return _ad != null && _ad.CanShowAd();
+                return _ad != null && Consent.Allows(_adRevision, ConsentInformation.CanRequestAds()) && _ad.CanShowAd();
 #else
                 return false;
 #endif
@@ -83,7 +86,7 @@ namespace Crosswind.Game
         }
 
 #if (UNITY_IOS || UNITY_ANDROID) && !UNITY_EDITOR
-        static bool _sdk;
+        static bool _sdk, _initialized;
         /// <summary>Starts the advert SDK once consent allows adverts to be requested (never before).</summary>
         static void Begin()
         {
@@ -93,7 +96,7 @@ namespace Crosswind.Game
             MobileAds.SetiOSAppPauseOnBackground(true);
 #endif
             MobileAds.SetRequestConfiguration(new RequestConfiguration { MaxAdContentRating = MaxAdContentRating.G });      // family-safe adverts only
-            MobileAds.Initialize(_ => Load());
+            MobileAds.Initialize(_ => { _initialized = true; Load(); });
         }
 #endif
 
@@ -114,11 +117,16 @@ namespace Crosswind.Game
         public static void ShowPrivacyOptions(Action<string> done)
         {
 #if (UNITY_IOS || UNITY_ANDROID) && !UNITY_EDITOR
+            if (Consent.Editing) { done("The privacy choices are already open."); return; }
+            Consent.Open();
+            _ad?.Destroy();
+            _ad = null;
             ConsentForm.ShowPrivacyOptionsForm(error =>
             {
-                if (error != null) { done("Couldn't open the privacy choices. Try again in a moment."); return; }
+                Consent.Close();
                 Begin();
-                done(null);
+                Load();
+                done(error == null ? null : "Couldn't open the privacy choices. Try again in a moment.");
             });
 #else
             done(null);
@@ -136,15 +144,23 @@ namespace Crosswind.Game
 #if (UNITY_IOS || UNITY_ANDROID) && !UNITY_EDITOR
         static void Load()
         {
-            if (_loading || !ConsentInformation.CanRequestAds()) return;
+            int revision = Consent.Revision;
+            if (!_initialized || _loading || _ad != null || !Consent.Allows(revision, ConsentInformation.CanRequestAds())) return;
             _loading = true; _retryAt = 0;
             var request = new AdRequest();
             request.Extras.Add("npa", "1");       // non-personalised: no tracking
             RewardedAd.Load(RewardedUnit, request, (ad, error) =>
             {
                 _loading = false;
+                if (!Consent.Allows(revision, ConsentInformation.CanRequestAds()))
+                {
+                    ad?.Destroy();
+                    Load();
+                    return;
+                }
                 if (error != null || ad == null) { _retryAt = Time.unscaledTime + 60; return; }
                 _ad = ad;
+                _adRevision = revision;
             });
         }
 #endif

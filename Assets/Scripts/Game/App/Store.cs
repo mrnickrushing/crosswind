@@ -58,7 +58,12 @@ namespace Crosswind.Game
             Account.Changed -= OnAccount; Account.Changed += OnAccount;
         }
 
-        static void OnAccount() { Current.Identify(Account.SignedIn ? Account.UserId : null); }
+        static void OnAccount()
+        {
+            _ask++;
+            _asking = false;
+            Current.Identify(Account.SignedIn ? Account.UserId : null);
+        }
 
         /// <summary>The test store is in use (the Editor): purchases are pretend.</summary>
         public static bool Testing { get { return Current is TestStore; } }
@@ -68,10 +73,11 @@ namespace Crosswind.Game
         /// price only in the test store, where nothing is charged).</summary>
         public static string Price(ProductDef p) { var s = Current.Price(p.Id); return !string.IsNullOrEmpty(s) ? s : Testing ? p.FallbackPrice : "..."; }
 
-        /// <summary>The purchase under way (null: none) and when it started. Only that attempt's answer frees the shop, and
-        /// an answer that never comes frees it after <see cref="AnswerWait"/> seconds: the attempt stays noted, so if the
-        /// App Store did charge, the purchase is delivered when its receipt turns up (Reconcile).</summary>
+        /// <summary>The purchase under way (null: none) and when it began. Its answer frees the shop; an answer that never
+        /// comes frees it after <see cref="AnswerWait"/> seconds instead of locking it until the app is restarted. The
+        /// attempt stays noted, and a late answer for another product is told apart by the product it names.</summary>
         static string _buying; static float _buyingAt;
+        static string _buyingProduct;
         public const float AnswerWait = 90f;
         public static bool Buying { get { return _buying != null && Time.realtimeSinceStartup - _buyingAt < AnswerWait; } }
 
@@ -99,6 +105,7 @@ namespace Crosswind.Game
 
         static void Open(ProductDef p, List<StoreReceipt> known, Action<bool, string> done)
         {
+            if (!Available || Buying) { done(false, "The shop is busy. Try again in a moment."); return; }
             var sim = GameRoot.Home;
             if (p.Once && sim.Owns(p.Id)) { done(false, "You already own this"); return; }
             string attempt = sim.BeginPurchase(p.Id, known);
@@ -107,14 +114,16 @@ namespace Crosswind.Game
             if (!GameRoot.Instance.Save(true))
             {
                 sim.EndAttempt(attempt);
-                done(false, "Couldn't save your airport, so nothing was bought. Free some space on this device and try again.");
+                done(false, SaveSystem.NewerVersion
+                    ? "Update Crosswind to save your airport before buying."
+                    : "Couldn't save your airport, so nothing was bought. Free some space on this device and try again.");
                 return;
             }
-            _buying = attempt; _buyingAt = Time.realtimeSinceStartup;
+            _buying = attempt; _buyingProduct = p.Id; _buyingAt = Time.realtimeSinceStartup;
             Telemetry.Track("Purchase.started", ("Purchase.product", p.Id));
             Current.Purchase(p.Id, (outcome, txOrMessage) =>
             {
-                if (_buying == attempt) _buying = null;
+                if (_buying == attempt) { _buying = null; _buyingProduct = null; }
                 bool ok = false; string msg;
                 switch (outcome)
                 {
@@ -133,10 +142,10 @@ namespace Crosswind.Game
                     default:        // the App Store may still have charged (a dropped connection, Ask to Buy): keep watching
                         msg = txOrMessage;
                         Telemetry.Track("Purchase.failed", ("Purchase.product", p.Id), ("Purchase.reason", FailureKind(txOrMessage)));
-                        Reconcile();
                         break;
                 }
                 GameRoot.Instance.Save();
+                Reconcile();
                 done(ok, msg);
             });
         }
@@ -187,7 +196,7 @@ namespace Crosswind.Game
         {
             var sim = GameRoot.Home;
             if (sim == null || !sim.WatchingReceipts || receipts == null) return;
-            var got = sim.ReconcilePurchases(receipts);
+            var got = sim.ReconcilePurchases(receipts, _buyingProduct);
             GameRoot.Instance.Save();
             if (got.Count > 0) Telemetry.Track("Purchase.reconciled", ("Purchase.count", got.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)));
             if (got.Count > 0 && Hud.Instance != null) Hud.Instance.Toast("Your purchase arrived: " + string.Join(", ", got));
@@ -232,12 +241,25 @@ namespace Crosswind.Game
         Purchases _purchases;
         bool _booted;                               // Purchases configures itself in its Start(); calls before that fail
         string _pendingUser; bool _hasPendingUser;  // Identify() before boot
-        float _pricesAskedAt = -999;
+        float _pricesAskedAt = -999, _identityRetryAt, _purchasingAt;
+        int _purchaseCall;
         readonly Dictionary<string, string> _prices = new Dictionary<string, string>();
-        bool _loaded;
+        bool _loaded, _identifying, _identityFailed, _purchasing;
+        int _identityRevision, _receiptRevision;
+        readonly List<Action<List<StoreReceipt>>> _receiptReaders = new List<Action<List<StoreReceipt>>>();
+        bool IdentityReady { get { return _booted && !_hasPendingUser && !_identifying && !_identityFailed; } }
 
         /// <summary>Asks again for the products while they haven't arrived (the first try can be offline).</summary>
-        public bool Ready { get { if (!_loaded && _booted && Time.realtimeSinceStartup - _pricesAskedAt > 15) LoadPrices(); return _loaded; } }
+        public bool Ready
+        {
+            get
+            {
+                float now = Time.realtimeSinceStartup;
+                if (_identityFailed && !_identifying && now >= _identityRetryAt) Identify(_pendingUser);
+                if (!_loaded && _booted && now - _pricesAskedAt > 15) LoadPrices();
+                return _loaded && IdentityReady;
+            }
+        }
 
         sealed class Boot : MonoBehaviour
         {
@@ -255,9 +277,10 @@ namespace Crosswind.Game
         /// <summary>Transactions the App Store delivers again at launch (after a crash mid-purchase) arrive here.</summary>
         sealed class Listener : Purchases.UpdatedCustomerInfoListener
         {
+            public RevenueCatStore Store;
             public override void CustomerInfoReceived(Purchases.CustomerInfo info)
             {
-                if (GameRoot.Home != null && GameRoot.Home.WatchingReceipts) Crosswind.Game.Store.Deliver(ToReceipts(info));
+                if (Store.IdentityReady && GameRoot.Home != null && GameRoot.Home.WatchingReceipts) Crosswind.Game.Store.Deliver(ToReceipts(info));
             }
         }
 
@@ -283,7 +306,9 @@ namespace Crosswind.Game
             s._purchases.revenueCatAPIKeyGoogle = GoogleKey;
             s._purchases.useRuntimeSetup = false;
             s._purchases.productIdentifiers = Ids;
-            s._purchases.listener = go.AddComponent<Listener>();
+            var listener = go.AddComponent<Listener>();
+            listener.Store = s;
+            s._purchases.listener = listener;
             go.AddComponent<Boot>().Store = s;      // prices load one frame after Purchases.Start has configured the SDK
             go.SetActive(true);
             return s;
@@ -304,63 +329,97 @@ namespace Crosswind.Game
 
         public void Purchase(string productId, Action<PurchaseOutcome, string> done)
         {
-            if (!_booted) { done(PurchaseOutcome.Cancelled, "The shop is still loading. Try again in a moment."); return; }
+            bool stuck = _purchasing && Time.realtimeSinceStartup - _purchasingAt >= Crosswind.Game.Store.AnswerWait;      // the store never answered the last one
+            if (!IdentityReady || (_purchasing && !stuck)) { done(PurchaseOutcome.Cancelled, "The shop is still loading. Try again in a moment."); return; }
+            _purchasing = true; _purchasingAt = Time.realtimeSinceStartup;
+            int call = ++_purchaseCall;
+            Action<PurchaseOutcome, string> finish = (outcome, message) =>
+            {
+                if (call == _purchaseCall) _purchasing = false;
+                done(outcome, message);
+                ApplyIdentity();
+            };
             _purchases.PurchaseProduct(productId, result =>
             {
-                if (result.UserCancelled) { done(PurchaseOutcome.Cancelled, "Purchase cancelled"); return; }
-                if (result.Error != null) { done(PurchaseOutcome.Failed, result.Error.Message); return; }
+                if (result.UserCancelled) { finish(PurchaseOutcome.Cancelled, "Purchase cancelled"); return; }
+                if (result.Error != null) { finish(PurchaseOutcome.Failed, result.Error.Message); return; }
                 var tx = result.StoreTransaction;
-                string id = tx != null ? tx.TransactionIdentifier : null;
+                string id = Sim.PurchaseResultMatches(productId, tx?.ProductIdentifier, tx?.TransactionIdentifier)
+                    ? tx.TransactionIdentifier : null;
                 if (string.IsNullOrEmpty(id))
                 {
                     // The store says paid but names no transaction. Nothing is guessed and no id is made up: either
                     // would let the same order be paid again by recovery or a restore. The account's receipts go
                     // through the recovery rules instead (Sim.ReconcilePurchases: one payout for this attempt, by its
                     // own receipt), now and again at the next launch until it has arrived.
-                    Debug.LogWarning("[RevenueCat] purchase reported without a transaction id: " + productId);
+                    Debug.LogWarning("[RevenueCat] purchase reported without a matching transaction: " + productId);
                     Crosswind.Game.Store.Deliver(ToReceipts(result.CustomerInfo));
-                    done(PurchaseOutcome.Failed, "The store is confirming your purchase. It will arrive here as soon as it does.");
+                    finish(PurchaseOutcome.Failed, "The store is confirming your purchase. It will arrive here as soon as it does.");
                     return;
                 }
-                done(PurchaseOutcome.Paid, id);
+                finish(PurchaseOutcome.Paid, id);
             }, "inapp");
         }
 
         public void Receipts(Action<List<StoreReceipt>> done)
         {
-            if (!_booted) { done(null); return; }
+            if (!IdentityReady) { done(null); return; }
+            if (_receiptReaders.Count > 0 && _receiptRevision != _identityRevision) { done(null); return; }
+            _receiptReaders.Add(done);
+            if (_receiptReaders.Count > 1) return;
+            _receiptRevision = _identityRevision;
             _purchases.GetCustomerInfo((info, error) =>
             {
-                if (error != null) { Debug.LogWarning("[RevenueCat] customer info: " + error.Message); done(null); return; }
-                done(ToReceipts(info));
+                int revision = _receiptRevision;
+                var readers = _receiptReaders.ToArray();
+                _receiptReaders.Clear();
+                foreach (var reader in readers)
+                    reader(revision == _identityRevision && IdentityReady && error == null ? ToReceipts(info) : null);
             });
         }
 
         public void Identify(string appUserId)
         {
-            if (!_booted) { _pendingUser = appUserId; _hasPendingUser = true; return; }
+            _pendingUser = appUserId;
+            _hasPendingUser = true;
+            _identityRevision++;
+            ApplyIdentity();
+        }
+
+        void ApplyIdentity()
+        {
+            if (!_booted || _purchasing || _identifying || !_hasPendingUser) return;
             _hasPendingUser = false;
-            if (!string.IsNullOrEmpty(appUserId))
-                _purchases.LogIn(appUserId, (info, created, error) =>
+            _identifying = true;
+            Action<Purchases.CustomerInfo, Purchases.Error> finish = (info, error) =>
+            {
+                _identifying = false;
+                _identityFailed = error != null;
+                if (_hasPendingUser) { ApplyIdentity(); return; }
+                if (error != null)
                 {
-                    if (error != null) { Debug.LogWarning("[RevenueCat] log in: " + error.Message); return; }
-                    Crosswind.Game.Store.Deliver(ToReceipts(info));      // settle this device's purchases first
-                    if (GameRoot.Home != null && GameRoot.Home.RestoreOwned(info.AllPurchasedProductIdentifiers) > 0) GameRoot.Instance.Save();   // one-time purchases follow the account
-                });
-            else
-                _purchases.GetCustomerInfo((current, e) =>
-                {
-                    // Logging out an account that was never logged in is an error in RevenueCat: only leave a named one.
-                    if (e != null || current == null || current.OriginalAppUserId == null || current.OriginalAppUserId.StartsWith("$RCAnonymousID")) return;
-                    _purchases.LogOut((info, error) => { if (error != null) Debug.LogWarning("[RevenueCat] log out: " + error.Message); });
-                });
+                    _identityRetryAt = Time.realtimeSinceStartup + 15;
+                    Debug.LogWarning("[RevenueCat] identity: " + error.Message);
+                    return;
+                }
+                Crosswind.Game.Store.Deliver(ToReceipts(info));
+                if (info != null && GameRoot.Home != null && GameRoot.Home.RestoreOwned(info.AllPurchasedProductIdentifiers) > 0)
+                    GameRoot.Instance.Save();
+                Crosswind.Game.Store.Reconcile();
+            };
+            if (!string.IsNullOrEmpty(_pendingUser))
+                _purchases.LogIn(_pendingUser, (info, created, error) => finish(info, error));
+            else if (!_purchases.IsAnonymous()) _purchases.LogOut((info, error) => finish(info, error));
+            else finish(null, null);
         }
 
         public void Restore(Action<int> done)
         {
-            if (!_booted) { done(-1); return; }
+            if (!IdentityReady || _purchasing) { done(-1); return; }
+            int revision = _identityRevision;
             _purchases.RestorePurchases((info, error) =>
             {
+                if (revision != _identityRevision || !IdentityReady) { done(-1); return; }
                 if (error != null) { Debug.LogWarning("[RevenueCat] restore: " + error.Message); done(-1); return; }
                 done(GameRoot.Home.RestoreOwned(info.AllPurchasedProductIdentifiers));
             });

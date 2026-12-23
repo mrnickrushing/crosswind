@@ -105,6 +105,13 @@ namespace Crosswind.Game
             if (TryErase()) return;     // an erase still owed goes first; the next push lands on an empty slot
             try
             {
+                CWCloudSync();
+                var packed = CWCloudGet(SaveKey);
+                if (!string.IsNullOrEmpty(packed))
+                {
+                    string json = Unpack(packed);
+                    if (GameState.IsNewerSave(json, JsonUtility.FromJson<GameState>(json))) return;
+                }
                 var meta = Meta();
                 if (Step(meta) == CloudStep.Offer) { Offer(meta); return; }
                 CWCloudSet(SaveKey, Pack(JsonUtility.ToJson(s)));
@@ -125,7 +132,6 @@ namespace Crosswind.Game
         {
             if (Play)
             {
-                _offeredFor = null;     // an offer waiting on the card goes with the erased airport (GameRoot.Restart)
                 PlayerPrefs.DeleteKey(PilotPref);
                 if (PlayHangar.SignedIn && PlayHangar.PlayerId.Length > 0)
                 {
@@ -152,16 +158,17 @@ namespace Crosswind.Game
             Seen = savedAt;
             if (!Play) return;
             Unseen = false;
-            // The player the offer was made for: if another has signed in since, they are asked again.
-            if (_offeredFor != null) PlayerPrefs.SetString(PilotPref, _offeredFor);
-            _offeredFor = null;
+            PlayerPrefs.SetString(PilotPref, PlayHangar.PlayerId);
             PlayerPrefs.Save();
         }
 
         // ---- Android (Google Play Games) ----
 
         static bool Play { get { return Application.platform == RuntimePlatform.Android; } }
-        static string _offeredFor;      // the Play player whose copy is on the offer card
+        public static bool OfferCurrent(string player, string revision)
+        {
+            return !Play || (Available && CloudRules.SameSlot(player, revision, PlayHangar.PlayerId, PlayHangar.SlotRevision));
+        }
 
         /// <summary>Android: the game on screen was begun before the Play Games copy had been read. Until the player
         /// has taken that copy, kept this game over it, or it turned out to be empty, this game never replaces it.</summary>
@@ -185,9 +192,6 @@ namespace Crosswind.Game
 
         static void Offer(CloudMeta meta)
         {
-            // The first offer's player is kept until the player answers: a later one (another account signed in while
-            // the card waits) is not the copy on the card, and settling must not credit it to that account.
-            if (Play && _offeredFor == null) _offeredFor = PlayHangar.PlayerId;
             NewerElsewhere?.Invoke(meta);
         }
 

@@ -27,6 +27,18 @@ namespace Crosswind.Tests
         }
 
         [Test]
+        public void EditingAnOpenSlotPreservesTheFlightCadence()
+        {
+            var s = Fresh();
+            var route = s.State.contracts[0];
+            route.nextArrival = s.State.time + 90;
+            var due = route.nextArrival;
+            s.SetSlot(route.route, 1);
+            s.SetSlot(route.route, 0);
+            Assert.AreEqual(due, route.nextArrival);
+        }
+
+        [Test]
         public void ASlottedRouteOnlyFliesInItsSlot()
         {
             var s = Fresh();
@@ -100,7 +112,7 @@ namespace Crosswind.Tests
             foreach (var r in Content.Routes.Values.Where(r => r.Airline != "own")) s.Sign(r.Id);
             s.AutoPlan();
             // Every route put by hand into the night, waiting out the day for it; AUTO PLAN then moves them back.
-            foreach (var c in s.State.contracts) { c.slot = c.slot == 4 ? 1 : 4; c.nextArrival = s.State.time + 900; }
+            foreach (var c in s.State.contracts) { c.slot = c.slot == 4 ? 1 : 4; c.nextArrival = s.State.time + 900; c.waitingForSlot = true; }
             var before = s.State.contracts.ToDictionary(c => c.route, c => c.slot);
             Assert.Greater(s.AutoPlan(), 0, "some routes move");
             foreach (var c in s.State.contracts.Where(c => c.slot != before[c.route]))

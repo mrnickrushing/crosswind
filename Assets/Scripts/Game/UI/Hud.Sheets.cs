@@ -641,10 +641,16 @@ namespace Crosswind.Game
                 + "This device has a <color=#FFC83D>" + _sim.Stars + "-star</color> airport.\n\nThe one you don't pick is replaced.", 36, Ui.Dim, TextAnchor.UpperCenter, false)
                 .rectTransform.Place(new Vector2(0.5f, 1), new Vector2(0.5f, 1), new Vector2(0, -140), new Vector2(820, 360));
             Telemetry.Track("Cloud.offered", ("Cloud.stars", theirs.ToString(System.Globalization.CultureInfo.InvariantCulture)), ("Cloud.localStars", _sim.Stars.ToString(System.Globalization.CultureInfo.InvariantCulture)));
-            var yes = Ui.Button("Yes", box, Device.Android ? "USE SAVED" : "USE ICLOUD", Ui.Blue, () => { Telemetry.Track("Cloud.choice", ("Cloud.kept", "cloud")); Destroy(_cloud.gameObject); _cloud = null; GameRoot.Instance.ResolveCloud(true); }, 44);
+            var yes = Ui.Button("Yes", box, Device.Android ? "USE SAVED" : "USE ICLOUD", Ui.Blue, () => { Telemetry.Track("Cloud.choice", ("Cloud.kept", "cloud")); GameRoot.Instance.ResolveCloud(cloud, true); }, 44);
             ((RectTransform)yes.transform).Place(new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(210, 50), new Vector2(400, 120));
-            var no = Ui.Button("No", box, "KEEP THIS ONE", Ui.Off, () => { Telemetry.Track("Cloud.choice", ("Cloud.kept", "local")); Destroy(_cloud.gameObject); _cloud = null; GameRoot.Instance.ResolveCloud(false); }, 44);
+            var no = Ui.Button("No", box, "KEEP THIS ONE", Ui.Off, () => { Telemetry.Track("Cloud.choice", ("Cloud.kept", "local")); GameRoot.Instance.ResolveCloud(cloud, false); }, 44);
             ((RectTransform)no.transform).Place(new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(-210, 50), new Vector2(400, 120));
+        }
+
+        public void CloseCloudOffer()
+        {
+            if (_cloud != null) Destroy(_cloud.gameObject);
+            _cloud = null;
         }
 
         RectTransform _cloud;

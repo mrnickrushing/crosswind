@@ -48,6 +48,7 @@ namespace Crosswind.Game
         /// <summary>Signed in, settled and safe to post scores and achievements under <see cref="PlayerId"/>.</summary>
         public static bool Seated { get { return SignedIn && !Checking && PlayerId.Length > 0; } }
         /// <summary>The slot has been read for the signed-in player: only now can it be looked at or written.</summary>
+        public static string SlotRevision { get { return _seen; } }
         public static bool Ready { get { return Seated && _seen != null && !_unreadable; } }
         /// <summary>The player's saved game could not be understood (damaged, or from a newer game): it is left alone.</summary>
         public static bool Unreadable { get { return Seated && _unreadable; } }
@@ -304,6 +305,7 @@ namespace Crosswind.Game
             _overrule = false;
             double tag = Filing.Landed(id);
             if (tag > 0 && Landed != null) Landed(tag);
+            if (Changed != null) Changed();
             if (_unsent) Flush();
         }
 

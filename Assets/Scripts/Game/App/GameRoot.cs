@@ -51,7 +51,7 @@ namespace Crosswind.Game
             Reminders.Clear();
             var state = SaveSystem.Load();
             // The save in the player's iCloud: a new phone continues from it; a newer one from another device is offered.
-            var cloud = CloudSave.Fetch();
+            var cloud = Device.Android ? null : CloudSave.Fetch();
             if (cloud != null)
             {
                 var meta = CloudSave.Meta();
@@ -59,13 +59,15 @@ namespace Crosswind.Game
                 if (step == CloudStep.Adopt) { cloud.Repair(); state = cloud; CloudSave.Seen = cloud.savedAt; _cameFromCloud = true; }
                 else if (step == CloudStep.Offer) { PendingCloud = cloud; PendingMeta = meta; }
             }
-            CloudSave.NewerElsewhere += meta => { if (PendingCloud != null) return; var c = CloudSave.Fetch(); if (c == null) return; PendingCloud = c; PendingMeta = meta; if (Hud.Instance != null) Hud.Instance.OfferCloud(); };
+            CloudSave.NewerElsewhere += OfferCloud;
+            PlayHangar.Changed += InvalidateCloudOffer;
             bool fresh = state == null;
             // Android reads its cloud copy (Play Games) after launch: a game begun now never silently replaces it.
             if (fresh) { state = GameState.New(); CloudSave.BeganWithoutSave(); }
             Sim = new Sim(state);
-            Sim.SettleClock();      // timers left ahead by a wrong device date come back to what they could be from now
-            if (!fresh && state.savedAt > 0) { Sim.SettleAway(state.savedAt, SaveSystem.Now); SaveSystem.Save(state); }     // kept until collected
+            Sim.SettleLoadedSave(SaveSystem.Now);
+            if (!fresh && state.savedAt > 0) SaveSystem.Save(state);
+            if (Device.Android) CloudSave.Recheck();
             Store.Start();
 
             var sun = new GameObject("Sun").AddComponent<Light>();
@@ -163,7 +165,9 @@ namespace Crosswind.Game
             if (Hud.Instance != null && Time.unscaledTime - _warnedAt > 300f)
             {
                 _warnedAt = Time.unscaledTime;
-                Hud.Instance.Toast("Couldn't save your airport. Free some space on this device.");
+                Hud.Instance.Toast(SaveSystem.NewerVersion
+                    ? "Update Crosswind to save on this device. Your airport was saved by a newer version."
+                    : "Couldn't save your airport. Free some space on this device.");
             }
             return false;
         }
@@ -174,15 +178,62 @@ namespace Crosswind.Game
         public GameState PendingCloud { get; private set; }
         public CloudMeta PendingMeta { get; private set; }
 
-        /// <summary>The player's answer to "continue from your other device?".</summary>
-        public void ResolveCloud(bool useCloud)
+        string _cloudPlayer, _cloudRevision;
+
+        void InvalidateCloudOffer()
         {
-            var cloud = PendingCloud; var meta = PendingMeta;
-            PendingCloud = null; PendingMeta = null;
+            if (PendingCloud == null || CloudSave.OfferCurrent(_cloudPlayer, _cloudRevision)) return;
+            PendingCloud = null;
+            PendingMeta = null;
+            if (Hud.Instance != null) Hud.Instance.CloseCloudOffer();
+            CloudSave.Recheck();
+        }
+
+        void OfferCloud(CloudMeta meta)
+        {
+            if (PendingCloud != null)
+            {
+                if (CloudSave.OfferCurrent(_cloudPlayer, _cloudRevision)) return;
+                PendingCloud = null;
+                PendingMeta = null;
+                if (Hud.Instance != null) Hud.Instance.CloseCloudOffer();
+            }
+            var cloud = CloudSave.Fetch();
             if (cloud == null) return;
-            CloudSave.Settle(meta != null ? meta.SavedAt : cloud.savedAt);
-            // An order still open on this device follows the player into the save they chose (Sim.CarryPurchases).
-            if (useCloud) { cloud.Repair(); Sim.CarryPurchases(Home.State, cloud); _home = null; Rebuild(cloud); SaveSystem.Save(Sim.State); }
+            PendingCloud = cloud;
+            PendingMeta = meta;
+            _cloudPlayer = PlayHangar.PlayerId;
+            _cloudRevision = PlayHangar.SlotRevision;
+            if (Hud.Instance != null) Hud.Instance.OfferCloud();
+        }
+
+        /// <summary>The player's answer to "continue from your other device?".</summary>
+        public void ResolveCloud(GameState offered, bool useCloud)
+        {
+            if (offered == null || offered != PendingCloud) return;
+            InvalidateCloudOffer();
+            if (offered != PendingCloud) return;
+            var cloud = PendingCloud;
+            double stamp = PendingMeta != null ? PendingMeta.SavedAt : cloud.savedAt;
+            Sim chosen = null;
+            if (useCloud)
+            {
+                chosen = new Sim(cloud);
+                chosen.SettleLoadedSave(SaveSystem.Now);
+                Sim.CarryPurchases(Home.State, chosen);
+                if (!SaveSystem.Save(cloud))
+                {
+                    if (Hud.Instance != null) Hud.Instance.Toast(SaveSystem.NewerVersion
+                        ? "Update Crosswind to use this airport."
+                        : "Couldn't save the chosen airport. Free some space and try again.");
+                    return;
+                }
+            }
+            PendingCloud = null;
+            PendingMeta = null;
+            if (Hud.Instance != null) Hud.Instance.CloseCloudOffer();
+            CloudSave.Settle(stamp);
+            if (chosen != null) { _home = null; Show(chosen); }
             else Save(true);
         }
 
@@ -192,6 +243,12 @@ namespace Crosswind.Game
             else { Reminders.Clear(); Reminders.NotedOpen(); PlayHangar.Resume(); }
             if (!paused)
                 if (Sim != null && Home.State.savedAt > 0) { Home.SettleAway(Home.State.savedAt, SaveSystem.Now); Save(); if (Hud.Instance != null && !Guesting) Hud.Instance.OfferAway(); }
+        }
+
+        void OnDestroy()
+        {
+            CloudSave.NewerElsewhere -= OfferCloud;
+            PlayHangar.Changed -= InvalidateCloudOffer;
         }
 
         void OnApplicationQuit() { Save(true); }

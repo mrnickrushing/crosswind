@@ -11,6 +11,15 @@ namespace Crosswind.Tests
     /// save's rules for a copy read after launch.</summary>
     public class PlayGamesTests
     {
+        [Test]
+        public void ASaveOfferRequiresTheSameAccountAndSlotRevision()
+        {
+            Assert.IsTrue(CloudRules.SameSlot("alice", "slot-a", "alice", "slot-a"));
+            Assert.IsFalse(CloudRules.SameSlot("alice", "slot-a", "bob", "slot-a"));
+            Assert.IsFalse(CloudRules.SameSlot("alice", "slot-a", "alice", "slot-b"));
+            Assert.IsFalse(CloudRules.SameSlot("alice", "slot-a", "alice", null));
+        }
+
         static string GamesFile()
         {
             foreach (var start in new[] { Directory.GetCurrentDirectory(), TestContext.CurrentContext.TestDirectory })

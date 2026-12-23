@@ -56,9 +56,16 @@ namespace Crosswind.Core
             if (c.slot == slot) return false;
             c.slot = slot;
             State.plansMade++;
-            c.nextArrival = Math.Min(c.nextArrival, State.time + 3);     // the new schedule starts now
+            RescheduleArrival(c);
             Changed?.Invoke();
             return true;
+        }
+
+        void RescheduleArrival(ContractState contract)
+        {
+            if (!contract.waitingForSlot) return;
+            contract.waitingForSlot = false;
+            contract.nextArrival = State.time + 3;
         }
 
         /// <summary>How fast a contract's flights come at this hour against its listed rate (0: none now).</summary>
@@ -211,7 +218,7 @@ namespace Crosswind.Core
                 {
                     moved++;
                     // As SetSlot: the new schedule starts now, not when the old slot would next have sent a flight.
-                    State.contracts[i].nextArrival = Math.Min(State.contracts[i].nextArrival, State.time + 3);
+                    RescheduleArrival(State.contracts[i]);
                 }
             // What held it back, for the planner to say.
             if (crowded > 0 && limit != null)

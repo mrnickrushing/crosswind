@@ -14,6 +14,7 @@ namespace Crosswind.Core
     {
         public string route;
         public int terms;               // 0 standard, 1 busy (more flights, less patience), 2 premium (fewer flights, pays more)
+        public bool waitingForSlot;
         public double nextArrival;      // game time of the next flight on this route
         public int slot;                // the planner: 0 all day, 1 morning, 2 afternoon, 3 evening, 4 night
     }
@@ -110,6 +111,7 @@ namespace Crosswind.Core
         public double freeBoostAt;                                  // no longer used: boosts are only for adverts (kept so old saves load)
         public List<string> achievements = new List<string>();     // claimed
         public List<string> owned = new List<string>();            // one-time purchases
+        public List<PurchaseNote> paidPurchases = new List<PurchaseNote>();
         public List<string> transactions = new List<string>();     // store transactions already granted
         public List<PendingPurchase> pending = new List<PendingPurchase>();   // purchases started and not yet paid out
         public List<string> oncePaid = new List<string>();          // one-time packs whose gems have been paid (apart from owning them)
@@ -270,6 +272,14 @@ namespace Crosswind.Core
         /// <summary>Fields every whole save writes: a copy missing any of them was not written by the game.</summary>
         public static readonly string[] SaveKeys = { "version", "time", "savedAt", "money", "levels", "flights" };
 
+        public static bool IsNewerSave(string json, GameState state)
+        {
+            if (state == null || state.version <= SaveVersion || !(state.savedAt > 0) || double.IsInfinity(state.savedAt)) return false;
+            foreach (var key in SaveKeys)
+                if (json.IndexOf("\"" + key + "\":", StringComparison.Ordinal) < 0) return false;
+            return true;
+        }
+
         /// <summary>
         /// Why a copy of the save can't be trusted (null when it can): <paramref name="json"/> is the text,
         /// <paramref name="s"/> what it parsed to, <paramref name="now"/> real time. A parseable object with a fresh
@@ -284,7 +294,8 @@ namespace Crosswind.Core
             if (!(s.savedAt > 0) || double.IsInfinity(s.savedAt) || s.savedAt > now + 2 * 86400) return "saved at " + s.savedAt;
             if (double.IsNaN(s.money) || double.IsInfinity(s.money)) return "money " + s.money;
             if (!(s.time >= 0) || double.IsInfinity(s.time)) return "time " + s.time;
-            if (s.levels == null || s.levels.Count == 0) return "no facilities";
+            if (s.levels == null || !s.levels.Exists(level => level != null && level.level > 0 &&
+                !string.IsNullOrEmpty(level.id) && Content.Facilities.ContainsKey(level.id))) return "no facilities";
             return null;
         }
 
@@ -325,6 +336,7 @@ namespace Crosswind.Core
             if (managerLevels == null) managerLevels = new List<LevelEntry>();
             if (achievements == null) achievements = new List<string>();
             if (owned == null) owned = new List<string>();
+            if (paidPurchases == null) paidPurchases = new List<PurchaseNote>();
             if (transactions == null) transactions = new List<string>();
             if (pending == null) pending = new List<PendingPurchase>();
             if (purchaseLog == null) purchaseLog = new List<PurchaseNote>();

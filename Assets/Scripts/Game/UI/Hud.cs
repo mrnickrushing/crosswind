@@ -283,6 +283,7 @@ namespace Crosswind.Game
             BuildFeedback();
             BuildPhoto();
             BuildGuest();
+            BuildCalls();
         }
 
         RectTransform _safe;
@@ -365,7 +366,9 @@ namespace Crosswind.Game
             _vitals.text = "ON TIME <color=" + (otp >= 0.9f ? "#7CE08A" : otp >= 0.75f ? "#FFC83D" : "#FF8070") + ">" + Mathf.RoundToInt(otp * 100) + "%</color>   PASSENGERS <color=" + (sat >= 0.8f ? "#7CE08A" : sat >= 0.6f ? "#FFC83D" : "#FF8070") + ">" + Format.Satisfied(sat) + "</color>"
                 + (_sim.ContractsOpen ? "   REPUTATION <color=#FFFFFF>" + _sim.RepTotal + "</color>" : "");
             FitOneLine(_vitals, 24, 15);
-            _weather.text = clock + (w == Weather.Clear ? "" : (w == Weather.Rain ? "RAIN" : w == Weather.Fog ? "FOG" : w == Weather.Storm ? "STORM" : "SNOW") + "  <size=24>runway " + Mathf.RoundToInt(_sim.WeatherFactor * 100) + "%</size>");
+            _weather.text = clock + (w == Weather.Clear ? "" : (w == Weather.Rain ? "RAIN" : w == Weather.Fog ? "FOG" : w == Weather.Storm ? "STORM" : "SNOW") + "  <size=24>runway " + Mathf.RoundToInt(_sim.WeatherFactor * 100) + "%</size>")
+                // The tower's forecast: what the weather turns to next, and when.
+                + (_sim.ForecastKnown && _sim.ForecastWeather != w ? "  <size=22><color=#" + (_sim.ForecastWeather == Weather.Clear ? "7CE08A" : "FFC83D") + ">then " + _sim.ForecastWeather.ToString().ToUpper() + " in " + Format.Time(_sim.ForecastIn) + "</color></size>" : "");
             _chips.text = (_sim.Rush ? "RUSH x2  " + Format.Time(_sim.State.rushUntil - _sim.State.time) + "   " : "") + (_sim.Boosted ? "BOOST x2  " + Format.Time(_sim.BoostLeft) : "");
             var o = _sim.State.opportunity;
             _opp.gameObject.SetActive(o != null && _tab < 0);
@@ -400,6 +403,7 @@ namespace Crosswind.Game
             UpdateShift();
             UpdateMoment();
             UpdateGuest();
+            UpdateCalls();
             UpdateBack();
         }
 

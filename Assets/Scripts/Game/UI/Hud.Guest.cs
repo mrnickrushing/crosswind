@@ -28,19 +28,28 @@ namespace Crosswind.Game
         void BuildGuest()
         {
             if (GameRoot.Guesting) { BuildGuestHead(); return; }
-            var b = Ui.Button("Challenge", _safe, null, Ui.Card, () => ShowGuestOffer(_sim.GuestThisWeek), 20);
-            _guestPill = (RectTransform)b.transform;
-            _guestPill.Place(new Vector2(0, 0), new Vector2(0, 0), new Vector2(152, 16), new Vector2(380, 92));
-            var bar = Ui.Img("Bar", _guestPill, GuestTint, true).rectTransform;
+            _guestPill = GuestPill("Challenge", 16, "CHALLENGE SHIFT", GuestTint, () => ShowGuestOffer(_sim.GuestThisWeek), out _guestPillSub);
+            _dayPill = GuestPill("Dispatch", 116, "TODAY'S DISPATCH", Ui.Gold, () => ShowGuestOffer(_sim.DispatchToday), out _dayPillSub);
+        }
+
+        RectTransform _dayPill; Text _dayPillSub;
+
+        RectTransform GuestPill(string name, float y, string caption, Color tint, System.Action tap, out Text sub)
+        {
+            var b = Ui.Button(name, _safe, null, Ui.Card, tap, 20);
+            var pill = (RectTransform)b.transform;
+            pill.Place(new Vector2(0, 0), new Vector2(0, 0), new Vector2(152, y), new Vector2(380, 92));
+            var bar = Ui.Img("Bar", pill, tint, true).rectTransform;
             bar.anchorMin = new Vector2(0, 0); bar.anchorMax = new Vector2(0, 1); bar.pivot = new Vector2(0, 0.5f); bar.offsetMin = new Vector2(8, 12); bar.offsetMax = new Vector2(14, -12);
-            var ic = Ui.Img("Icon", _guestPill, GuestTint); ic.sprite = Ui.Ic("clock"); ic.preserveAspect = true; ic.raycastTarget = false;
+            var ic = Ui.Img("Icon", pill, tint); ic.sprite = Ui.Ic("clock"); ic.preserveAspect = true; ic.raycastTarget = false;
             ic.rectTransform.Place(new Vector2(0, 0.5f), new Vector2(0, 0.5f), new Vector2(26, 0), new Vector2(46, 46));
-            var cap = Ui.Label("Cap", _guestPill, "CHALLENGE SHIFT", 30, Color.white, TextAnchor.UpperLeft);
+            var cap = Ui.Label("Cap", pill, caption, 30, Color.white, TextAnchor.UpperLeft);
             cap.rectTransform.Place(new Vector2(0, 1), new Vector2(0, 1), new Vector2(86, -10), new Vector2(284, 38)); cap.raycastTarget = false;
-            _guestPillSub = Ui.Label("Sub", _guestPill, "", 22, GuestTint, TextAnchor.LowerLeft, false);
-            _guestPillSub.rectTransform.Place(new Vector2(0, 0), new Vector2(0, 0), new Vector2(86, 12), new Vector2(284, 30)); _guestPillSub.raycastTarget = false;
-            _guestPillSub.resizeTextForBestFit = true; _guestPillSub.resizeTextMinSize = 14; _guestPillSub.resizeTextMaxSize = 22;
-            _guestPill.gameObject.SetActive(false);
+            sub = Ui.Label("Sub", pill, "", 22, tint, TextAnchor.LowerLeft, false);
+            sub.rectTransform.Place(new Vector2(0, 0), new Vector2(0, 0), new Vector2(86, 12), new Vector2(284, 30)); sub.raycastTarget = false;
+            sub.resizeTextForBestFit = true; sub.resizeTextMinSize = 14; sub.resizeTextMaxSize = 22;
+            pill.gameObject.SetActive(false);
+            return pill;
         }
 
         /// <summary>At the challenge's airport: its name and the best to beat where the money would be, and the way out.</summary>
@@ -87,11 +96,15 @@ namespace Crosswind.Game
                 if (_guestPill == null) return;
                 bool show = TutStep == Tut.Done && _tab < 0 && !PhotoMode && !CameraRig.Inside && _placing == null && !_sim.ShiftOn && _guestCard == null && _opp != null && !_opp.gameObject.activeSelf && !OtherModal();
                 if (_guestPill.gameObject.activeSelf != show) _guestPill.gameObject.SetActive(show);
+                if (_dayPill.gameObject.activeSelf != show) _dayPill.gameObject.SetActive(show);
                 if (!show) return;
+                int today = _sim.DispatchBest;
+                _dayPillSub.text = _sim.DispatchDone ? "DONE  ·  BEST " + today.ToString("N0") : "+" + Sim.DispatchGems + " GEMS  ·  90 SECONDS";
                 string id = _sim.GuestThisWeek; int best = _sim.GuestBest(id);
                 _guestPillSub.text = Sim.Guests[id].Name + (best > 0 ? "  ·  BEST " + best.ToString("N0") : "  ·  90 SECONDS");
                 return;
             }
+            if (_guestHeadBest == null) return;      // the home HUD's last frame after the challenge's airport was swapped in
             string gid = _sim.State.guest; int was = GameRoot.Home.GuestBest(gid);
             _guestHeadBest.text = was > 0 ? "YOUR BEST  <color=#FFFFFF>" + was.ToString("N0") + "</color>" : "FIRST TRY: SET A SCORE";
             if (_guestStartIn >= 0 && (_guestStartIn -= Time.unscaledDeltaTime) < 0 && _sim.Shift != null && _sim.Shift.stage == Sim.ShiftOffered) _sim.StartShift();
@@ -114,8 +127,9 @@ namespace Crosswind.Game
 
         void ShowGuestOffer(string id, int target = 0, bool link = false)
         {
-            if (_guestCard != null || !Sim.Guests.ContainsKey(id)) return;
-            var d = Sim.Guests[id]; int best = _sim.GuestBest(id);
+            var d = Sim.GuestById(id);
+            if (_guestCard != null || d == null) return;
+            int best = _sim.GuestBest(id); bool day = Sim.IsDispatch(id);
             Sfx.Play("open", 0.6f);
             if (!link) Telemetry.Feature("guest_shift", "offer_" + id);
             _guestCard = Ui.Img("GuestOffer", _root, new Color(0.02f, 0.04f, 0.08f, 0.8f)).rectTransform;
@@ -123,7 +137,7 @@ namespace Crosswind.Game
             var p = Ui.ArtImg("Panel", _guestCard, "panel", Color.white).rectTransform;
             p.Place(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), Vector2.zero, new Vector2(980, 560));
             var rule = Ui.Img("Rule", p, GuestTint, true).rectTransform; rule.Place(new Vector2(0, 1), new Vector2(0, 1), new Vector2(48, -44), new Vector2(8, 96));
-            Ui.Label("Cap", p, link ? "A FRIEND SENT YOU THIS CHALLENGE SHIFT" : "THIS WEEK'S CHALLENGE SHIFT", 24, GuestTint, TextAnchor.UpperLeft).rectTransform.Place(new Vector2(0, 1), new Vector2(0, 1), new Vector2(74, -40), new Vector2(600, 30));
+            Ui.Label("Cap", p, link ? "A FRIEND SENT YOU THIS CHALLENGE SHIFT" : day ? (_sim.DispatchDone ? "THE SAME FOR EVERYONE TODAY  ·  BEAT YOUR BEST" : "THE SAME FOR EVERYONE TODAY  ·  +" + Sim.DispatchGems + " GEMS FOR FINISHING") : "THIS WEEK'S CHALLENGE SHIFT", 24, GuestTint, TextAnchor.UpperLeft).rectTransform.Place(new Vector2(0, 1), new Vector2(0, 1), new Vector2(74, -40), new Vector2(600, 30));
             var name = Ui.Label("Name", p, d.Name, 76, Color.white, TextAnchor.UpperLeft);
             name.rectTransform.Place(new Vector2(0, 1), new Vector2(0, 1), new Vector2(72, -66), new Vector2(840, 84));
             var twist = Ui.Label("Twist", p, d.Twist, 32, new Color(1, 1, 1, 0.86f), TextAnchor.UpperLeft, false);
@@ -159,9 +173,10 @@ namespace Crosswind.Game
 
         void ShowGuestEnd(GuestResult r)
         {
-            var d = Sim.Guests[r.Id];
+            var d = Sim.GuestById(r.Id);
             int before = GameRoot.Home.GuestBest(r.Id);
-            bool best = false;
+            bool best = false, day = Sim.IsDispatch(r.Id), paid = day && !GameRoot.Home.DispatchDone && r.Id == GameRoot.Home.DispatchToday;
+            if (!_guestNoted && paid) Toast("Today's dispatch: +" + Sim.DispatchGems + " gems");
             if (!_guestNoted) { _guestNoted = true; best = GameRoot.Home.NoteGuest(r.Id, r.Score); GameRoot.Instance.Save(true); Telemetry.Feature("guest_shift", "done_" + r.Id + "_" + r.OnTime + "of" + r.Of); }
             bool all = r.OnTime >= r.Of;
             _guestEnd = Ui.Img("GuestEnd", _root, new Color(0.02f, 0.04f, 0.08f, 0.78f)).rectTransform;
@@ -207,8 +222,8 @@ namespace Crosswind.Game
             var st = share.GetComponentInChildren<Text>(); st.resizeTextForBestFit = true; st.resizeTextMinSize = 18; st.resizeTextMaxSize = 32;
             // The share carries a link a friend opens in a browser: it is offered only once that page has answered
             // this session (GuestLinkLive), so nobody is sent to a page that isn't there.
-            share.gameObject.SetActive(GuestLinkLive == 1);
-            if (GuestLinkLive == 0) StartCoroutine(CheckGuestLink(r.Id, () => { if (share != null) share.gameObject.SetActive(GuestLinkLive == 1); }));
+            share.gameObject.SetActive(GuestLinkLive == 1 && !day);      // the web page knows the three weekly shifts, not a day's
+            if (GuestLinkLive == 0 && !day) StartCoroutine(CheckGuestLink(r.Id, () => { if (share != null) share.gameObject.SetActive(GuestLinkLive == 1); }));
             var done = Ui.Button("Done", p, "DONE", new Color(1, 1, 1, 0.1f), LeaveGuest, 30);
             ((RectTransform)done.transform).Place(new Vector2(1, 0), new Vector2(1, 0), new Vector2(-48, 36), new Vector2(162, 96));
             Sfx.Play(best || all ? "claim" : "chime", 0.7f);
@@ -247,7 +262,7 @@ namespace Crosswind.Game
         string GuestPicture(GuestResult r)
         {
             const int W = 1080, H = 1350, ShotH = 620;
-            var d = Sim.Guests[r.Id];
+            var d = Sim.GuestById(r.Id);
             var shot = ShootAirfield(W, ShotH);
             var camGo = new GameObject("Card camera");
             camGo.transform.position = new Vector3(0, -6000, 0);

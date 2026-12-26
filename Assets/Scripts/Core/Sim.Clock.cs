@@ -33,6 +33,7 @@ namespace Crosswind.Core
             n += Cap(ref State.awaySettledTo, now);
             if (State.reachGraceUntil > 0) n += Cap(ref State.reachGraceUntil, now + ReachGraceHours * 3600);
             foreach (var g in State.gifts) n += Cap(ref g.doneAt, now);
+            foreach (var c in State.calls) { var d = CrewById(c.id); n += Cap(ref c.readyAt, now + (d != null ? CallRest[(int)d.Rarity] * 60 : 0)); }
             return n;
         }
 

@@ -259,6 +259,11 @@ namespace Crosswind.Core
         public string guest = "";                                    // a challenge shift's airport (Sim.Guest), never the player's own save
         public List<LevelEntry> guestBest = new List<LevelEntry>();  // the player's best score at each challenge
         public int guestPlays;
+        public int dispatchDay = -1, dispatchBest, dispatches;        // today's dispatch (Sim.Calls): the day it was last finished, that day's best, how many days
+        public List<CallState> calls = new List<CallState>();         // the team's calls in use or resting
+        public int callsMade;
+        public int weatherNext = -1;                                 // the weather after this one, rolled ahead (-1: not yet)
+        public double weatherNextFor;                                // and how long it will last
         public bool coopPrevOwed;                                    // last week's count has not been acknowledged by the server yet (it is sent with each report until it is)
 
         // Your airline's look and name (Sim.Livery): zero is the Classic look with matched trim and no emblem.

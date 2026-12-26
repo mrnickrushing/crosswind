@@ -11,6 +11,7 @@ namespace Crosswind.Core
         public Weather Weather = Weather.Clear;
         public int Stands = 3, Seconds = 90;
         public string[] Wave;                           // routes, in the order they join the pattern
+        public int Seed = 20261210;                     // the dice: the same for everyone who plays it
         public Dictionary<string, int> Levels = new Dictionary<string, int>();
     }
 
@@ -76,7 +77,7 @@ namespace Crosswind.Core
 
         /// <summary>This simulation is a challenge shift's airport, not a save.</summary>
         public bool Guest { get { return !string.IsNullOrEmpty(State.guest); } }
-        public GuestDef GuestScenario { get { GuestDef d; return Guest && Guests.TryGetValue(State.guest, out d) ? d : null; } }
+        public GuestDef GuestScenario { get { return Guest ? GuestById(State.guest) : null; } }
 
         /// <summary>The link that opens a challenge (the game's own scheme; the share text carries the web one).</summary>
         public static string GuestLink(string id) { return "crosswind://shift/" + id; }
@@ -112,9 +113,9 @@ namespace Crosswind.Core
         /// <summary>The airport of a challenge, with its shift on offer: the same for every player, every time.</summary>
         public static GameState GuestState(string id)
         {
-            var d = Guests[id];
+            var d = GuestById(id);
             var st = GameState.New();
-            st.guest = id; st.map = d.Map; st.money = 0; st.seed = 20261210; st.time = 3 * DayLength / 24.0;      // nine in the morning
+            st.guest = id; st.map = d.Map; st.money = 0; st.seed = (uint)d.Seed; st.time = 3 * DayLength / 24.0;      // nine in the morning
             st.tutorialDone = true; st.tutorialStep = 99; st.goalIndex = Goals.All.Count;
             st.firstCharter = CharterOver; st.flightsHandled = 100; st.ratingXp = Content.StarXp[2];
             st.weather = (int)d.Weather; st.weatherUntil = double.MaxValue;
@@ -174,11 +175,12 @@ namespace Crosswind.Core
         // ------------------------------------------------------------------ in the player's own save
 
         /// <summary>The player's best score at a challenge (0: never played).</summary>
-        public int GuestBest(string id) { var e = State.guestBest.Find(x => x.id == id); return e != null ? e.level : 0; }
+        public int GuestBest(string id) { if (IsDispatch(id)) return id == DispatchToday ? DispatchBest : 0; var e = State.guestBest.Find(x => x.id == id); return e != null ? e.level : 0; }
 
         /// <summary>Records a finished challenge in the player's own save; true when it is their best.</summary>
         public bool NoteGuest(string id, int score)
         {
+            if (IsDispatch(id)) { State.guestPlays++; return NoteDispatch(id, score); }
             if (!Guests.ContainsKey(id)) return false;
             State.guestPlays++;
             var e = State.guestBest.Find(x => x.id == id);
@@ -192,7 +194,7 @@ namespace Crosswind.Core
         /// <summary>The words a shared result carries.</summary>
         public static string GuestBrag(GuestResult r)
         {
-            var d = Guests[r.Id];
+            var d = GuestById(r.Id);
             string name = d.Name.Substring(0, 1) + d.Name.Substring(1).ToLowerInvariant();
             return "I got " + r.OnTime + " of " + r.Of + " flights away on time in " + name + ". Beat my shift.";
         }

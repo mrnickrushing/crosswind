@@ -180,7 +180,7 @@ namespace Crosswind.Core
         public static readonly string[] AirportFields =
         {
             "time", "money", "ratingXp", "lifetimeEarned", "flightsHandled", "onTime", "late", "levels", "contracts", "flights",
-            "managers", "goalIndex", "incomeRate", "managerLevels", "relations", "fleet", "weather", "weatherUntil", "opportunity",
+            "managers", "goalIndex", "incomeRate", "managerLevels", "relations", "fleet", "weather", "weatherUntil", "weatherNext", "weatherNextFor", "opportunity",
             "nextOpportunityAt", "rushUntil", "incident", "nextIncidentAt", "moodShift", "moodUntil", "builds", "terminal",
             "bays", "baysBought", "baysSet", "baysV2", "feeLevel", "loanOwed", "loanTotal", "incomeBy", "fuelStock", "fuelSaved",
             "runwayWear", "runwayClosedUntil", "dayIndex", "dayFlights", "dayOnTime", "dayDry", "dayIncome", "dayWait",
@@ -196,7 +196,7 @@ namespace Crosswind.Core
             "boostUntil", "adDay", "adCount", "freeBoostAt", "achievements", "owned", "transactions", "paidPurchases", "pending", "settled", "purchaseLog", "lastAttemptAt", "knewAtAttempt", "knownAtAttempt", "oncePaid", "oncePaidSet", "tutorialDone",
             "tutorialStep", "livery", "incidentSeed", "lastIncident", "incidentsDecided", "incidentLog", "taskDay", "tasks",
             "upgradesBought", "signInDay", "signInStreak", "eventWeek", "eventClaimed", "eventId", "eventProgress", "sessionEarned",
-            "crew", "duty", "crates", "cratesOpened", "sinceEpic", "playerName", "playerIcon", "gifts", "resurfaced", "ambitionsDone",
+            "crew", "duty", "calls", "callsMade", "dispatchDay", "dispatchBest", "dispatches", "crates", "cratesOpened", "sinceEpic", "playerName", "playerIcon", "gifts", "resurfaced", "ambitionsDone",
             "ambitionsClaimed", "ambitionsSet", "cheapFills", "checksDone", "plansMade", "ordersGiven", "firstCharter", "firstCharterId", "shiftNextAt", "shiftTurn", "shiftsWon", "guestBest", "guestPlays", "shiftGemDay", "perk", "perkArg", "blueprint", "freeCrateAt", "marketSeed",
             "nextBookingId", "contractsSigned", "contractsDone", "fullMarks", "recruitTokens", "wanted", "wantedMissed",
             "boardWeek", "board", "boardHired", "momentsKept", "journal", "journalPaid", "journalSet", "legacy", "trophies", "coopWeek",

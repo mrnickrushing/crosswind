@@ -14,6 +14,10 @@ namespace Crosswind.Core
         public Effect Effect;
         public float PerLevel;          // what each level adds while on duty
         public bool Hours;              // the effect is in hours (shown as "+1 h"), not a share
+        // Their call (Sim.Calls): its name, what they say, how many times over their effect counts while it runs.
+        public string Call, Says;
+        public CallKind Kind;
+        public float Surge, Minutes;
     }
 
     /// <summary>What came out of a crate.</summary>
@@ -53,6 +57,8 @@ namespace Crosswind.Core
             C("flint", "Sir Barnaby Flint", "Chairman", "Built three airports. Yours is his favourite.", Rarity.Legendary, Effect.Income, 0.06f),
             new CrewDef { Id = "zara", Name = "Zara Okonkwo", Role = "The Fixer", Line = "Whatever it is, it was handled an hour ago.", Rarity = Rarity.Legendary, Effect = Effect.OfflineHours, PerLevel = 1f, Hours = true },
         };
+
+        static Sim() { Calls(); }
 
         static CrewDef C(string id, string name, string role, string line, Rarity rarity, Effect effect, float per)
         {
@@ -99,7 +105,7 @@ namespace Crosswind.Core
             for (int i = 0; i < State.duty.Count && i < DutyPlaces; i++)
             {
                 var d = CrewById(State.duty[i]);
-                if (d != null && d.Effect == e) v += d.PerLevel * CrewLevel(d.Id);
+                if (d != null && d.Effect == e) v += d.PerLevel * CrewLevel(d.Id) * (d.Kind == CallKind.Surge && Calling(d.Id) ? 1 + d.Surge : 1);
             }
             return v;
         }

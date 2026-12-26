@@ -75,17 +75,17 @@ namespace Crosswind.Game
             foreach (var d in Sim.Crew.OrderByDescending(c => s.OnDuty(c.Id)).ThenByDescending(c => s.CrewLevel(c.Id) > 0).ThenByDescending(c => (int)c.Rarity))
             {
                 int level = s.CrewLevel(d.Id); bool known = level > 0, duty = s.OnDuty(d.Id);
-                var row = Row(168);
+                var row = Row(known ? 204 : 168);     // room for their call under what they bring
                 var tile = Face(row, d, new Vector2(0, 0.5f), new Vector2(88, 0), 140, known);
                 if (known) Badge(tile, level + "", RarityColor[(int)d.Rarity]);
                 string tag = "<size=28><color=#" + ColorUtility.ToHtmlStringRGB(RarityColor[(int)d.Rarity]) + ">" + RarityName[(int)d.Rarity] + "</color></size>";
                 var t = Ui.Label("Title", row, (known ? d.Name : "Not met yet") + "  " + tag, 38, known ? Color.white : Ui.Dim, TextAnchor.UpperLeft);
                 t.rectTransform.Fill(); t.rectTransform.offsetMin = new Vector2(176, 0); t.rectTransform.offsetMax = new Vector2(-250, -12);
                 t.resizeTextForBestFit = true; t.resizeTextMinSize = 26; t.resizeTextMaxSize = 38; t.verticalOverflow = VerticalWrapMode.Truncate;
-                t.rectTransform.offsetMin = new Vector2(176, 112);
+                t.rectTransform.offsetMin = new Vector2(176, known ? 148 : 112);
                 string next = !known ? d.Role + "  ·  " + Sim.CrewPerk(d, 1) + " at level 1"
                     : d.Role + "  ·  level " + level + "  ·  " + Sim.CrewPerk(d, level) + (level >= Sim.MaxCrewLevel ? "  ·  top level" : "  ·  " + s.CopiesToNext(d.Id) + " more for level " + (level + 1));
-                var b = Ui.Label("Body", row, next + (known ? "\n<i>\"" + d.Line + "\"</i>" : ""), 28, Ui.Dim, TextAnchor.UpperLeft, false);
+                var b = Ui.Label("Body", row, next + (known ? "\n<color=#FFC83D>" + d.Call.ToUpper() + "</color>  " + s.CallText(d) + "  ·  rests " + Sim.CallRest[(int)d.Rarity] + " min\n<i>\"" + d.Line + "\"</i>" : ""), 28, Ui.Dim, TextAnchor.UpperLeft, false);
                 b.rectTransform.Fill(); b.rectTransform.offsetMin = new Vector2(176, 10); b.rectTransform.offsetMax = new Vector2(-250, -60);
                 b.resizeTextForBestFit = true; b.resizeTextMinSize = 20; b.resizeTextMaxSize = 28; b.verticalOverflow = VerticalWrapMode.Truncate;
                 if (!known) continue;

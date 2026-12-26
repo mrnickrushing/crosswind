@@ -76,7 +76,21 @@ namespace Crosswind.Core
             ShiftTick();
         }
 
+        /// <summary>The weather turns to what was rolled ahead for it (the tower's forecast), and the one after is rolled.</summary>
         void NextWeather()
+        {
+            if (State.weatherNext < 0) RollWeatherAhead();      // a save from before the forecast
+            var w = (Weather)State.weatherNext;
+            // The first few minutes of a new airport are always fair.
+            if (State.time < 300) w = Weather.Clear;
+            bool changed = (int)w != State.weather;
+            State.weather = (int)w;
+            State.weatherUntil = State.time + (w == Weather.Clear ? Math.Max(180, State.weatherNextFor) : State.weatherNextFor);
+            RollWeatherAhead();
+            if (changed) { WeatherChanged?.Invoke(w); Changed?.Invoke(); }
+        }
+
+        void RollWeatherAhead()
         {
             var m = Map;
             double roll = Rand();
@@ -84,12 +98,8 @@ namespace Crosswind.Core
             var e = Week_;
             double storm = m.Storm + e.Storm, fog = m.Fog + e.Fog, snow = m.Snow * e.SnowScale;
             Weather w = roll < storm ? Weather.Storm : roll < storm + fog ? Weather.Fog : roll < storm + fog + snow ? Weather.Snow : roll < storm + fog + snow + 0.15 ? Weather.Rain : Weather.Clear;
-            // The first few minutes of a new airport are always fair.
-            if (State.time < 300) w = Weather.Clear;
-            bool changed = (int)w != State.weather;
-            State.weather = (int)w;
-            State.weatherUntil = State.time + (w == Weather.Clear ? 180 + Rand() * 240 : 60 + Rand() * 90);
-            if (changed) { WeatherChanged?.Invoke(w); Changed?.Invoke(); }
+            State.weatherNext = (int)w;
+            State.weatherNextFor = w == Weather.Clear ? 180 + Rand() * 240 : 60 + Rand() * 90;
         }
 
         void NextOpportunity()

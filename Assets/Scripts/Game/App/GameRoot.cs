@@ -277,7 +277,7 @@ namespace Crosswind.Game
         /// stands still until <see cref="EndGuest"/>.</summary>
         public void BeginGuest(string id)
         {
-            if (!Sim.Guests.ContainsKey(id) || !_ready) return;
+            if (Sim.GuestById(id) == null || !_ready) return;
             // The player's airport is held by a simulation of its own with nobody listening: a purchase that lands during
             // the challenge is granted there without calling into the interface that has gone.
             if (!Guesting) { Save(true); _home = new Sim(Sim.State); }

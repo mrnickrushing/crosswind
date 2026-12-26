@@ -523,3 +523,12 @@ Tools/unity-test.sh                          # EditMode tests in the Editor, or 
   (`StoreTab` = 8, `OpenStore("money"|"gems")`). `Ui.Clear` hides children at once, so a same-frame search of a list
   skips the old rows. In the terminal a finger on the item being placed drags it (`DragPad` -> `GrabPlacing`). Hall signs
   are `Interior.Board`: the board leans like its lettering (`LeanBox`), and the words are fitted to it (`FitLetters`).
+- **The team's calls** (`Core/Sim.Calls.cs`, tests `CallsTests`, UI `UI/Hud.Calls.cs`): everyone on duty has one call (`CrewDef.Call/Says/Kind/Surge`),
+  made from their face on the bar at the bottom right. Most are a surge (their effect counts `1 + Surge` times for `CallSeconds`
+  of game time, in `CrewFx`); Sam clears the weather, Hal and Zara pay minutes of `IdleRate`. They rest in real time (`CallRest`
+  by rarity; `State.calls`). `Quips` are the lines someone on duty says when something of theirs happens (`Quip(about)`, the
+  bubble over the bar, at most one every `QuipEvery` seconds). **Forecast**: the next weather is rolled ahead
+  (`State.weatherNext/weatherNextFor`, `RollWeatherAhead`) and shown by the clock from tower level `ForecastTower` or with Sam on
+  duty. **Today's dispatch**: a challenge shift made from the date (`GuestById("day<Today>")`, `DispatchToday`, five kinds of
+  day), `DispatchGems` the first finish each day (`NoteDispatch`), its own pill above CHALLENGE SHIFT; look challenges up with
+  `Sim.GuestById`, not `Sim.Guests[...]`.

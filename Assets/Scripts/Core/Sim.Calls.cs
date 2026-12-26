@@ -57,7 +57,10 @@ namespace Crosswind.Core
         CallState CallOf(string id) { return State.calls.Find(c => c.id == id); }
 
         /// <summary>Their surge is running.</summary>
-        public bool Calling(string id) { var c = CallOf(id); return c != null && State.time < c.until && c.until - State.time <= CallSeconds; }     // the airport's clock starts again when you sell up
+        // Only within the two minutes it was made for: the airport's clock starts again when you sell up, and time away
+        // is paid without it (SettleAway).
+        public bool Calling(string id) { var c = CallOf(id); return !_noSurge && c != null && State.time < c.until && State.time >= c.until - CallSeconds; }
+        bool _noSurge;
         /// <summary>Game seconds a running surge has left.</summary>
         public double CallLeft(string id) { var c = CallOf(id); return Calling(id) ? c.until - State.time : 0; }
         /// <summary>Real seconds until they can be called again (0: ready).</summary>
@@ -71,6 +74,7 @@ namespace Crosswind.Core
             if (!OnDuty(id)) return "Put them on duty first";
             if (CallReadyIn(id) > 0) return "Resting";
             if (d.Kind == CallKind.ClearSky && Weather == Weather.Clear) return "The sky is already clear";
+            if (d.Kind == CallKind.ClearSky && ShiftOn) return "Not during a shift: its clock was set for this weather";
             if (d.Kind == CallKind.PayIdle && CallPays(d) < 1) return "Nothing runs on its own yet";
             return null;
         }
@@ -152,7 +156,7 @@ namespace Crosswind.Core
         public const int ForecastTower = 3;
 
         /// <summary>The control tower can see the next change in the weather coming (so can the Met Officer on duty).</summary>
-        public bool ForecastKnown { get { return !Guest && State.weatherNext >= 0 && (Level("tower") >= ForecastTower || OnDuty("sam")); } }
+        public bool ForecastKnown { get { return !Guest && State.weatherNext >= 0 && State.weatherUntil >= 300 && (Level("tower") >= ForecastTower || OnDuty("sam")); } }
         public Weather ForecastWeather { get { return (Weather)Math.Max(0, State.weatherNext); } }
         /// <summary>Game seconds until the weather turns.</summary>
         public double ForecastIn { get { return Math.Max(0, State.weatherUntil - State.time); } }
@@ -204,7 +208,7 @@ namespace Crosswind.Core
         bool NoteDispatch(string id, int score)
         {
             if (id != DispatchToday) return false;      // yesterday's, finished after midnight: nothing to book
-            bool first = State.dispatchDay != Today;
+            bool first = State.dispatchDay != Today && score > 0;      // something has to get away
             if (first) { State.dispatchDay = Today; State.dispatchBest = 0; State.gems += DispatchGems; State.dispatches++; }
             bool best = score > State.dispatchBest;
             if (best) State.dispatchBest = score;

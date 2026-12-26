@@ -192,10 +192,10 @@ namespace Crosswind.Core
             State.awaySettledTo = now;
             double counted = Math.Min(away, Math.Max(0, OfflineCapSeconds - State.awayFor));
             double boosted = Math.Max(0, Math.Min(counted, State.boostUntil - from));     // a boost can only have been running from the start
-            double eff = Math.Min(1.0, Content.OfflineEfficiency + Fx(Effect.OfflineEfficiency));
-            double plain, fast;
-            try { _boostAs = -1; plain = IdleRate(); _boostAs = 1; fast = IdleRate(); }
-            finally { _boostAs = 0; }
+            double eff, plain, fast;
+            // A call's two-minute surge is not what hours away are paid at.
+            try { _noSurge = true; eff = Math.Min(1.0, Content.OfflineEfficiency + Fx(Effect.OfflineEfficiency)); _boostAs = -1; plain = IdleRate(); _boostAs = 1; fast = IdleRate(); }
+            finally { _boostAs = 0; _noSurge = false; }
             State.awayOwed += Math.Floor((plain * (counted - boosted) + fast * boosted) * eff);
             State.awayFor += away;
             return State.awayOwed;

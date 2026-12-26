@@ -48,9 +48,15 @@ namespace Crosswind.Tests
             Assert.AreEqual("Resting", s.CallBlocked("dot"));
             _now += Sim.CallRest[0] * 60 + 1;
             Assert.IsNull(s.CallBlocked("dot"));
-            // Selling up starts the airport's clock again: an old surge must not run for ever.
-            s.Call("dot"); s.State.time = 0;
-            Assert.IsFalse(s.Calling("dot"));
+            // Selling up starts the airport's clock again: an old surge must not run for ever, nor come back later.
+            s.State.time = 600; s.Call("dot"); double until = s.State.calls[0].until;
+            s.State.time = 0; Assert.IsFalse(s.Calling("dot"));
+            s.State.time = until - 1; Assert.IsTrue(s.Calling("dot"));
+            s.State.time = until - Sim.CallSeconds - 1; Assert.IsFalse(s.Calling("dot"));
+            // A clock that was ahead for a while doesn't leave them resting for days.
+            s.State.calls[0].readyAt = _now + 30 * 86400;
+            Assert.Greater(s.SettleClock(), 0);
+            Assert.LessOrEqual(s.CallReadyIn("dot"), Sim.CallRest[0] * 60);
         }
 
         [Test]
@@ -108,6 +114,7 @@ namespace Crosswind.Tests
                 Assert.NotNull(g.GuestOutcome(), "day " + day + " ends");
             }
             int gems = s.State.gems;
+            Assert.IsFalse(s.NoteGuest(id, 0)); Assert.AreEqual(gems, s.State.gems, "nothing for a shift where nothing got away");
             Assert.IsTrue(s.NoteGuest(id, 3000));
             Assert.AreEqual(gems + Sim.DispatchGems, s.State.gems);
             Assert.IsFalse(s.NoteGuest(id, 2000)); Assert.IsTrue(s.NoteGuest(id, 4000));

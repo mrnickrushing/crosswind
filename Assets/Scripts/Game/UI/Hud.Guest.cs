@@ -104,6 +104,7 @@ namespace Crosswind.Game
                 _guestPillSub.text = Sim.Guests[id].Name + (best > 0 ? "  ·  BEST " + best.ToString("N0") : "  ·  90 SECONDS");
                 return;
             }
+            if (_guestHeadBest == null) return;      // the home HUD's last frame after the challenge's airport was swapped in
             string gid = _sim.State.guest; int was = GameRoot.Home.GuestBest(gid);
             _guestHeadBest.text = was > 0 ? "YOUR BEST  <color=#FFFFFF>" + was.ToString("N0") + "</color>" : "FIRST TRY: SET A SCORE";
             if (_guestStartIn >= 0 && (_guestStartIn -= Time.unscaledDeltaTime) < 0 && _sim.Shift != null && _sim.Shift.stage == Sim.ShiftOffered) _sim.StartShift();

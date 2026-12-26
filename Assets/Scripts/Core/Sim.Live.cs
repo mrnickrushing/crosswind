@@ -165,7 +165,7 @@ namespace Crosswind.Core
         int CalendarDay { get { return (int)Math.Floor((RealNow() + UtcOffsetSeconds) / 86400.0); } }
         public int Today
         {
-            get { return Math.Max(CalendarDay, Math.Max(Math.Max(State.taskDay, State.signInDay), Math.Max(State.adDay, State.shiftGemDay))); }
+            get { return Math.Max(CalendarDay, Math.Max(Math.Max(State.taskDay, State.signInDay), Math.Max(Math.Max(State.adDay, State.shiftGemDay), State.dispatchDay))); }
         }
 
         void RollTasks()

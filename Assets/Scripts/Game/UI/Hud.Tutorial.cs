@@ -90,6 +90,7 @@ namespace Crosswind.Game
 
         void EndTutorial()
         {
+            if (CameraRig.Instance != null) CameraRig.Instance.GoHome();
             if (_gc != GC.Off) { EndGuestCoach(false); return; }      // SKIP on Priya's bubble during a guided challenge
             TutStep = Tut.Done;
             if (_tutPaused) { _tutPaused = false; Time.timeScale = 1; }
@@ -323,7 +324,7 @@ namespace Crosswind.Game
         void FirstView(Tut step)
         {
             var rig = CameraRig.Instance; var view = AirportView.Instance;
-            if (rig == null || view == null || _tab >= 0) return;
+            if (rig == null || view == null || _tab >= 0 || Time.unscaledTime - CameraRig.Touched < 4f && CameraRig.Touched > 0) return;
             if (step == Tut.KeepGoing && _tutStepT < 4f) { rig.Follow(CameraRig.HomeFocus, CameraRig.HomeDistance); return; }
             if (step >= Tut.KeepGoing) return;
             var plane = view.Planes.OrderBy(p => p.Flight.id).FirstOrDefault();

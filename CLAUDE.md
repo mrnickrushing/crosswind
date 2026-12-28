@@ -43,7 +43,7 @@ and in the game); never paid AI art without asking.
   `Crosswind.EditorTools.UrpSetup.Run()`. `World/Aircraft` builds every aircraft in code with a livery per airline
   (the imported Sketchfab planes and the Kenney works buildings were removed). `World/Interior` is the terminal cutaway at
   `Interior.Origin` (INSIDE button, `CameraRig.SetInside`): furniture by level, a crowd drawn with
-  `Graphics.DrawMeshInstanced`. `UI/Hud.Guide` is the tap-an-aircraft card. `UI/Hud.Tutorial` is the first-run tutorial voiced by Priya Nand (welcome card, then a coach bubble through first flight, money, goal, 3 flights, second stand, finish card): it dims the screen with `Shaders/Spotlight.shader` (a rounded hole over the target, gold rim), points with `Resources/UI/Fx/hand.png` (`Tools/art/coach_art.py`, Font Awesome), lets taps through only inside the hole on blocking steps (`TutHole`), keeps its step in `GameState.tutorialStep`, hides behind other modals and can be skipped; saves past goal 3 never see it. `UI/Hud.Rate` asks iOS once for Apple's own rating sheet after a star-up banner (3 stars and up, nothing else on screen; `Device.RequestStoreReview`, PlayerPrefs `cw_rate_asked`). The game never shows a rating question of its own (guideline 5.6.1); Android has no automatic ask; Settings has a Rate row to the store page.
+  `Graphics.DrawMeshInstanced`. `UI/Hud.Guide` is the tap-an-aircraft card. `UI/Hud.Tutorial` is the first-run tutorial voiced by Priya Nand (a coach bubble through first flight, money, goal, 3 flights, second stand): it dims the screen with `Shaders/Spotlight.shader` (a rounded hole over the target, gold rim), points with `Resources/UI/Fx/hand.png` (`Tools/art/coach_art.py`, Font Awesome), lets taps through only inside the hole on blocking steps (`TutHole`), keeps its step in `GameState.tutorialStep`, hides behind other modals and can be skipped; saves past goal 3 never see it. `UI/Hud.Rate` asks iOS once for Apple's own rating sheet after a star-up banner (3 stars and up, nothing else on screen; `Device.RequestStoreReview`, PlayerPrefs `cw_rate_asked`). The game never shows a rating question of its own (guideline 5.6.1); Android has no automatic ask; Settings has a Rate row to the store page.
   `App/Store` buys through RevenueCat on device and a test store in the Editor only (`Sim.Grant`
   is the real grant, once per transaction); Game Center is `Platform/GameCenter`. Purchases, Game Center, the App
   Store Connect setup scripts (`Tools/appstore`), the Codemagic jobs and the listing: see `docs/STORE.md`.
@@ -532,3 +532,23 @@ Tools/unity-test.sh                          # EditMode tests in the Editor, or 
   duty. **Today's dispatch**: a challenge shift made from the date (`GuestById("day<Today>")`, `DispatchToday`, five kinds of
   day), `DispatchGems` the first finish each day (`NoteDispatch`), its own pill above CHALLENGE SHIFT; look challenges up with
   `Sim.GuestById`, not `Sim.Guests[...]`.
+
+## 1.0.1: first minutes, low camera, money and clocks
+
+- **First minutes**: no welcome or finish card. `Hud.Tutorial.FirstView` starts on the first aircraft and goes home when it leaves; `Sim.FirstEver` lets it
+  taxi and empty in a third of the time (FUEL within ten seconds) and the first three flights come at most 25 s apart. A tap anywhere near counts. No step
+  needs a NEXT; goals before `two_stars` pay themselves (`Hud.ClaimNow`). `UpdateCalm` shows the rail's buttons, the clock and the board one at a time, by
+  the guide (`Past(step, goalId)`): a new button needs a line there. All are shown from three stars or at a later airport, and AIRFIELD always inside the hall.
+- **Guide**: name goals by id (`Goals.At("two_stars")`), never by number. A save from 1.0 is moved by `Goals.FromOldPlace` (`goalsSet`): when adding a step, that
+  table needs a second set. The flight-count goals were cut (30, 200, 1,500): a long one is a stretch with nothing to do.
+- **Camera**: `CameraRig` comes down as it closes in (`Near`: pitch 40 to 14, lens 22 to 44 degrees), so the town and sky stand behind the aircraft;
+  `HomeFocus`/`HomeDistance` depend on the stands. Photo mode and the hall keep the long lens. `StartAt` cuts, `Follow` glides.
+- **Payments**: the store's answer and RevenueCat's list name one payment by two ids. `ReconcilePurchases` first matches what was paid to its line in the list and
+  renames it in every record; an attempt whose list was read (`knew`) takes any line it did not have, whatever the clock says; the oldest attempt takes the oldest line.
+- **iCloud** (iPhone): only a copy this device wrote, took or was kept over may be replaced (`CloudSave.Know`, whole meta line); anything else is offered. Android keeps `Unseen`.
+- **Clock**: `SettleClock` runs on every return. Days and weeks counted ahead come back after the clock has stayed back 20 hours (`clockBackAt`). What was
+  finished and not collected is paid when the day, the event or the airport turns over.
+- **Costs**: managers cost with the map's `CostScale`, fuel with its `IncomeScale` (with the cost scale the last airport would lose money on every flight).
+- **Meshes**: aircraft and trucks share one mesh each (`MeshBuilder.Shared`): never destroy a `sharedMesh`; what is built for one object has `OwnedMesh`.
+- **Lists** rebuild only with no finger down. A press that changes what lies under the finger asks `TooSoon()` first.
+- **Store pictures**: `Tools/art/shop_pics.py` (free) from the rendered icons; a new product needs `shop_<id>.png`.

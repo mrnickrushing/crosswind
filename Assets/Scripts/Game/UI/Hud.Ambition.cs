@@ -63,11 +63,12 @@ namespace Crosswind.Game
             // Following the first of its kind down onto the runway.
             if (_follow >= 0)
             {
-                if ((_followT -= Time.unscaledDeltaTime) <= 0 || AirportView.Instance == null || CameraRig.Inside) _follow = -1;
+                if (Time.unscaledTime - CameraRig.Touched < 0.3f) _follow = -1;      // the player's finger has the view
+                else if ((_followT -= Time.unscaledDeltaTime) <= 0 || AirportView.Instance == null || CameraRig.Inside) { _follow = -1; if (CameraRig.Instance != null) CameraRig.Instance.GoHome(); }
                 else
                 {
                     var plane = AirportView.Instance.Planes.FirstOrDefault(p => p.Flight.id == _follow);
-                    if (plane == null) _follow = -1;
+                    if (plane == null) { _follow = -1; CameraRig.Instance.GoHome(); }
                     else CameraRig.Instance.Focus = Vector3.Lerp(CameraRig.Instance.Focus, new Vector3(plane.Head.x, 0, plane.Head.z), 1 - Mathf.Exp(-3 * Time.unscaledDeltaTime));
                 }
             }

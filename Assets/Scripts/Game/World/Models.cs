@@ -30,7 +30,8 @@ namespace Crosswind.Game
         /// <summary>A flight's aircraft, built in code for its class and painted in its airline's livery (see <see cref="Aircraft"/>).</summary>
         public static GameObject PlaneObject(AircraftClass c, string airline, string name, Transform parent)
         {
-            return Aircraft.Build(c, airline).ToObject(name, parent);
+            // The player's own airline can be repainted: those are built for themselves.
+            return airline == "own" ? Aircraft.Build(c, airline).ToObject(name, parent) : MeshBuilder.Shared("plane " + c + airline, () => Aircraft.Build(c, airline), name, parent);
         }
 
         /// <summary>A free kit model (Resources/Models/{id}: one unit on its longest side, or one unit tall), placed, turned

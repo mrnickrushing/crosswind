@@ -101,7 +101,7 @@ namespace Crosswind.Game
             _shiftGoText = _shiftGo.GetComponentInChildren<Text>();
             _shiftGoText.resizeTextForBestFit = true; _shiftGoText.resizeTextMinSize = 18; _shiftGoText.resizeTextMaxSize = 34;
             _shiftLater = Ui.Button("Later", _shift, "LATER", new Color(1, 1, 1, 0.1f), () => { _sim.SkipShift(); Sfx.Play("close", 0.5f); Telemetry.Feature("shift", "later"); _dirty = true; }, 24);
-            ((RectTransform)_shiftLater.transform).Place(new Vector2(1, 0), new Vector2(1, 0), new Vector2(-14, 12), new Vector2(180, 40));
+            ((RectTransform)_shiftLater.transform).Place(new Vector2(1, 0), new Vector2(1, 0), new Vector2(-14, 8), new Vector2(180, 60));
             _shift.gameObject.SetActive(false);
 
             _sim.ShiftChanged += s =>

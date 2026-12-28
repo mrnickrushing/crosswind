@@ -276,6 +276,26 @@ namespace Crosswind.Core
             var list = new List<StoreReceipt>(receipts);
             list.Sort((a, b) => a.At.CompareTo(b.At));
             double now = RealNow();
+            // The store's answer and RevenueCat's list name one payment by two different ids. What was paid under the store's
+            // is matched to its line in the list first, or that line would be paid out again.
+            foreach (var x in State.paidPurchases)
+            {
+                if (list.Exists(r => r.Transaction == x.transaction)) continue;
+                StoreReceipt? mine = null; bool mineSure = false;
+                foreach (var r in list)
+                {
+                    if (r.Product != x.product || string.IsNullOrEmpty(r.Transaction) || State.transactions.Contains(r.Transaction) || Math.Abs(r.At - x.at) > 86400) continue;
+                    if (State.pending.Exists(m => m.product == x.product && !(m.knew && m.known.Contains(r.Transaction)) && Math.Abs(r.At - m.since) < Math.Abs(r.At - x.at))) continue;
+                    bool sure = State.pending.Exists(m => m.product == x.product && m.knew && m.known.Contains(r.Transaction));
+                    if (mine == null || sure && !mineSure || sure == mineSure && Math.Abs(r.At - x.at) < Math.Abs(mine.Value.At - x.at)) { mine = r; mineSure = sure; }
+                }
+                if (mine == null) continue;
+                // The record and the settled attempt take the list's id too: carried to another save under two ids it would be two payments.
+                string was = x.transaction, now_ = mine.Value.Transaction;
+                State.transactions.Add(now_); x.transaction = now_;
+                foreach (var n in State.purchaseLog) if (n.transaction == was) n.transaction = now_;
+                foreach (var d in State.settled) if (d.transaction == was) d.transaction = now_;
+            }
             var pend0 = State.pending.ToArray();
             System.Array.Sort(pend0, (a, b) => a.since.CompareTo(b.since));     // the oldest attempt takes the oldest receipt
             var taken = new HashSet<string>();
@@ -284,8 +304,7 @@ namespace Crosswind.Core
                 if (pend.product == buyingProduct) continue;
                 foreach (var r in list)
                 {
-                    if (!Candidate(pend, r, taken) || r.At < pend.since) continue;
-                    if (State.pending.Exists(x => x != pend && r.At >= x.since && Candidate(x, r, taken))) continue;
+                    if (!Candidate(pend, r, taken) || (!pend.knew && r.At < pend.since)) continue;
                     taken.Add(r.Transaction);
                     if (Grant(r.Product, r.Transaction, attempt: pend.attempt)) { got.Add(Product(r.Product).Name); LogPurchase(r, PurchasePaid); }
                     else Settle(pend.attempt, r.Transaction);     // owned already, its contents paid
@@ -327,7 +346,6 @@ namespace Crosswind.Core
                 foreach (var r in list)
                 {
                     if (!Candidate(pend, r, taken) || r.At < pend.since - ClockSlack) continue;
-                    if (State.pending.Exists(x => x != pend && r.At >= x.since - ClockSlack && Candidate(x, r, taken))) continue;
                     taken.Add(r.Transaction);
                     if (Grant(r.Product, r.Transaction, attempt: pend.attempt)) { got.Add(Product(r.Product).Name); LogPurchase(r, PurchaseLate); }
                     else Settle(pend.attempt, r.Transaction);
@@ -366,10 +384,10 @@ namespace Crosswind.Core
             var to = destination.State;
             if (from == null || ReferenceEquals(from, to)) return;
             foreach (var paid in from.paidPurchases)
-                CarryPaid(paid, destination);
+                if (!from.settled.Exists(d => d.transaction == paid.transaction && to.settled.Exists(e => e.attempt == d.attempt))) CarryPaid(paid, destination);
             // Older saves only have the recent purchase record with both product and transaction.
             for (int i = from.purchaseLog.Count - 1; i >= 0; i--)
-                CarryPaid(from.purchaseLog[i], destination);
+                if (!from.settled.Exists(d => d.transaction == from.purchaseLog[i].transaction && to.settled.Exists(e => e.attempt == d.attempt))) CarryPaid(from.purchaseLog[i], destination);
             foreach (var p in from.pending)
                 if (p != null && !to.settled.Exists(x => x.attempt == p.attempt) && !to.pending.Exists(x => x.attempt == p.attempt)) to.pending.Add(p);
             if (from.lastAttemptAt > to.lastAttemptAt) { to.lastAttemptAt = from.lastAttemptAt; to.knownAtAttempt = new List<string>(from.knownAtAttempt); to.knewAtAttempt = from.knewAtAttempt; }

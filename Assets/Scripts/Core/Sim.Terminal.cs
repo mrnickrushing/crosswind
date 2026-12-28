@@ -88,7 +88,8 @@ namespace Crosswind.Core
             return new AmenityDef { Id = id, Name = name, Group = group, Blurb = blurb, W = w, D = d, Cost = cost, Stars = stars, Gives = gives, Points = points, Also = also, AlsoPoints = alsoPoints, Earns = earns };
         }
 
-        public static AmenityDef AmenityById(string id) { return Amenities.Find(a => a.Id == id); }
+        static readonly Dictionary<string, AmenityDef> AmenityIndex = Amenities.ToDictionary(a => a.Id);
+        public static AmenityDef AmenityById(string id) { AmenityDef a; return id != null && AmenityIndex.TryGetValue(id, out a) ? a : null; }
 
         // The hall is a compact rectangle seen from the landside: doors, check-in and security across the front, the
         // concourse floor behind them, the gate lounges along the glass at the back. It grows both ways: wider with

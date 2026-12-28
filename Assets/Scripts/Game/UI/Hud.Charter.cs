@@ -26,7 +26,7 @@ namespace Crosswind.Game
             if (!want || _charter != null) return;
             if (TutStep != Tut.Done || OtherModal() || PhotoMode || _placing != null) return;
             // The offer waits for a quiet moment on the airfield; the other two follow the flight wherever the player is.
-            if (stage == Sim.CharterOffered && (_tab >= 0 || CameraRig.Inside)) return;
+            if (stage == Sim.CharterOffered && (_tab >= 0 || CameraRig.Inside || !Past(Tut.Done, "first_contract"))) return;
             _charterShown = stage;
             if (stage == Sim.CharterOffered) CharterOfferCard(s.FirstCharter);
             else if (stage == Sim.CharterDebriefing) CharterDebriefCard(s.Debrief);

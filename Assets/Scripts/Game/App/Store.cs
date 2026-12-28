@@ -196,7 +196,7 @@ namespace Crosswind.Game
         {
             var sim = GameRoot.Home;
             if (sim == null || !sim.WatchingReceipts || receipts == null) return;
-            var got = sim.ReconcilePurchases(receipts, _buyingProduct);
+            var got = sim.ReconcilePurchases(receipts, Buying ? _buyingProduct : null);      // an attempt that was given up on is looked for like any other
             GameRoot.Instance.Save();
             if (got.Count > 0) Telemetry.Track("Purchase.reconciled", ("Purchase.count", got.Count.ToString(System.Globalization.CultureInfo.InvariantCulture)));
             if (got.Count > 0 && Hud.Instance != null) Hud.Instance.Toast("Your purchase arrived: " + string.Join(", ", got));
@@ -357,6 +357,12 @@ namespace Crosswind.Game
                     finish(PurchaseOutcome.Failed, "The store is confirming your purchase. It will arrive here as soon as it does.");
                     return;
                 }
+                // The list's own id for this payment when the list already has it: every later look at the list shows that one.
+                // Only when that can be no other: with an earlier try at the same pack still open, a new line may be its approval.
+                var open = GameRoot.Home.State.pending.FindAll(x => x.product == productId); var try_ = open.Count == 1 ? open[0] : null;
+                var fresh = (ToReceipts(result.CustomerInfo) ?? new List<StoreReceipt>()).Where(x => x.Product == productId && !GameRoot.Home.State.transactions.Contains(x.Transaction)
+                    && try_ != null && try_.knew && !try_.known.Contains(x.Transaction)).OrderByDescending(x => x.At).ToList();
+                if (fresh.Count > 0) id = fresh[0].Transaction;
                 finish(PurchaseOutcome.Paid, id);
             }, "inapp");
         }

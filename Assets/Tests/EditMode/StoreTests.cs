@@ -161,52 +161,74 @@ namespace Crosswind.Tests
         [Test]
         public void APhoneWithAFastClockIsPaidOnceAndTheAttemptIsThenClosed()
         {
-            // The phone's clock runs a minute fast, so the order's receipt looks a minute older than the attempt. While
-            // the attempt's own receipt could still come it is left alone; after the wait it settles the attempt, once.
+            // The phone's clock runs more than an hour fast, so the order's receipt looks older than the attempt. The list was
+            // read before the attempt began and did not have it: that is enough to know whose it is.
             var s = Airport();
             s.BeginPurchase("crosswind.gems.small", new StoreReceipt[0]);
-            var early = new StoreReceipt("crosswind.gems.small", "tx-early", _clock - 60);
-            _clock += Sim.AmbiguousWait - 5;
-            Assert.IsEmpty(s.ReconcilePurchases(new[] { early }), "not yet");
-            _clock += 6;
-            Assert.AreEqual(1, s.ReconcilePurchases(new[] { early }).Count, "nothing else came: it is paid");
+            var early = new StoreReceipt("crosswind.gems.small", "tx-early", _clock - 4300);
+            Assert.AreEqual(1, s.ReconcilePurchases(new[] { early }).Count);
             Assert.AreEqual(80, s.State.gems);
             Assert.IsFalse(s.HasPendingPurchases, "and that was the attempt's one payout");
-            Assert.AreEqual(Sim.PurchaseLate, s.PurchaseLog[0].status);
-            // The launch audit's 901-second case: the "real" receipt arrives after all. One attempt was made, one payout
-            // was given; this one is written down, not paid.
-            var real = new StoreReceipt("crosswind.gems.small", "tx-real", _clock - 800);
-            Assert.AreEqual(0, s.ReconcilePurchases(new[] { early, real }).Count);
+            Assert.AreEqual(0, s.ReconcilePurchases(new[] { early }).Count);
             Assert.AreEqual(80, s.State.gems, "never two payouts for one attempt");
-            Assert.IsTrue(s.PurchaseUnplaced);
-            Assert.AreEqual("tx-real", s.PurchaseLog[0].transaction);
-            Assert.AreEqual(Sim.PurchaseUnmatched, s.PurchaseLog[0].status);
-            StringAssert.StartsWith("CW-", Sim.PurchaseRef("tx-real"));
-            Assert.AreEqual(0, s.ReconcilePurchases(new[] { early, real }).Count);
-            Assert.AreEqual(2, s.PurchaseLog.Count, "recorded once");
         }
 
         [Test]
-        public void AReceiptStampedSecondsBeforeTheAttemptNeverUsesItUp()
+        public void OneAttemptIsOnePayoutHoweverManyReceiptsTurnUp()
         {
-            // The launch audit's case: an unseen receipt stamped four seconds before the attempt came first, was paid and
-            // closed the attempt; the order's own receipt, a second after the attempt, was then ignored.
             var s = Airport();
             s.BeginPurchase("crosswind.gems.small", new StoreReceipt[0]);
-            var stale = new StoreReceipt("crosswind.gems.small", "tx-stale", _clock - 4);
-            var real = new StoreReceipt("crosswind.gems.small", "tx-real", _clock + 1);
-            _clock += 2;
-            Assert.IsEmpty(s.ReconcilePurchases(new[] { stale }), "four seconds early is still before the attempt");
-            Assert.IsTrue(s.HasPendingPurchases);
-            _clock += 2;
-            Assert.AreEqual(1, s.ReconcilePurchases(new[] { stale, real }).Count);
-            Assert.IsTrue(s.Granted("tx-real"));
-            Assert.IsFalse(s.Granted("tx-stale"));
+            var one = new StoreReceipt("crosswind.gems.small", "tx-one", _clock - 4);
+            var two = new StoreReceipt("crosswind.gems.small", "tx-two", _clock + 1);
+            _clock += 4;
+            Assert.AreEqual(1, s.ReconcilePurchases(new[] { one, two }).Count);
             Assert.AreEqual(80, s.State.gems);
             Assert.IsFalse(s.HasPendingPurchases);
-            // The stale one is on record as not paid, so it can be explained.
-            Assert.AreEqual(0, s.ReconcilePurchases(new[] { stale, real }).Count);
-            Assert.IsTrue(s.PurchaseUnplaced);
+            Assert.AreEqual(0, s.ReconcilePurchases(new[] { one, two }).Count);
+            Assert.AreEqual(80, s.State.gems);
+        }
+
+        [Test]
+        public void OnePaymentUnderTwoIdsIsPaidOnce()
+        {
+            // The store's answer names the payment its way, RevenueCat's list another. An earlier declined try is still open: it
+            // used to take the list's line and be paid as well.
+            var s = Airport();
+            const string product = "crosswind.gems.small";
+            s.BeginPurchase(product, new StoreReceipt[0]);
+            _clock += 60;
+            string paid = s.BeginPurchase(product, new StoreReceipt[0]);
+            _clock += 5;
+            Assert.IsTrue(s.Grant(product, "GPA.1234", attempt: paid));
+            var listed = new StoreReceipt(product, "rc-77", _clock - 2);
+            Assert.AreEqual(0, s.ReconcilePurchases(new[] { listed }).Count);
+            Assert.AreEqual(80, s.State.gems);
+            Assert.IsFalse(s.PurchaseUnplaced, "nor shown as a payment that never arrived");
+        }
+
+        [Test]
+        public void OnePaymentUnderTwoIdsIsCarriedToAnotherSaveOnce()
+        {
+            var s = Airport();
+            const string product = "crosswind.gems.small";
+            var before = GameState.New();
+            string attempt = s.BeginPurchase(product, new StoreReceipt[0]);
+            Assert.IsTrue(s.Grant(product, "GPA.1234", attempt: attempt));
+            s.ReconcilePurchases(new[] { new StoreReceipt(product, "rc-77", _clock + 1) });
+            int had = before.gems;
+            Sim.CarryPurchases(s.State, before);
+            Assert.AreEqual(had + 80, before.gems);
+        }
+
+        [Test]
+        public void ADeclinedTryDoesNotKeepTheNextPaymentFromArriving()
+        {
+            var s = Airport();
+            const string product = "crosswind.gems.small";
+            s.BeginPurchase(product, new StoreReceipt[0]);      // declined: the attempt stays open
+            _clock += 60;
+            s.BeginPurchase(product, new StoreReceipt[0]);      // paid, and the app died before the answer
+            Assert.AreEqual(1, s.ReconcilePurchases(new[] { new StoreReceipt(product, "tx", _clock + 3) }).Count);
             Assert.AreEqual(80, s.State.gems);
         }
 
@@ -240,20 +262,20 @@ namespace Crosswind.Tests
         }
 
         [Test]
-        public void RecoveryWaitsForExplicitAnswersWhenOrdersOverlap()
+        public void OverlappingOrdersArePaidOncePerReceipt()
         {
             var s = Airport();
             const string product = "crosswind.gems.small";
-            string first = s.BeginPurchase(product);
+            s.BeginPurchase(product);
             _clock += 1;
             string second = s.BeginPurchase(product);
             var receipt = new StoreReceipt(product, "second", ++_clock);
-            Assert.IsEmpty(s.ReconcilePurchases(new[] { receipt }));
-            Assert.IsEmpty(s.ReconcilePurchases(new[] { receipt }, product));
+            Assert.IsEmpty(s.ReconcilePurchases(new[] { receipt }, product), "the store's own answer is still to come");
+            Assert.AreEqual(1, s.ReconcilePurchases(new[] { receipt }).Count);
             Assert.IsTrue(Sim.PurchaseResultMatches(product, receipt.Product, receipt.Transaction));
             Assert.IsFalse(Sim.PurchaseResultMatches("crosswind.warp", receipt.Product, receipt.Transaction));
-            Assert.IsTrue(s.Grant(product, "second", attempt: second));
-            Assert.IsTrue(s.Grant(product, "first", attempt: first));
+            Assert.IsFalse(s.Grant(product, "second", attempt: second), "already paid");
+            Assert.IsTrue(s.Grant(product, "first", attempt: second));
             Assert.AreEqual(160, s.State.gems);
         }
 
@@ -266,8 +288,8 @@ namespace Crosswind.Tests
             s.BeginPurchase(product);
             var first = new StoreReceipt(product, "first", ++_clock);
             var second = new StoreReceipt(product, "second", _clock);
-            Assert.IsEmpty(s.ReconcilePurchases(new[] { second }));
-            Assert.AreEqual(2, s.ReconcilePurchases(new[] { second, first }).Count);
+            Assert.AreEqual(1, s.ReconcilePurchases(new[] { second }).Count);
+            Assert.AreEqual(1, s.ReconcilePurchases(new[] { second, first }).Count);
             Assert.AreEqual(160, s.State.gems);
             Assert.IsFalse(s.HasPendingPurchases);
         }

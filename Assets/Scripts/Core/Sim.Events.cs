@@ -34,7 +34,7 @@ namespace Crosswind.Core
                 Storm = 0.25f, Fog = 0.08f, SnowScale = 1.5f, Effect = "Storms and fog all week (snow too where it snows): the runway slows. Flights sent off on time in bad weather count." },
             new EventDef { Id = "boom", Name = "Building Boom", Blurb = "Cranes on the skyline. Build and upgrade.", Counts = "upgrade", Targets = new double[] { 15, 40, 100 }, Gems = new[] { 10, 25, 60 } },
             new EventDef { Id = "gold", Name = "Golden Week", Blurb = "Fill the tills. Earn as much as you can.", Counts = "earnMinutes", Targets = new double[] { 60, 240, 900 }, Gems = new[] { 10, 25, 60 } },
-            new EventDef { Id = "cargo", Name = "Cargo Surge", Blurb = "Holds full and pallets stacked high. Every flight carries freight this week.", Counts = "cargoMinutes", Targets = new double[] { 4, 20, 80 }, Gems = new[] { 12, 30, 70 },
+            new EventDef { Id = "cargo", Name = "Cargo Surge", Blurb = "Holds full and pallets stacked high. Every flight carries freight this week.", Counts = "cargoMinutes", Targets = new double[] { 0.5, 2, 8 }, Gems = new[] { 12, 30, 70 },
                 CargoPay = 1.5f, CargoLevel = 1, FreightOdds = 0.25f, Effect = "Every flight carries cargo (as if your Cargo Terminal were a level higher) and it pays half again: big aircraft and busy routes earn most. Freight airlines offer more contracts. Cargo income counts." },
         };
 
@@ -98,9 +98,18 @@ namespace Crosswind.Core
             }
         }
 
+        void PayEvent()
+        {
+            // What was reached and not collected is paid, not lost.
+            var was = EventById(State.eventId); int owed = 0;
+            if (was != null) for (int i = State.eventClaimed; i < was.Targets.Length && State.eventProgress >= was.Targets[i]; i++) owed += was.Gems[i];
+            if (owed > 0) { State.gems += owed; Toast?.Invoke(was.Name + " is over: the rewards you reached paid " + owed + " gems"); }
+        }
+
         void RollEvent()
         {
             if (State.eventWeek == Week) { if (string.IsNullOrEmpty(State.eventId)) State.eventId = EventOfWeek(Week).Id; return; }
+            PayEvent();
             State.eventWeek = Week; State.eventProgress = 0; State.eventClaimed = 0;
             State.eventId = EventOfWeek(Week).Id;
         }

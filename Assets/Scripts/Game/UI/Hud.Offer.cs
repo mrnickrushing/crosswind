@@ -40,8 +40,14 @@ namespace Crosswind.Game
                 if (w.Finishes.Count == 0) once.Add("every build, study and timer " + prod.WarpHours + " hours on (none would finish yet)");
                 extra = "Worked out from your airport as it is now: it earns " + Format.Money(s.WarpEarnings(60)) + " a minute.";
             }
-            Column(box, 0, "SPENT ONCE", once, Ui.Blue);
-            Column(box, 1, "KEPT FOR GOOD", keep, Ui.Green);
+            // The half with nothing to list shows the thing itself; with both in use it stands beside the name.
+            if (once.Count > 0) Column(box, 0, "SPENT ONCE", once, Ui.Blue);
+            if (keep.Count > 0) Column(box, 1, "KEPT FOR GOOD", keep, Ui.Green);
+            var glow = Ui.ArtImg("Glow", box, "glow", new Color(TintGold.r, TintGold.g, TintGold.b, 0.6f), 0).rectTransform;
+            var art = Ui.Img("Art", box, Color.white); art.sprite = IconArt.Of(ShopPic(prod)); art.preserveAspect = true;
+            bool both = once.Count > 0 && keep.Count > 0; float size = both ? 150 : 320;
+            var at = both ? new Vector2(110, -86) : new Vector2(once.Count > 0 ? 735 : 265, -322);
+            art.rectTransform.Place(new Vector2(0, 1), new Vector2(0.5f, 0.5f), at, new Vector2(size, size)); glow.Place(new Vector2(0, 1), new Vector2(0.5f, 0.5f), at, new Vector2(size * 1.3f, size * 1.3f));
             if (extra != null) Ui.Label("Note", box, extra, 24, Ui.Dim, TextAnchor.MiddleCenter, false).rectTransform.Place(new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 168), new Vector2(900, 40));
 
             bool owned = prod.Once && s.Owns(prod.Id);

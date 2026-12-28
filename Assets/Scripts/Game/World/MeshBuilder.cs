@@ -301,6 +301,20 @@ namespace Crosswind.Game
         }
 
         /// <summary>Creates a GameObject with this geometry and the shared world material.</summary>
+        static readonly Dictionary<string, Mesh> _shared = new Dictionary<string, Mesh>();
+        /// <summary>An object whose mesh is built once and shared by all of its kind (trucks, aircraft of one livery): one was built
+        /// from nothing at every arrival and every crew sent out.</summary>
+        public static GameObject Shared(string key, System.Func<MeshBuilder> build, string name, Transform parent)
+        {
+            Mesh mesh;
+            if (!_shared.TryGetValue(key, out mesh) || mesh == null) _shared[key] = mesh = build().ToMesh(key);
+            var go = new GameObject(name);
+            go.transform.SetParent(parent, false);
+            go.AddComponent<MeshFilter>().sharedMesh = mesh;
+            go.AddComponent<MeshRenderer>().sharedMaterial = Materials.World;
+            return go;
+        }
+
         public GameObject ToObject(string name, Transform parent, bool castShadows = true)
         {
             var go = new GameObject(name);

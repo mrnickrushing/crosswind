@@ -51,11 +51,14 @@ namespace Crosswind.Core
             return !string.IsNullOrEmpty(player) && revision != null && player == currentPlayer && revision == currentRevision;
         }
 
-        public static CloudStep Decide(bool haveLocal, CloudMeta cloud, string me, double seen, bool unseen = false)
+        public static CloudStep Decide(bool haveLocal, CloudMeta cloud, string me, double seen, bool unseen = false, ICollection<string> known = null)
         {
             if (cloud == null) return CloudStep.Upload;
             if (!haveLocal) return CloudStep.Adopt;
             if (unseen) return CloudStep.Offer;
+            // iPhone: only a copy this device wrote, took or was kept over may be replaced. Times can't tell (a clock that ran ahead,
+            // a first save made before iCloud had arrived), nor can the device's name after a reinstall.
+            if (known != null) return known.Contains(cloud.ToString()) ? CloudStep.Upload : CloudStep.Offer;
             if (cloud.Device != me && cloud.SavedAt > seen + 1) return CloudStep.Offer;
             return CloudStep.Upload;
         }

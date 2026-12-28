@@ -328,6 +328,8 @@ namespace Crosswind.Game
             UpdateCoverage(inside);
             if (!inside) return;
 
+            if ((_needsIn -= Time.unscaledDeltaTime) > 0) return;
+            _needsIn = 0.5f;
             var needs = _sim.Needs;
             for (int i = 0; i < needs.Count && i < _needFills.Count; i++)
             {

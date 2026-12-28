@@ -37,7 +37,8 @@ namespace Crosswind.Game
             if (UnityEngine.Object.FindFirstObjectByType<EventSystem>() == null)
             {
                 var es = new GameObject("EventSystem");
-                es.AddComponent<EventSystem>();
+                // A finger may slide 2 mm and still press a button in a list (10 pixels is half a millimetre on a sharp phone).
+                es.AddComponent<EventSystem>().pixelDragThreshold = Mathf.Max(10, Mathf.RoundToInt(Screen.dpi * 0.08f));
                 es.AddComponent<InputSystemUIInputModule>();
             }
             return (RectTransform)go.transform;
@@ -212,6 +213,9 @@ namespace Crosswind.Game
     {
         readonly Dictionary<int, Vector2> _touches = new Dictionary<int, Vector2>();
 
+        /// <summary>How far a finger may stray and still be tapping: 3 mm. It was 20 pixels, about 1 mm on a sharp phone, and
+        /// ordinary taps did nothing.</summary>
+        static float Slop { get { return Mathf.Max(20f, (Screen.dpi > 0 ? Screen.dpi : 160f) * 0.12f); } }
         Vector2 _downAt; float _downTime; int _grab = int.MinValue; bool _multi, _moved;
         public void OnPointerDown(PointerEventData e)
         {
@@ -230,7 +234,7 @@ namespace Crosswind.Game
         public void OnPointerUp(PointerEventData e)
         {
             _touches.Remove(e.pointerId);
-            bool tap = !_multi && !_moved && _touches.Count == 0 && (e.position - _downAt).sqrMagnitude < 20 * 20 && Time.unscaledTime - _downTime < 0.4f;
+            bool tap = !_multi && !_moved && _touches.Count == 0 && (e.position - _downAt).magnitude < Slop && Time.unscaledTime - _downTime < 0.8f;
             if (_touches.Count == 0) _multi = false;
             if (e.pointerId == _grab) { _grab = int.MinValue; if (Hud.Instance != null) Hud.Instance.DropPlacing(); }
             // A touch that barely moved and didn't linger is a tap on the world (also on or beside the item being placed:
@@ -242,7 +246,7 @@ namespace Crosswind.Game
         {
             var rig = CameraRig.Instance;
             if (rig == null) return;
-            if ((e.position - _downAt).sqrMagnitude >= 20 * 20) _moved = true;      // once it has travelled, it is a drag, not a tap
+            if ((e.position - _downAt).magnitude >= Slop) _moved = true;      // once it has travelled, it is a drag, not a tap
             if (e.pointerId == _grab && _touches.Count == 1) { _touches[e.pointerId] = e.position; Hud.Instance.DragPlacing(e.position); return; }
             if (_touches.Count >= 2 && _touches.ContainsKey(e.pointerId))
             {

@@ -119,6 +119,7 @@ namespace Crosswind.Game
         }
 
         ParticleSystem _spray;
+        Vector3? _tugEnd;
         readonly Dictionary<Service, float> _truckT = new Dictionary<Service, float>();
 
         /// <summary>
@@ -141,7 +142,7 @@ namespace Crosswind.Game
                 if (t == null)
                 {
                     if (!working) { k++; continue; }
-                    t = Gse.Build(j.service).ToObject("Gse " + j.service, transform.parent);
+                    t = MeshBuilder.Shared("gse " + j.service, () => Gse.Build(j.service), "Gse " + j.service, transform.parent);
                     // A fifth larger than life, so each is picked out from the default camera height.
                     t.transform.localScale = Vector3.one * 1.2f * (j.service == Service.Deice ? Mathf.Clamp(L * 0.085f, 0.85f, 1.15f) : j.service == Service.Pushback ? Mathf.Clamp(L * 0.09f, 0.8f, 1.1f) : 1f);
                     Halo.Under(t, j.service, j.service == Service.Baggage ? 9f : 7.5f);
@@ -157,16 +158,19 @@ namespace Crosswind.Game
                     : Layout.Stand(StandOrLast()) + Vector3.forward * (L * 0.2f + 2.2f) + Vector3.left * (3f + k / 2 * 5.2f);
                 // The tug couples to the nose gear (the aircraft is nose-in, facing +X); the de-icer works off the wing.
                 if (tug) side = (pushing ? transform.position : Layout.Stand(StandOrLast())) + Vector3.right * (L * 0.5f + 1.2f) + Vector3.forward * 0.01f;
-                else if (j.service == Service.Deice) side = Layout.Stand(StandOrLast()) + Vector3.forward * (L * 0.34f + 3f) + Vector3.left * (L * 0.05f);
+                if (pushing) _tugEnd = side; else if (tug && !working && _tugEnd.HasValue) side = _tugEnd.Value;      // home from where the push ended
+                if (j.service == Service.Deice) side = Layout.Stand(StandOrLast()) + Vector3.forward * (L * 0.34f + 3f) + Vector3.left * (L * 0.05f);
                 Vector3 depot;
                 if (AirportView.Instance == null || !AirportView.Instance.DepotAt.TryGetValue(Content.ServiceFacility(j.service), out depot)) depot = side + Vector3.back * 30;
                 // Out along the apron's south edge, then up the stand's lane.
-                var corner = new Vector3(side.x - 6, 0, depot.z + 6);
+                // Round the aircraft, never through one: crews by the lane behind the tails, the tug by the road along the terminal.
+                float lane = Layout.Stand(StandOrLast()).x + (tug ? 8.4f : -9f);
+                var corner = new Vector3(lane, 0, depot.z + 6);
                 float e = Mathf.SmoothStep(0, 1, at);
                 Vector3 pos, dir;
                 if (e < 0.5f) { pos = Vector3.Lerp(depot, corner, e * 2); dir = corner - depot; }
-                else if (e < 0.9f) { var mid = new Vector3(side.x - 6, 0, side.z); pos = Vector3.Lerp(corner, mid, (e - 0.5f) / 0.4f); dir = mid - corner; }
-                else { var mid = new Vector3(side.x - 6, 0, side.z); pos = Vector3.Lerp(mid, side, (e - 0.9f) / 0.1f); dir = side - mid; }
+                else if (e < 0.9f) { var mid = new Vector3(lane, 0, side.z); pos = Vector3.Lerp(corner, mid, (e - 0.5f) / 0.4f); dir = mid - corner; }
+                else { var mid = new Vector3(lane, 0, side.z); pos = Vector3.Lerp(mid, side, (e - 0.9f) / 0.1f); dir = side - mid; }
                 if (!working) dir = -dir;
                 if (pushing) { pos = side; dir = Vector3.right; }
                 if (j.service == Service.Deice) Spray(working && at > 0.97f, L);

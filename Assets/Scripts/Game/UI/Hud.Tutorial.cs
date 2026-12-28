@@ -6,10 +6,9 @@ using UnityEngine.UI;
 namespace Crosswind.Game
 {
     /// <summary>
-    /// The first-run tutorial. Priya from the tower talks the new manager through the first flights: the screen dims
-    /// round a soft spotlight on the one thing to tap, a hand points at it, and only that thing takes taps. Steps:
-    /// welcome card, fuel the first flight, where the money shows, the goal card and CLAIM, handle three flights,
-    /// build a second stand, then a send-off card. Progress is saved (<see cref="GameState.tutorialStep"/>); SKIP ends it.
+    /// The first-run tutorial. Priya from the tower talks the new manager through the first flights: a soft light on the one
+    /// thing to tap and a hand pointing at it, the airfield always playable round it. Steps: the first aircraft comes in (the
+    /// view comes down with it) and is fuelled, where the money shows, the goal card, three flights, a second stand, goodbye. Progress is saved (<see cref="GameState.tutorialStep"/>); SKIP ends it.
     /// </summary>
     public sealed partial class Hud
     {
@@ -36,6 +35,8 @@ namespace Crosswind.Game
             if (st.tutorialDone) TutStep = Tut.Done;
             else if (st.goalIndex >= 3) TutStep = Tut.Done;
             else if (st.flightsHandled > 0 && TutStep < Tut.Goal) TutStep = Tut.Goal;
+            // Straight into the airfield: a card over an empty field was the first thing anybody saw.
+            else if (TutStep == Tut.Welcome) { TutStep = Tut.FirstFlight; Telemetry.Track("Tutorial.started"); }
 
             _tutLayer = Ui.Rect("Tutorial", _root); _tutLayer.Fill();
             _tutDim = Ui.Img("Dim", _tutLayer, Color.white);
@@ -89,6 +90,7 @@ namespace Crosswind.Game
 
         void EndTutorial()
         {
+            if (CameraRig.Instance != null) CameraRig.Instance.GoHome();
             if (_gc != GC.Off) { EndGuestCoach(false); return; }      // SKIP on Priya's bubble during a guided challenge
             TutStep = Tut.Done;
             if (_tutPaused) { _tutPaused = false; Time.timeScale = 1; }
@@ -114,7 +116,7 @@ namespace Crosswind.Game
             {
                 var c = _root.GetChild(i);
                 if (!c.gameObject.activeSelf) continue;
-                switch (c.name) { case "Crate": case "Incident card": case "Confirm": case "Cloud": case "Prompt": case "Away": return true; }
+                switch (c.name) { case "Crate": case "Incident card": case "Confirm": case "Cloud": case "Prompt": case "Away": case "Before and after": case "Offer": case "GuestOffer": return true; }
             }
             return false;
         }
@@ -133,8 +135,9 @@ namespace Crosswind.Game
             // Moving on when the player has done the thing.
             if (step == Tut.FirstFlight && (_dispatchedFirst || st.flightsHandled > 0)) step = TutStep = Tut.Money;
             if (step == Tut.Money && st.flightsHandled > 0 && _tutStepT > 3.5f) step = TutStep = Tut.Goal;
-            if (step == Tut.Goal && st.goalIndex >= 1) step = TutStep = Tut.KeepGoing;
+            if (step == Tut.Goal && st.goalIndex >= 1 && _tutStepT > 5f) step = TutStep = Tut.KeepGoing;
             if (step == Tut.KeepGoing && st.goalIndex >= 2) step = TutStep = Tut.Build;
+            if (step == Tut.Finish && _tutStepT > 8f && _tutShown == Tut.Finish) { EndTutorial(); return; }
             if (step == Tut.Build && _sim.Level("stands") >= 2) { step = TutStep = Tut.Finish; if (_tab >= 0) OpenTab(-1); }
 
             if (step != _tutShown) { _tutShown = step; _tutType = 0; _tutPop = 0; _tutStepT = 0; Sfx.Play("open", 0.35f); }
@@ -142,11 +145,7 @@ namespace Crosswind.Game
             _tutLayer.gameObject.SetActive(true);
             _tutLayer.SetAsLastSibling();
 
-            // The airport holds still while Priya's cards are up, so the first flight doesn't start late.
-            bool card = step == Tut.Welcome || step == Tut.Finish;
-            if (card != _tutPaused) { _tutPaused = card; Time.timeScale = card ? 0 : 1; }
-            if (card) { TutCard(step); return; }
-            if (_tutCard != null) { Destroy(_tutCard.gameObject); _tutCard = null; }
+            if (_tutPaused) { _tutPaused = false; Time.timeScale = 1; }
             _coach.gameObject.SetActive(true);
 
             // What to say, what to light up, whether the rest of the screen is blocked, and whether there's a NEXT.
@@ -163,24 +162,25 @@ namespace Crosswind.Game
                         // The camera was free while it flew in: if the player wandered off, bring the aircraft back into
                         // view before the screen is held to this one tap (the hole would be off screen, nothing tappable).
                         var parked = AirportView.Instance != null ? AirportView.Instance.Planes.FirstOrDefault(x => x.Flight.id == waiting.Flight) : null;
-                        if (parked != null && CameraRig.Instance != null && Camera.main != null)
+                        if (parked != null && CameraRig.Instance != null && Camera.main != null && (CameraRig.Touched <= 0 || Time.unscaledTime - CameraRig.Touched > 4f))
                         {
                             var v = Camera.main.WorldToViewportPoint(parked.Head);
                             if (v.z <= 0 || v.x < 0.2f || v.x > 0.85f || v.y < 0.15f || v.y > 0.8f)
                             {
                                 CameraRig.Instance.Focus = new Vector3(parked.Head.x, 0, parked.Head.z);
-                                CameraRig.Instance.Distance = Mathf.Min(CameraRig.Instance.Distance, 230f);
+                                CameraRig.Instance.Distance = Mathf.Min(CameraRig.Instance.Distance, 105f);
                             }
                         }
-                        say = "It's parked and thirsty. Tap <color=#FFD15C>" + waiting.Label.text + "</color> to send the truck out to it.";
+                        if (_tab >= 0) OpenTab(-1);      // a drawer over it held the tap back for good
+                        say = "It's parked and thirsty. Tap <color=#FFD15C>" + waiting.Label.text + "</color> to send the truck out to it."; dim = 0.3f; block = false;
                     }
                     else
                     {
                         // Light up the aircraft on its way in, and let the world carry on round it.
                         var plane = AirportView.Instance != null ? AirportView.Instance.Planes.FirstOrDefault() : null;
                         if (plane != null) { var c = ToCanvas(plane.Head); if (c.z > 0) { point = new Vector2(c.x, c.y); size = new Vector2(260, 200); } }
-                        say = "Here comes your first flight! When it parks at a stand it needs fuel before it can leave.";
-                        block = false; hand = false; dim = 0.45f;
+                        say = "Morning, manager! I'm Priya, in the tower. This airfield is yours now, and <color=#FFD15C>here comes your first flight</color>.";
+                        point = null; block = false; hand = false; dim = 0f;
                     }
                     break;
                 }
@@ -189,32 +189,22 @@ namespace Crosswind.Game
                     say = st.flightsHandled > 0
                         ? "On its way, and on time. That's your first fare in the bank. Every flight you turn round pays like this."
                         : "The truck's on its way. When the flight leaves on time it pays you, right here.";
-                    block = false; hand = false; next = true;
+                    block = false; hand = false; dim = 0.3f;
                     break;
                 case Tut.Goal:
-                    if (_sim.GoalDone)
-                    {
-                        target = (RectTransform)_goalClaim.transform;
-                        say = "A goal done! Tap <color=#FFD15C>CLAIM</color> to collect what it pays.";
-                    }
-                    else
-                    {
-                        target = _goal;
-                        say = "Your next goal always waits here, and each one pays when it's done.";
-                        hand = false; block = false;
-                    }
+                    target = _goal;
+                    say = "Your next goal always waits here, and each one pays when it's done.";
+                    hand = false; block = false; dim = 0.3f;
                     break;
                 case Tut.KeepGoing:
-                    if (_sim.GoalDone && _tab < 0)
                     {
-                        target = (RectTransform)_goalClaim.transform;
-                        say = "Three flights handled. Tap <color=#FFD15C>CLAIM</color>!";
-                    }
-                    else
-                    {
-                        say = "Nicely done. Keep tapping the crews out to each flight that parks. A crew that's busy? Tap anyway: your <color=#FFD15C>dispatcher</color> queues it. Turn round <color=#FFD15C>3 flights</color> and claim again.";
+                        say = "Nicely done. Keep tapping the crews out to each flight that parks. A crew that's busy? Tap anyway: your <color=#FFD15C>dispatcher</color> queues it. Turn round <color=#FFD15C>3 flights</color> to earn your second stand.";
                         block = false; hand = false; dim = 0f;
                     }
+                    break;
+                case Tut.Finish:
+                    say = "Two stands, flights coming in, money in the bank. <color=#FFD15C>That's an airport!</color> The rest opens as you grow. Tap any aircraft to see its flight. I'll be in the tower.";
+                    block = false; hand = false; dim = 0f;
                     break;
                 default: // Build
                 {
@@ -222,7 +212,7 @@ namespace Crosswind.Game
                     if (_tab != 0)
                     {
                         target = (RectTransform)_tabs[0].transform;
-                        say = "One stand turns one flight at a time. Let's build a second: open <color=#FFD15C>BUILD</color>.";
+                        say = "One stand turns one flight at a time. Let's build a second: open <color=#FFD15C>BUILD</color>."; block = false; dim = 0.3f;
                     }
                     else
                     {
@@ -230,13 +220,14 @@ namespace Crosswind.Game
                         if (btn != null) { target = btn; }
                         say = why == null ? "Here it is: <color=#FFD15C>Aircraft Stands</color>. Tap <color=#FFD15C>UPGRADE</color> to add your second stand."
                                           : "Aircraft Stands is the one. " + why + " for now: keep the flights coming and it'll be ready soon.";
-                        if (why != null) { hand = false; block = false; }
+                        block = false; dim = 0.3f; if (why != null) hand = false;
                     }
                     break;
                 }
             }
 
             int dot = step == Tut.FirstFlight ? 0 : step == Tut.Money ? 1 : step == Tut.Goal ? 2 : step == Tut.KeepGoing ? 3 : 4;
+            FirstView(step);
             Spotlight(target, point, size, say, block, next, hand, dim, dot, "NEXT");
         }
 
@@ -295,7 +286,7 @@ namespace Crosswind.Game
             }
             _coachText.text = TypeOut(say, (int)_tutType);
             float H = _tutLayer.rect.height, W = _tutLayer.rect.width;
-            bool high = point.HasValue && point.Value.y > -H * 0.1f;
+            bool high = !point.HasValue || point.Value.y > -H * 0.1f;      // nothing to point at: the foot of the screen, clear of the aircraft and their bubbles
             float bx = point.HasValue ? Mathf.Clamp(-point.Value.x * 0.35f, -W * 0.5f + 470, W * 0.5f - 470) : 0;
             if (_tab >= 0) bx = -W * 0.5f + 600;    // a sheet is open on the right: keep to the left
             // Its near edge keeps its distance from the screen edge however tall it has grown.
@@ -328,56 +319,53 @@ namespace Crosswind.Game
             return null;
         }
 
-        /// <summary>The welcome and send-off cards, centred over the dimmed airport.</summary>
-        void TutCard(Tut step)
+        /// <summary>The first minutes from close by: the view comes down with the first aircraft and stays by its stand; the
+        /// whole field opens up when there is a second stand to build.</summary>
+        void FirstView(Tut step)
         {
-            _coach.gameObject.SetActive(false); _tutHand.gameObject.SetActive(false);
-            _tutDim.raycastTarget = true; _tutHole.Block = true; _tutHole.Hole = Vector4.zero;
-            _dimA = Mathf.Lerp(_dimA, 0.72f, 1 - Mathf.Exp(-Time.unscaledDeltaTime * 8));
-            if (_tutMat != null) { _tutMat.SetVector("_Hole", Vector4.zero); _tutMat.SetColor("_Color", new Color(Dim.r, Dim.g, Dim.b, _dimA)); }
-            if (_tutCard == null)
-            {
-                bool hello = step == Tut.Welcome;
-                _tutCard = Ui.ArtImg("Card", _tutLayer, "panel", Color.white).rectTransform;
-                _tutCard.Place(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, -10), new Vector2(1040, 640));
-                Ui.Img("Back", _tutCard, new Color(0.06f, 0.09f, 0.14f, 0.98f), true).rectTransform.Fill(10);
-                var rays = Ui.ArtImg("Rays", _tutCard, "rays", new Color(1f, 0.82f, 0.3f, hello ? 0.16f : 0.26f), 0).rectTransform;
-                rays.Place(new Vector2(0, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(230, 30), new Vector2(560, 560));
-                rays.gameObject.AddComponent<Spin>().Speed = 12;
-                var face = FaceTile(_tutCard, Mentor, "P", Palette.Hex(0x3F78C2), new Vector2(0, 0.5f), new Vector2(230, 30), 300);
-                face.gameObject.AddComponent<Bob>();
-                var tag = Ui.ArtImg("Tag", _tutCard, "plate", Color.white).rectTransform;
-                tag.Place(new Vector2(0, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(230, -158), new Vector2(330, 64));
-                Ui.Label("T", tag, "PRIYA NAND", 28, Color.white).rectTransform.Fill();
-                Ui.Label("R", _tutCard, "APPROACH CONTROLLER", 20, Ui.Gold).rectTransform.Place(new Vector2(0, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(230, -206), new Vector2(330, 30));
-                var head = Ui.Label("H", _tutCard, hello ? "WELCOME TO\nCROSSWIND" : "YOU'RE IN\nBUSINESS!", 64, Ui.Gold, TextAnchor.UpperLeft);
-                head.rectTransform.Place(new Vector2(0, 1), new Vector2(0, 1), new Vector2(430, -46), new Vector2(580, 170)); head.lineSpacing = 0.9f;
-                Outline(head);
-                var body = Ui.Label("B", _tutCard, hello
-                    ? "Morning, manager! I'm Priya, up in the tower. This little airfield is yours now: one runway, one stand and a terminal.\n\nAirlines will fly in if we turn their aircraft round fast. I'll show you how."
-                    : "Two stands, flights coming in, money in the bank. That's an airport!\n\nThe goal card at the top always shows what's next. Tap any aircraft to see its flight. I'll be in the tower.",
-                    30, Color.white, TextAnchor.UpperLeft, false);
-                body.rectTransform.Place(new Vector2(0, 1), new Vector2(0, 1), new Vector2(430, -220), new Vector2(570, 270));
-                body.horizontalOverflow = HorizontalWrapMode.Wrap; body.verticalOverflow = VerticalWrapMode.Overflow; body.lineSpacing = 1.08f;
-                var go = Ui.Button("Go", _tutCard, hello ? "LET'S GO" : "LET'S FLY", hello ? Ui.Green : Ui.Gold, () =>
-                {
-                    Sfx.Play(hello ? "click" : "claim", 0.7f);
-                    if (hello) { TutStep = Tut.FirstFlight; Destroy(_tutCard.gameObject); _tutCard = null; }
-                    else EndTutorial();
-                    GameRoot.Instance.Save();
-                }, 44);
-                ((RectTransform)go.transform).Place(new Vector2(1, 0), new Vector2(1, 0), new Vector2(-40, 40), new Vector2(330, 104));
-                if (hello)
-                {
-                    var skip = Ui.Button("Skip", _tutCard, "I KNOW THE ROPES", new Color(0, 0, 0, 0), () => { Sfx.Play("close", 0.5f); Telemetry.Track("Tutorial.skipped", ("Tutorial.at", "hello")); Telemetry.TutorialSkipping = true; EndTutorial(); }, 24);
-                    ((RectTransform)skip.transform).Place(new Vector2(0, 0), new Vector2(0, 0), new Vector2(430, 64), new Vector2(280, 56));
-                    skip.GetComponentInChildren<Text>().color = new Color(1, 1, 1, 0.55f);
-                }
-                _tutPop = 0;
-            }
-            _tutPop = Mathf.Min(1, _tutPop + Time.unscaledDeltaTime * 3.5f);
-            _tutCard.localScale = Vector3.one * PopIn(_tutPop);
+            var rig = CameraRig.Instance; var view = AirportView.Instance;
+            if (rig == null || view == null || _tab >= 0 || Time.unscaledTime - CameraRig.Touched < 4f && CameraRig.Touched > 0) return;
+            if (step == Tut.KeepGoing && _tutStepT < 4f) { rig.Follow(CameraRig.HomeFocus, CameraRig.HomeDistance); return; }
+            if (step >= Tut.KeepGoing) return;
+            var plane = view.Planes.OrderBy(p => p.Flight.id).FirstOrDefault();
+            if (_sim.State.flightsHandled > 0) { rig.Follow(CameraRig.HomeFocus, CameraRig.HomeDistance); return; }
+            if (plane == null) return;
+            // Not down the runway with it when it leaves: the next one parks at the stand.
+            if (plane.Flight.phase > Phase.Board) { rig.Follow(CameraRig.HomeFocus, CameraRig.HomeDistance); return; }
+            var at = plane.Head;
+            if (!_firstSeen) { _firstSeen = true; rig.StartAt(at, 95f); }
+            rig.Follow(new Vector3(at.x, 0, at.z), plane.Flight.phase >= Phase.Deplane ? 38f : 56f);
         }
+        bool _firstSeen;
+
+        /// <summary>The guide has got to this step (or the airport is past the tutorial and that goal).</summary>
+        bool Past(Tut step, string goal = null) { return TutStep >= step && (goal == null || _sim.State.goalIndex >= Goals.At(goal) || _sim.Stars >= 3 || _sim.State.mapsRun.Count > 0); }
+
+        /// <summary>One new thing on the screen at a time: the first aircraft has it to itself; the money, the goal, the board and
+        /// the rail's buttons come as the guide gets to them. Everything is there from three stars, or at any later airport.</summary>
+        void UpdateCalm()
+        {
+            if (GameRoot.Guesting) return;
+            void Show(GameObject go, bool on) { if (go != null && go.activeSelf != on) go.SetActive(on); }
+            Show(_statusRt.gameObject, Past(Tut.Money));
+            if (!Past(Tut.Goal)) Show(_goal.gameObject, false);
+            if (!Past(Tut.Build)) Show(_clockRt.gameObject, false);
+            if (!Past(Tut.KeepGoing)) Show(_board.gameObject, false);
+            Show(_rail.gameObject, Past(Tut.Build) || CameraRig.Inside);
+            for (int i = 0; i < _tabs.Count; i++)
+                Show(_tabs[i].gameObject, i == 0 || i == AirlinesTab && Past(Tut.Done, "second_route") || i == StaffTab && Past(Tut.Done, "first_crate") || i == ResearchTab && Past(Tut.Done, "baggage") || i == EmpireTab && Past(Tut.Done, "two_stars")
+                    || i == FriendsTab && Past(Tut.Done, "runway_3") || i == OpsTab && Past(Tut.Done, "first_contract"));
+            // The rail is as long as its buttons, with no gaps where one is still to come.
+            int row = 0; bool all = true;
+            foreach (int i in Enumerable.Range(0, _tabs.Count).OrderBy(i => TabPlace[i]))
+            {
+                if (!_tabs[i].gameObject.activeSelf) { all = false; continue; }
+                ((RectTransform)_tabs[i].transform).anchoredPosition = new Vector2(0, -10 - row++ * 104);
+            }
+            _rail.offsetMin = new Vector2(12, all ? 12 : Mathf.Max(12, _safe.rect.height - 12 - (16 + row * 104 + (_insideBtn.activeSelf ? 114 : 0))));
+            Show(_insideBtn, Past(Tut.Done, "fuel_manager") || CameraRig.Inside);
+        }
+        RectTransform _statusRt, _clockRt, _rail; GameObject _insideBtn;
 
         /// <summary>Ease-out with a little overshoot, for things popping in.</summary>
         static float PopIn(float t) { t = Mathf.Clamp01(t); float s = 1.6f; t -= 1; return 0.85f + 0.15f * (t * t * ((s + 1) * t + s) + 1); }
@@ -388,7 +376,7 @@ namespace Crosswind.Game
             var sb = new System.Text.StringBuilder(); int shown = 0; bool open = false;
             for (int i = 0; i < s.Length; i++)
             {
-                if (s[i] == '<') { int j = s.IndexOf('>', i); if (j < 0) break; string tag = s.Substring(i, j - i + 1); if (shown < n || tag.StartsWith("</")) { sb.Append(tag); open = !tag.StartsWith("</"); } i = j; continue; }
+                if (s[i] == '<') { int j = s.IndexOf('>', i); if (j < 0) break; string tag = s.Substring(i, j - i + 1); bool closes = tag.StartsWith("</"); if (closes ? open : shown < n) { sb.Append(tag); open = !closes; } i = j; continue; }
                 if (shown >= n) { if (open) { sb.Append("</color>"); open = false; } continue; }
                 sb.Append(s[i]); shown++;
             }

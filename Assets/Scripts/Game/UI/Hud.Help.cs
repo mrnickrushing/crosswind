@@ -69,11 +69,12 @@ namespace Crosswind.Game
 
         // ------------------------------------------------------------------ the goal card
 
-        static string FacilityOfGoal(string id)
+        string FacilityOfGoal(string id)
         {
             switch (id)
             {
-                case "second_stand": case "stands_8": return "stands";
+                case "second_stand": case "stands_4": case "stands_8": return "stands";
+                case "terminal_3": return _sim.Level("checkin") < 3 ? "checkin" : _sim.Level("security") < 3 ? "security" : "gates";
                 case "fuel_2": return "fuel";
                 case "baggage": return "baggage";
                 case "runway_3": case "runway_6": case "runway_10": return "runway";
@@ -90,14 +91,15 @@ namespace Crosswind.Game
         void GoToGoal()
         {
             var g = _sim.CurrentGoal;
-            if (g == null || GameRoot.Guesting) return;
+            if (g == null || GameRoot.Guesting || TooSoon()) return;
             Sfx.Play("click", 0.5f);
             Telemetry.Feature("goal_go", g.Id);
             string fac = FacilityOfGoal(g.Id);
             if (fac != null && Content.Facilities.ContainsKey(fac)) { PointAt(BuildTab, Content.Facilities[fac].Name); return; }
             switch (g.Id)
             {
-                case "second_route": case "regional": case "jet": case "widebody": case "jumbo": case "routes_8":
+                case "regional": PointAt(AirlinesTab, "Saffron Bay"); return;      // the Heron line with the time this hall needs
+                case "second_route": case "third_route": case "routes_5": case "jet": case "widebody": case "jumbo": case "routes_8":
                 case "plan_day": case "own_plane":
                     PointAt(AirlinesTab, null); return;
                 case "first_crate":
@@ -130,7 +132,7 @@ namespace Crosswind.Game
         Fix FixFor(string reason)
         {
             var s = _sim; string r = Tags.Replace(reason ?? "", "");
-            if (r.StartsWith("Need ") && r.EndsWith(" more") && (r.Contains(" gem ") || r.Contains(" gems ")))
+            if (r == "Not enough gems" || r.StartsWith("Need ") && r.EndsWith(" more") && (r.Contains(" gem ") || r.Contains(" gems ")))
                 return new Fix { How = "Gems come from goals, daily tasks, the daily gift, achievements, the co-op week and full journal pages, or from the STORE.", Button = "STORE", Go = () => OpenStore("gems") };
             if (r.StartsWith("Need ") && r.EndsWith(" more") && !r.Contains("token"))
                 return new Fix { How = "Money comes in with every flight that leaves: keep the crews moving, sign more routes in AIRLINES and hire managers so it earns while you're away. A Time Warp in the STORE pays hours of income at once.", Button = "STORE", Go = () => OpenStore("money") };
@@ -282,6 +284,8 @@ namespace Crosswind.Game
             Ico("money", TintGreen).Entry("Earn it at the airport", null, "Every flight that leaves pays. Gems also come from goals, daily tasks, the daily gift, achievements and full journal pages.", "GOALS", null, () => { OpenTab(-1); GoToGoal(); }, Ui.Card);
         }
 
+        static string ShopPic(ProductDef p) { return p.Id == Sim.AdPass ? "shop_adpass" : "shop_" + p.Id.Replace("crosswind.", "").Replace(".", "_"); }
+
         void StoreRow(ProductDef prod)
         {
             var s = _sim;
@@ -291,7 +295,7 @@ namespace Crosswind.Game
             string kind = owned ? "OWNED" : prod.Once ? "KEPT FOR GOOD" : prod.WarpHours > 0 ? "ONE USE" : "GEMS TO SPEND";
             string blurb = prod.Blurb;
             if (prod.WarpHours > 0) { var w = s.PreviewWarp(prod.WarpHours * 3600); blurb += " Right now: +" + Format.Money(w.Money) + "."; }
-            Ico(prod.Once ? "crown" : prod.WarpHours > 0 ? "clock" : "cart", TintGold).Entry(prod.Name, kind, blurb, owned ? null : "SEE\n<size=34>" + Store.Price(prod) + "</size>", null,
+            Ico(ShopPic(prod), TintGold).Entry(prod.Name, kind, blurb, owned ? null : "SEE\n<size=34>" + Store.Price(prod) + "</size>", null,
                 () => OpenOffer(p), Ui.Gold);
         }
     }

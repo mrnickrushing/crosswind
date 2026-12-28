@@ -331,7 +331,7 @@ namespace Crosswind.Game
                 mb.Cylinder(new Vector3(apronX + 9.5f, 0, bz), new Vector3(apronX + 9.5f, 2.5f, bz), 0.35f, 8, Palette.Steel);
                 mb.Box(new Vector3(apronX + 9.5f, 0.3f, bz), new Vector3(1.6f, 0.6f, 2.6f), Palette.Hex(0x39424A));
             }
-            ClearApron();
+            ClearApron(); _apronSynced = -10;      // those at the bridges are put straight back, not taxied in again
             // ---- outside the doors: a pavement, the drop-off road with its centre line, and cars at the kerb
             float kerb = x0 - 0.7f;
             g.Rect("Concrete", kerb - 2.4f, 0, 4.8f, L + 50, 0.004f, 0, new Color(1.05f, 1.05f, 1.08f));
@@ -411,8 +411,7 @@ namespace Crosswind.Game
         static void Drop(GameObject go)
         {
             if (go == null) return;
-            foreach (var mf in go.GetComponentsInChildren<MeshFilter>()) Destroy(mf.sharedMesh);      // the tug too, if it is still pushing
-            Destroy(go);
+            Destroy(go);      // what was built for it alone goes with it (OwnedMesh); an airline's aircraft share one mesh
         }
 
         /// <summary>

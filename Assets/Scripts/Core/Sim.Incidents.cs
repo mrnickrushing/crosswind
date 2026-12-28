@@ -211,7 +211,7 @@ namespace Crosswind.Core
                     (s, i) =>
                     {
                         double cost = s.DiscountFuelCost, units = s.FuelCapacity - s.FuelStock;
-                        s.Pay(cost); s.State.today.fuelBought += cost; s.State.fuelSaved += units * Math.Max(0, 1 - s.FuelPrice * 0.6); s.State.fuelStock = s.FuelCapacity; s.State.fuelWarned = false;
+                        s.Pay(cost); s.State.today.fuelBought += cost; s.State.fuelSaved += units * Math.Max(0, 1 - s.FuelPrice * 0.6) * s.Map.IncomeScale; s.State.fuelStock = s.FuelCapacity; s.State.fuelWarned = false;
                         return "Tanks full for " + M(cost) + ".";
                     }, (s, i) => s.Need(s.DiscountFuelCost)),
                 C("PASS", (s, i) => "Nothing changes.", (s, i) => "The tanker went to the next airport."));

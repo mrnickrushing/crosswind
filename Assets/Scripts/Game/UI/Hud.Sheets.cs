@@ -21,7 +21,7 @@ namespace Crosswind.Game
             if (tab != OpsTab) _opsPick = 0;
             for (int i = 0; i < _tabs.Count; i++) _tabs[i].GetComponent<Image>().color = i == tab ? Ui.Blue : Ui.Card;
             Sfx.Play(tab >= 0 ? "open" : "close", 0.5f);
-            if (tab >= 0) { if (tab != OpsTab) _sheetList.anchoredPosition = Vector2.zero; RefreshSheet(); }
+            if (tab >= 0) { _sheetScroll.StopMovement(); if (_opsScroll != null) _opsScroll.GetComponent<ScrollRect>().StopMovement(); if (tab != OpsTab) _sheetList.anchoredPosition = Vector2.zero; RefreshSheet(); }
         }
 
         static string Gems(int n) { return n + (n == 1 ? " gem" : " gems"); }
@@ -79,7 +79,7 @@ namespace Crosswind.Game
         /// <summary>Red when passengers are unhappy with it, amber in between, green when they have no complaints.</summary>
         static Color ScoreTint(float v) { return v < 0.4f ? TintRed : v < 0.8f ? TintGold : TintGreen; }
 
-        const int TitleSize = 32, BodySize = 24;
+        const int TitleSize = 36, BodySize = 27;
 
         /// <summary>A row: an icon tile, a title, a line under it, and a button on the right that is grey with the reason when it can't be used.</summary>
         void Entry(string title, string tag, string body, string button, string blocked, System.Action act, Color? accent = null)
@@ -116,17 +116,17 @@ namespace Crosswind.Game
                 left = 144; _ic = null;
             }
             float right = button == null ? -24 : -250;
-            // Every row uses the same sizes: a 32-point title and 24-point lines under it. A longer text makes the row
+            // Every row uses the same sizes: a 36-point title and 27-point lines under it. A longer text makes the row
             // taller instead of shrinking its letters, so the rows of a list read as one list.
             var t = Ui.Label("Title", row, title + (tag != null ? "  <size=24><color=#FFFFFF90>" + tag + "</color></size>" : ""), TitleSize, Color.white, TextAnchor.UpperLeft);
             var trt = t.rectTransform; trt.anchorMin = new Vector2(0, 1); trt.anchorMax = new Vector2(1, 1); trt.pivot = new Vector2(0, 1);
-            trt.offsetMin = new Vector2(left, -54); trt.offsetMax = new Vector2(right, -12);
-            t.horizontalOverflow = HorizontalWrapMode.Wrap; t.verticalOverflow = VerticalWrapMode.Truncate; t.resizeTextForBestFit = true; t.resizeTextMinSize = TitleSize - 4; t.resizeTextMaxSize = TitleSize;
+            trt.offsetMin = new Vector2(left, -58); trt.offsetMax = new Vector2(right, -12);
+            t.horizontalOverflow = HorizontalWrapMode.Wrap; t.verticalOverflow = VerticalWrapMode.Truncate; t.resizeTextForBestFit = true; t.resizeTextMinSize = TitleSize - 8; t.resizeTextMaxSize = TitleSize;
             float foot = _bar >= 0 ? 36 : 16;
             var b = Ui.Label("Body", row, body, BodySize, Ui.Dim, TextAnchor.UpperLeft, false);
-            b.rectTransform.Fill(); b.rectTransform.offsetMin = new Vector2(left, foot); b.rectTransform.offsetMax = new Vector2(right, -58);
+            b.rectTransform.Fill(); b.rectTransform.offsetMin = new Vector2(left, foot); b.rectTransform.offsetMax = new Vector2(right, -62);
             b.resizeTextForBestFit = false; b.horizontalOverflow = HorizontalWrapMode.Wrap; b.verticalOverflow = VerticalWrapMode.Overflow; b.lineSpacing = 1.05f;
-            float need = 58 + b.preferredHeight + foot;
+            float need = 62 + b.preferredHeight + foot;
             if (need > row.sizeDelta.y) { float grow = Mathf.Ceil(need - row.sizeDelta.y); row.sizeDelta = new Vector2(row.sizeDelta.x, row.sizeDelta.y + grow); _rowY += grow; }
             if (_bar >= 0)
             {
@@ -219,7 +219,7 @@ namespace Crosswind.Game
                     {
                         var jd = Content.Facilities[job.facility];
                         Ico("hammer", TintGold).Bar(1 - (job.doneAt - s.RealNow()) / System.Math.Max(1, job.total), Ui.Gold).Entry(jd.Name, Format.Time(job.doneAt - s.RealNow()) + " LEFT", "Level " + (s.Level(job.facility) + 1) + " is going up. Finished even if you close the game.",
-                            "FINISH\n<size=34>" + Gems(s.BuildSkipGems(job)) + "</size>", s.State.gems < s.BuildSkipGems(job) ? "Not enough gems" : null, () => s.SkipBuild(job.facility), Ui.Blue);
+                            "FINISH\n<size=34>" + Gems(s.BuildSkipGems(job)) + "</size>", s.State.gems < s.BuildSkipGems(job) ? "Not enough gems" : null, () => { if (!TooSoon()) s.SkipBuild(job.facility); }, Ui.Blue);
                     }
                 }
                 Header("PASSENGERS: " + (s.Satisfaction > 1.005f ? "DELIGHTED, SPENDING " + Mathf.RoundToInt((s.Satisfaction - 1) * 100) + "% MORE" : Format.Satisfied(s.Satisfaction) + " SATISFIED (THEY SPEND MORE WHEN HAPPY)"));
@@ -294,6 +294,18 @@ namespace Crosswind.Game
             }
             else if (_tab == 1)
             {
+                var offers = s.Offers.ToList();
+                Header(offers.Count > 0 ? "ON OFFER" : "NO NEW OFFERS: RAISE YOUR STAR RATING");
+                foreach (var r in offers)
+                {
+                    var plane = Content.Aircraft[r.Class];
+                    string needs = string.Join(", ", r.Needs.Select(n => Content.Facilities[Content.ServiceFacility(n)].Name));
+                    bool sig = r.Id == s.Signature;
+                    string late = s.RunsLate(r) ? "  ·  <color=#FF8070>will run late here until check-in, security and gates are bigger</color>" : "";
+                    Ico(sig ? "star" : "arrival", sig ? TintGold : Models.AirlineColor(r.Airline)).Entry(r.Destination, sig ? "YOUR SIGNATURE ROUTE  ·  +" + Mathf.RoundToInt((float)(Sim.SignaturePay - 1) * 100) + "% PAY" : Content.Airlines[r.Airline].Name, (sig ? Content.Airlines[r.Airline].Name + "  ·  " : "") + plane.Name + " (" + plane.Seats + " seats)  ·  " + r.FlightsPerHour + " an hour  ·  needs " + needs
+                        + (r.SigningBonus > 0 ? "  ·  signing bonus " + Format.Money(r.SigningBonus) : "") + late,
+                        "SIGN", s.SignBlocked(r.Id), () => { if (s.Sign(r.Id)) Toast(Content.Airlines[r.Airline].Name + " now flies to " + r.Destination); }, Ui.Blue);
+                }
                 Header("YOUR ROUTES");
                 foreach (var c in s.State.contracts.ToList())
                 {
@@ -334,17 +346,6 @@ namespace Crosswind.Game
                             cb == "Not needed yet" ? "FINE" : "CHECK\n<size=34>" + Format.Money(s.CheckCost(ac)) + "</size>", cb == "Not needed yet" ? null : cb, () => { if (s.DoCheck(ac)) { Sfx.Play("build"); Toast(pl.Name + " fleet checked and released"); } }, due ? Ui.Gold : (Color?)null);
                     }
                 }
-                var offers = s.Offers.ToList();
-                Header(offers.Count > 0 ? "ON OFFER" : "NO NEW OFFERS: RAISE YOUR STAR RATING");
-                foreach (var r in offers)
-                {
-                    var plane = Content.Aircraft[r.Class];
-                    string needs = string.Join(", ", r.Needs.Select(n => Content.Facilities[Content.ServiceFacility(n)].Name));
-                    bool sig = r.Id == s.Signature;
-                    Ico(sig ? "star" : "arrival", sig ? TintGold : Models.AirlineColor(r.Airline)).Entry(r.Destination, sig ? "YOUR SIGNATURE ROUTE  ·  +" + Mathf.RoundToInt((float)(Sim.SignaturePay - 1) * 100) + "% PAY" : Content.Airlines[r.Airline].Name, (sig ? Content.Airlines[r.Airline].Name + "  ·  " : "") + plane.Name + " (" + plane.Seats + " seats)  ·  " + r.FlightsPerHour + " an hour  ·  needs " + needs
-                        + (r.SigningBonus > 0 ? "  ·  signing bonus " + Format.Money(r.SigningBonus) : ""),
-                        "SIGN", s.SignBlocked(r.Id), () => { if (s.Sign(r.Id)) Toast(Content.Airlines[r.Airline].Name + " now flies to " + r.Destination); }, Ui.Blue);
-                }
                 var next = Content.Routes.Values.Where(r => !s.Signed(r.Id) && r.Stars > s.Stars && r.Id != s.Signature).OrderBy(r => r.Stars).FirstOrDefault();
                 if (next != null) Ico("lock").Entry(Content.Airlines[next.Airline].Name, "AT " + next.Stars + " STARS", "\"" + Content.Airlines[next.Airline].Motto + "\"  They are watching how you run the place.", null, null, null);
             }
@@ -353,6 +354,7 @@ namespace Crosswind.Game
             else if (_tab == FriendsTab) FriendsSheet();
             else
             {
+                if (s.State.crates > 0 || s.FreeCrateReady) CrewSection();
                 Header("MANAGERS RUN A DEPARTMENT FOR YOU, EVEN WHILE YOU'RE AWAY");
                 foreach (var id in Content.FacilityOrder)
                 {
@@ -368,7 +370,7 @@ namespace Crosswind.Game
                         Pic("mgr_" + id, FacilityTint(id)).Entry(d.Name + " manager", null, "No more tapping for this service, and its flights earn while the app is closed.",
                             "HIRE\n<size=34>" + Format.Money(s.ManagerCost(id)) + "</size>", s.HireBlocked(id), () => { if (s.Hire(id)) Toast(d.Name + " now runs itself"); }, Ui.Gold);
                 }
-                CrewSection();
+                if (!(s.State.crates > 0 || s.FreeCrateReady)) CrewSection();
                 Ico("clock", TintGold).Entry("Earning while away", null, "With every service on a route managed, that route keeps flying for up to " + Format.Time(s.OfflineCapSeconds) + " with the app closed. Right now: " + Format.Money(s.IdleRate() * 60) + " a minute.\n<color=#FFFFFFB0>Counted while away: each route's terms and slot, your fees, the airline's relationship, partnership and reputation, your own aircraft's upkeep, and a running boost. Not counted: rush hours, weather and day-report bonuses.</color>", null, null, null);
             }
             _sheetList.sizeDelta = new Vector2(0, _rowY);
@@ -382,7 +384,7 @@ namespace Crosswind.Game
                 var r = Content.ResearchById(s.State.research.id);
                 Header("UNDER WAY");
                 Ico("flask", TintGold).Entry(r.Name, Format.Time(s.ResearchLeft) + " LEFT", r.Blurb, "FINISH\n<size=34>" + Gems(s.ResearchSkipGems) + "</size>", s.State.gems < s.ResearchSkipGems ? "Not enough gems" : null,
-                    () => { s.SkipResearch(); }, Ui.Blue);
+                    () => { if (!TooSoon()) s.SkipResearch(); }, Ui.Blue);
             }
             foreach (var branch in Content.Research.Select(r => r.Branch).Distinct())
             {
@@ -399,9 +401,37 @@ namespace Crosswind.Game
             }
         }
 
+        void SellRows()
+        {
+            var s = _sim;
+            Header(s.Map.Name.ToUpper() + "  ·  " + s.State.wings + " WINGS (+" + Mathf.RoundToInt(s.State.wings * Content.WingBonus * 100) + "% income)");
+            Ico("wings", TintGold).Entry("Sell your stake", s.Stars >= Content.SellStars ? "WORTH " + s.WingsOnSale + " WINGS" : null,
+                "Sell this airport for Wings, which raise all income for good, and start a new one somewhere harder and richer. Research, gems and achievements stay with you."
+                + (s.Stars < Content.SellStars ? " Reach " + Content.SellStars + " stars first." : ""), null, null, null);
+            foreach (var m in Content.Maps)
+            {
+                if (m.Id == s.State.map) continue;
+                bool run = s.State.mapsRun.Contains(m.Id);
+                Ico("globe", TintAir).Entry(m.Name, run ? "RUN BEFORE" : m.WingsToOpen > 0 ? m.WingsToOpen + " WINGS" : null, m.Blurb + " " + m.Twist + "  Income x" + Format.Money(m.IncomeScale) + ".",
+                    "MOVE", s.SellBlocked(m.Id), () => ConfirmSell(m), Ui.Gold);
+            }
+        }
+
         void EmpireSheet()
         {
             var s = _sim;
+            Header("DAILY GIFT");
+            Ico("calendar", TintSocial).Entry("Day " + (s.SignInIndex + 1) + " of 7", s.SignInReady ? null : "COME BACK TOMORROW", "A gift every day you play: " + string.Join(", ", Sim.SignInGems) + " gems. Miss a day and it starts again.",
+                s.SignInReady ? "CLAIM\n<size=34>" + Sim.SignInGems[s.SignInIndex] + " gems</size>" : null, null, () => { int g = s.ClaimSignIn(); if (g > 0) Toast("Daily gift: +" + g + " gems"); }, Ui.Gold);
+            Header("TODAY");
+            for (int i = 0; i < s.State.tasks.Count; i++)
+            {
+                var task = s.State.tasks[i]; int k = i;
+                bool done = task.progress >= task.target;
+                Ico("tasks", task.claimed ? TintPlain : TintGreen).Bar(task.progress / System.Math.Max(1, task.target)).Entry(Sim.TaskText(task), task.claimed ? "CLAIMED" : Format.Money(task.progress) + " / " + Format.Money(task.target), "Reward: " + task.gems + " gems. New tasks every day.",
+                    task.claimed ? null : "CLAIM\n<size=34>" + task.gems + " gems</size>", done ? null : "Not done yet", () => { if (s.ClaimTask(k)) Toast("+" + task.gems + " gems"); }, Ui.Blue);
+            }
+            if (s.Stars >= Content.SellStars) SellRows();
             {
                 // The day report: yesterday's grade and bonus, and how today is going.
                 var rep = s.State.report;
@@ -438,14 +468,6 @@ namespace Crosswind.Game
             }
             AmbitionSection();
             FinanceSection();
-            Header("TODAY");
-            for (int i = 0; i < s.State.tasks.Count; i++)
-            {
-                var task = s.State.tasks[i]; int k = i;
-                bool done = task.progress >= task.target;
-                Ico("tasks", task.claimed ? TintPlain : TintGreen).Bar(task.progress / System.Math.Max(1, task.target)).Entry(Sim.TaskText(task), task.claimed ? "CLAIMED" : Format.Money(task.progress) + " / " + Format.Money(task.target), "Reward: " + task.gems + " gems. New tasks every day.",
-                    task.claimed ? null : "CLAIM\n<size=34>" + task.gems + " gems</size>", done ? null : "Not done yet", () => { if (s.ClaimTask(k)) Toast("+" + task.gems + " gems"); }, Ui.Blue);
-            }
             var ev = s.CurrentEvent;
             Header("THIS WEEK'S EVENT  ·  ENDS IN " + Format.Time(s.EventLeft).ToUpper());
             int evClaimed = s.State.eventClaimed;
@@ -456,9 +478,6 @@ namespace Crosswind.Game
                 + "\n<color=#FFFFFF80>Next week: " + s.NextEvent.Name + "</color>";
             Ico(ev.Id == "storm" ? "storm" : ev.Id == "cargo" ? "cargo" : "star", TintGold).Entry(ev.Name, Format.Money(s.State.eventProgress) + (evClaimed < ev.Targets.Length ? " / " + Format.Money(ev.Targets[evClaimed]) : " · ALL DONE"), evBody,
                 evClaimed < ev.Targets.Length ? "CLAIM\n<size=34>" + ev.Gems[evClaimed] + " gems</size>" : null, s.EventWaiting > 0 ? null : "Not reached yet", () => { int g = s.ClaimEvent(); if (g > 0) Toast(ev.Name + ": +" + g + " gems"); }, Ui.Gold);
-            Header("DAILY GIFT");
-            Ico("calendar", TintSocial).Entry("Day " + (s.SignInIndex + 1) + " of 7", s.SignInReady ? null : "COME BACK TOMORROW", "A gift every day you play: " + string.Join(", ", Sim.SignInGems) + " gems. Miss a day and it starts again.",
-                s.SignInReady ? "CLAIM\n<size=34>" + Sim.SignInGems[s.SignInIndex] + " gems</size>" : null, null, () => { int g = s.ClaimSignIn(); if (g > 0) Toast("Daily gift: +" + g + " gems"); }, Ui.Gold);
             Header("BOOST");
             if (s.AdOffered(AdReward.Boost) && s.AdFree)
                 Ico("bolt", TintGreen).Entry("Boost", s.AdsLeft + " LEFT TODAY", "Express Lane: " + Content.BoostMinutes + " minutes of double income, no advert.", "BOOST", null,
@@ -475,17 +494,7 @@ namespace Crosswind.Game
                     s.AdsLeft <= 0 ? "That's all the adverts for today: boosts are back tomorrow." : !s.AdOffered(AdReward.Boost) ? "The boost is full: it stacks up to 4 hours." : "No advert is ready just now. Look in again in a moment.",
                     null, null, null);
 
-            Header(s.Map.Name.ToUpper() + "  ·  " + s.State.wings + " WINGS (+" + Mathf.RoundToInt(s.State.wings * Content.WingBonus * 100) + "% income)");
-            Ico("wings", TintGold).Entry("Sell your stake", s.Stars >= Content.SellStars ? "WORTH " + s.WingsOnSale + " WINGS" : null,
-                "Sell this airport for Wings, which raise all income for good, and start a new one somewhere harder and richer. Research, gems and achievements stay with you."
-                + (s.Stars < Content.SellStars ? " Reach " + Content.SellStars + " stars first." : ""), null, null, null);
-            foreach (var m in Content.Maps)
-            {
-                if (m.Id == s.State.map) continue;
-                bool run = s.State.mapsRun.Contains(m.Id);
-                Ico("globe", TintAir).Entry(m.Name, run ? "RUN BEFORE" : m.WingsToOpen > 0 ? m.WingsToOpen + " WINGS" : null, m.Blurb + " " + m.Twist + "  Income x" + Format.Money(m.IncomeScale) + ".",
-                    "MOVE", s.SellBlocked(m.Id), () => ConfirmSell(m), Ui.Gold);
-            }
+            if (s.Stars < Content.SellStars) SellRows();
 
             Header("SHOP" + (Store.Testing ? Store.Available ? " (TEST PURCHASES)" : " (NOT OPEN YET)" : Store.Available ? "" : " (CONNECTING TO " + Device.StoreName.ToUpper() + ")"));
             foreach (var prod in Sim.Products)
@@ -498,7 +507,7 @@ namespace Crosswind.Game
                 string kind = owned ? "OWNED" : prod.Once ? "KEPT FOR GOOD" : prod.WarpHours > 0 ? "ONE USE" : "GEMS TO SPEND";
                 string blurb = prod.Blurb;
                 if (prod.WarpHours > 0) { var w = s.PreviewWarp(prod.WarpHours * 3600); blurb += " Right now: +" + Format.Money(w.Money) + (w.Finishes.Count > 0 ? " and " + w.Finishes.Count + (w.Finishes.Count == 1 ? " thing" : " things") + " finished" : "") + "."; }
-                Ico(prod.Once ? "crown" : prod.WarpHours > 0 ? "clock" : "cart", TintGold).Entry(prod.Name, kind, blurb, owned ? null : "SEE\n<size=34>" + Store.Price(prod) + "</size>", null,
+                Ico(ShopPic(prod), TintGold).Entry(prod.Name, kind, blurb, owned ? null : "SEE\n<size=34>" + Store.Price(prod) + "</size>", null,
                     () => OpenOffer(p), Ui.Gold);
             }
             Ico("cart").Entry("Restore purchases", null, Device.Android ? "Brings back the Founder's Pack and Golden Runway on a new phone or tablet, bought with the same Google account." : "Brings back the Founder's Pack and Golden Runway on a new iPhone or iPad. Gems you bought travel with your iCloud save.", "RESTORE", null,
@@ -585,6 +594,7 @@ namespace Crosswind.Game
                     Toast("Welcome to " + m.Name + (pick != null ? ". " + pick.Name + " came with you" : "")); _toastT = 5f;
                     Telemetry.Feature("relocation_perk", pick != null ? pick.Kind : "none");
                     GameRoot.Instance.Save(); OpenTab(-1);
+                    GoInside(false); CameraRig.Instance.StartAt(CameraRig.HomeFocus, CameraRig.HomeDistance);      // the new field, not wherever the old one was left
                 }
                 Destroy(_confirm.gameObject); _confirm = null;
             }, 44);
@@ -669,8 +679,10 @@ namespace Crosswind.Game
                 double got = _sim.CollectAway();
                 GameRoot.Instance.Save();
                 if (got >= 1 && away >= 60) Toast("While you were away: +" + Format.Money(got));
+                if (_sim.State.tutorialDone && _sim.SignInReady && away >= 600) { int day = _sim.SignInIndex + 1, gift = _sim.ClaimSignIn(); if (gift > 0) { Toast("Day " + day + "'s gift: +" + gift + " gems"); GameRoot.Instance.Save(); } }
                 return;
             }
+            int giftDay = _sim.SignInIndex + 1, giftGems = _sim.SignInReady ? _sim.ClaimSignIn() : 0;
             if (_away != null) Destroy(_away.gameObject);
             _away = Ui.Img("Away", _root, new Color(0, 0, 0, 0.72f)).rectTransform;
             _away.Fill(); _away.GetComponent<Image>().raycastTarget = true;
@@ -694,6 +706,7 @@ namespace Crosswind.Game
                 .rectTransform.Place(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, -100), new Vector2(800, 40));
             m.rectTransform.Place(new Vector2(0.5f, 0.5f), new Vector2(0, 0.5f), new Vector2(-130, 16), new Vector2(560, 150));
             Outline(m);
+            if (giftGems > 0) { var gl = Ui.Label("Gift", box, "Day " + giftDay + "'s gift: +" + giftGems + " gems", 34, new Color(0.56f, 0.82f, 1f)); gl.rectTransform.Place(new Vector2(0.5f, 0.5f), new Vector2(0.5f, 0.5f), new Vector2(0, bank >= 1 ? 110 : -92), new Vector2(800, 48)); GameRoot.Instance.Save(); }
             var ok = Ui.Button("Collect", box, "COLLECT", Ui.Green, () =>
             {
                 double got = _sim.CollectAway();
@@ -749,13 +762,13 @@ namespace Crosswind.Game
                 () => { if (s.SetFees(next)) Toast("Fees: " + Sim.FeeName[next].ToLower() + ". " + Sim.FeeBlurb(next)); }, Ui.Blue);
             if (s.InDebt)
                 Ico("bank", TintRed).Entry("Loan", "OWED " + Format.Money(s.State.loanOwed), "The bank takes " + Mathf.RoundToInt((float)Sim.LoanShare * 100) + "% of every payment until it is repaid (" + Mathf.RoundToInt((float)(1 - s.State.loanOwed / System.Math.Max(1, s.State.loanTotal)) * 100) + "% done). Pay it off early from cash.",
-                    "REPAY", s.State.money >= 1 ? null : "No cash", () => { if (s.RepayLoan()) Sfx.Play("coin", 0.6f); }, Ui.Gold);
+                    "REPAY", s.State.money >= 1 ? null : "No cash", () => { if (!TooSoon() && s.RepayLoan()) Sfx.Play("coin", 0.6f); }, Ui.Gold);
             else
                 foreach (var l in Sim.Loans)
                 {
                     var loan = l;
                     Ico("bank", TintGreen).Entry(l.Name, "+" + Format.Money(s.LoanAmount(l)), "Cash now; " + Format.Money(System.Math.Floor(s.LoanAmount(l) * l.Interest)) + " back, taken as a fifth of every payment.", "BORROW", s.LoanBlocked(l),
-                        () => { double a = s.LoanAmount(loan); if (s.TakeLoan(loan.Id)) { Reward(a, 0); Sfx.Play("coin", 0.7f); } }, Ui.Green);
+                        () => { double a = s.LoanAmount(loan); if (!TooSoon() && s.TakeLoan(loan.Id)) { Reward(a, 0); Sfx.Play("coin", 0.7f); } }, Ui.Green);
                 }
             double total = s.State.incomeBy.Sum();
             if (total > 0)

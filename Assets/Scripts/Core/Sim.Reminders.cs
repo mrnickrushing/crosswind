@@ -9,9 +9,12 @@ namespace Crosswind.Core
 
     public sealed partial class Sim
     {
+        /// <summary>Seconds the phone's own time is ahead of UTC (tests set it).</summary>
+        public static Func<double> LocalOffset = () => TimeZoneInfo.Local.GetUtcOffset(DateTime.UtcNow).TotalSeconds;
+
         /// <summary>
         /// What is worth a notification once the app is closed: the tills are full, research or the builders are
-        /// done, a free crate, the event's last hours, tomorrow's gift. At most four, never two within ten minutes.
+        /// done, a free crate, the event's last hours, tomorrow's gift. At most two (the second for tomorrow), none at night.
         /// </summary>
         public List<Reminder> ReminderPlan()
         {
@@ -27,17 +30,23 @@ namespace Crosswind.Core
             }
             if (FreeCrateIn > 60)
                 all.Add(new Reminder { In = FreeCrateIn, Title = "A team crate is waiting", Body = "Your free crate is ready. Who's inside?" });
-            if (ContractsOpen && MarketIn > 60 && State.bookings.Count < BookingCap)
-                all.Add(new Reminder { In = MarketIn, Title = "New contracts on the market", Body = "The airlines have posted new charters and series at " + Map.Name + "." });
             double ev = EventLeft - 3 * 3600;
             if (ev > 60 && State.eventProgress > 0)
                 all.Add(new Reminder { In = ev, Title = CurrentEvent.Name + " ends in 3 hours", Body = "There's still time for the next reward." });
-            all.Add(new Reminder { In = 24 * 3600, Title = "A new day at " + Map.Name, Body = "Today's gift and tasks are ready." });
+            if (State.tutorialDone) all.Add(new Reminder { In = 24 * 3600, Title = "A new day at " + Map.Name, Body = "Today's gift and tasks are ready." });
 
+            // One due between 22:00 and 08:00 waits for the morning.
+            double zone = LocalOffset();
+            foreach (var r in all)
+            {
+                double local = ((RealNow() + zone + r.In) % 86400 + 86400) % 86400;
+                if (local >= 22 * 3600) r.In += 86400 - local + 8 * 3600; else if (local < 8 * 3600) r.In += 8 * 3600 - local;
+            }
             var plan = new List<Reminder>();
             foreach (var r in all.OrderBy(r => r.In))
             {
-                if (plan.Count >= 4) break;
+                if (plan.Count >= 2) break;
+                if (plan.Count == 1 && r.In < 20 * 3600 && State.tutorialDone) continue;      // the second is for tomorrow
                 if (plan.Count > 0 && r.In - plan[plan.Count - 1].In < 600) continue;
                 plan.Add(r);
             }

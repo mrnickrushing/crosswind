@@ -42,7 +42,7 @@ namespace Crosswind.Game
             for (int i = 0; i < OpsPages.Length; i++)
             {
                 int k = i;
-                var b = Ui.Button(OpsPages[i], strip, OpsPages[i], Ui.Card, () => { _opsPage = k; _opsPick = 0; _opsList.anchoredPosition = Vector2.zero; Sfx.Play("open", 0.4f); _dirty = true; }, 30);
+                var b = Ui.Button(OpsPages[i], strip, OpsPages[i], Ui.Card, () => { _opsPage = k; _opsPick = 0; _opsList.anchoredPosition = Vector2.zero; _opsScroll.GetComponent<ScrollRect>().StopMovement(); Sfx.Play("open", 0.4f); _dirty = true; }, 30);
                 var rt = (RectTransform)b.transform;
                 rt.anchorMin = new Vector2(i / (float)OpsPages.Length, 0); rt.anchorMax = new Vector2((i + 1) / (float)OpsPages.Length, 1); rt.offsetMin = new Vector2(4, 0); rt.offsetMax = new Vector2(-4, 0);
                 var l = b.GetComponentInChildren<Text>(); l.resizeTextForBestFit = true; l.resizeTextMinSize = 16; l.resizeTextMaxSize = 30;
@@ -219,6 +219,7 @@ namespace Crosswind.Game
             CellText(top, 0.01f, 0.26f, "NEW OFFERS IN\n<color=#FFFFFF>" + Format.Time(s.MarketIn) + "</color>", 30, new Color(0.45f, 0.8f, 1f), TextAnchor.MiddleLeft);
             var rush = Ui.Button("Rush", top, null, s.State.gems >= s.MarketGems ? Ui.Blue : Locked, () =>
             {
+                if (TooSoon()) return;
                 if (s.RushMarket()) { Sfx.Play("confirm"); Toast("New offers on the market"); } else { Sfx.Play("error", 0.5f); Toast("Not enough gems"); }
                 _dirty = true;
             }, 30);

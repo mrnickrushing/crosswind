@@ -192,7 +192,7 @@ namespace Crosswind.Core
         /// <summary>The save's fields that are the player's, kept through a sale (see <see cref="AirportFields"/>).</summary>
         public static readonly string[] CareerFields =
         {
-            "version", "savedAt", "gems", "nextFlightId", "goals", "seed", "map", "wings", "mapsRun", "researched", "research",
+            "version", "savedAt", "clockBackAt", "goalsSet", "gems", "nextFlightId", "goals", "seed", "map", "wings", "mapsRun", "researched", "research",
             "boostUntil", "adDay", "adCount", "freeBoostAt", "achievements", "owned", "transactions", "paidPurchases", "pending", "settled", "purchaseLog", "lastAttemptAt", "knewAtAttempt", "knownAtAttempt", "oncePaid", "oncePaidSet", "tutorialDone",
             "tutorialStep", "livery", "incidentSeed", "lastIncident", "incidentsDecided", "incidentLog", "taskDay", "tasks",
             "upgradesBought", "signInDay", "signInStreak", "eventWeek", "eventClaimed", "eventId", "eventProgress", "sessionEarned",
@@ -223,6 +223,13 @@ namespace Crosswind.Core
             int managerLevel = perk == PerkManager ? ManagerLevel(perkArg) : 0;
             var terminal = State.terminal.ToList();
             if (perk == PerkRoute && !Signed(perkArg)) perk = "";
+            // What was earned here and not collected is paid: it went with the airport, and the sale's own goal never paid at all.
+            if (GoalDone) ClaimGoal();
+            else if (CurrentGoal != null && CurrentGoal.Id == "sell") { State.gems += CurrentGoal.Gems; State.goalIndex++; }
+            ClaimReport();
+            if (Shift != null && Shift.stage == ShiftWon) CollectShift();
+            foreach (var a in Ambitions) if (AmbitionDone(a) && !AmbitionClaimed(a)) ClaimAmbition(a.Id);
+            foreach (var a in Achievements) ClaimAchievement(a.Id);
             KeepLegacy(State.photo);
             int gained = WingsOnSale;
             var old = State;
@@ -235,7 +242,7 @@ namespace Crosswind.Core
             // bookings under way (none can stay airborne with no aircraft), and the rest of AirportFields.
             StartAirport(old, fresh);
             old.money = Content.StartMoney * Content.Maps.Find(x => x.Id == toMap).CostScale;
-            old.goalIndex = Math.Min(Goals.All.Count, 7);    // the guide runs again at each airport, without the first-minute steps
+            old.goalIndex = Goals.At("two_stars");    // the guide runs again at each airport, without the first-minute steps
             old.coopStreak = 0;                              // a run of on-time departures is one airport's: the week's best stays
             old.baysV2 = true;
             old.reachSet = true; old.reachGraceUntil = 0;    // an empty concourse: nothing placed before reach existed

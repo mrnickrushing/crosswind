@@ -311,6 +311,7 @@ namespace Crosswind.Core
                 float pace = ScheduleRate(c);
                 if (pace <= 0) { c.waitingForSlot = true; c.nextArrival = State.time + UntilSlot(c.slot) + Rand() * 4; continue; }     // outside its slot: back when it opens
                 double gap = 3600.0 / (ListedRate(c) * pace);
+                if (State.flightsHandled < 3 && State.mapsRun.Count == 0 && !Guest) gap = Math.Min(gap, 25);      // the first three of a career follow close on each other
                 // Never more waiting than the tower can watch: a full pattern sends the next one round again.
                 if (State.flights.Count >= TowerSlots) { c.nextArrival = State.time + Math.Min(gap, 5); continue; }
                 c.nextArrival = State.time + gap * (0.85 + Rand() * 0.3);
@@ -328,6 +329,10 @@ namespace Crosswind.Core
             if (RunwayLanes >= 2) return runways[landing ? 1 : 0] == 0;
             return runways[0] + runways[1] == 0;
         }
+
+        /// <summary>The very first flight of a career taxis and empties in a third of the time: the first thing to tap comes
+        /// within ten seconds, not twenty.</summary>
+        float FirstEver { get { return State.flightsHandled == 0 && State.mapsRun.Count == 0 && !Guest ? 0.34f : 1f; } }
 
         void Advance(FlightState f, float dt, int[] runways)
         {
@@ -347,14 +352,14 @@ namespace Crosswind.Core
                     return;
                 case Phase.Landing:
                     if (!Count(f, dt)) return;
-                    Enter(f, Phase.TaxiIn, plane.TaxiSeconds / TaxiSpeed);
+                    Enter(f, Phase.TaxiIn, plane.TaxiSeconds / TaxiSpeed * FirstEver);
                     return;
                 case Phase.TaxiIn:
                     if (!Count(f, dt)) return;
                     f.parkedAt = State.time;
                     ParkedMoment(f);
                     f.slowBoard = TerminalSlows(plane);
-                    Enter(f, Phase.Deplane, BoardTime(plane));
+                    Enter(f, Phase.Deplane, BoardTime(plane) * FirstEver);
                     return;
                 case Phase.Deplane:
                     if (!Count(f, dt)) return;

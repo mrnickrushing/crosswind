@@ -138,12 +138,14 @@ namespace Crosswind.Game
             _keyIn = 0.2f;
             string key = s.Level("runway") + "|" + s.Level("stands") + "|" + s.Level("heavy") + "|" + s.Level("taxiways") + "|" + s.Level("tower") + "|" + s.Level("fuel") + "|" + s.Level("baggage") + "|"
                  + s.Level("catering") + "|" + s.Level("cleaning") + "|" + s.Level("pushback") + "|" + s.Level("deice") + "|" + s.Level("checkin") + "|" + s.Level("security") + "|" + s.Level("gates") + "|" + s.Level("shops") + "|" + s.Level("lounge") + "|" + s.Level("parking") + "|" + s.Level("hangar") + "|" + s.Level("cargo") + "|" + s.Level("ils") + "|" + s.Stars + "|" + s.State.map;
-            if (key != _built) Rebuild();
             // An airport sold for another keeps this view but drops every flight at once, with no word per flight: their
             // aircraft (and trucks, and service bubbles) go with them rather than standing on the new apron.
             if (_planes.Count > 0 && _planes.Count != s.State.flights.Count) DropStrays(s);
             if (_closed != null && _closed.activeSelf != s.RunwayClosed) _closed.SetActive(s.RunwayClosed);
+            if (key == _built) return;
+            bool first = _built.Length == 0;      // Create has just built it
             _built = key;
+            if (!first) Rebuild();
         }
 
         readonly List<(string text, Vector3 at, float size, Color color)> _paint = new List<(string, Vector3, float, Color)>();
@@ -203,6 +205,12 @@ namespace Crosswind.Game
                 if (green) g.Rect("Grass", x, 0, w + 16, half * 2 + 34, -0.03f, 0, new Color(0.82f, 0.86f, 0.78f)); else mb.Box(new Vector3(x, -0.04f, 0), new Vector3(w + 14, 0.04f, half * 2 + 30), MeshBuilder.Darken(ground, 0.86f));
 
                 if (rl >= 3) { g.Rect("Asphalt", x, 0, w, half * 2, 0.03f); g.Rect("Tarmac", x, 0, w + 3, half * 2 + 6, 0.015f, 0, new Color(1.25f, 1.25f, 1.25f)); }
+                else if (rl <= 1 && green)
+                {
+                    // Mown short, and worn along the two lines the wheels take.
+                    g.Rect("Grass", x, 0, w, half * 2, 0.02f, 0, new Color(1.12f, 1.2f, 1f));
+                    foreach (float side in new[] { -1.6f, 1.6f }) g.Rect("Grass", x + side, 0, 0.9f, half * 2 - 10, 0.028f, 0, new Color(1.2f, 1.12f, 0.95f));
+                }
                 else mb.Box(new Vector3(x, 0.0f, 0), new Vector3(w, 0.06f, half * 2), surface);
                 if (rl >= 3)
                 {
@@ -288,7 +296,17 @@ namespace Crosswind.Game
             // Apron and stands.
             int cols = Layout.Columns(s);
             float apronW = termX - Layout.TaxiX + 2;
-            if (s.StandCount <= 2) mb.Box(new Vector3(Layout.TaxiX + apronW * 0.5f, 0.0f, 0), new Vector3(apronW, 0.05f, 112), Palette.Gravel);
+            if (s.StandCount <= 2)
+            {
+                // A field with a stand or two has ground for just those: rolled gravel, worn dark where the aircraft turn in.
+                float from = -56, to = Layout.Stand(s.StandCount - 1).z + 13;
+                g.Rect("Concrete", Layout.TaxiX + apronW * 0.5f, (from + to) * 0.5f, apronW, to - from, 0.025f, 0, new Color(1.12f, 1.02f, 0.86f));
+                for (int i = 0; i < s.StandCount; i++)
+                {
+                    var at = Layout.Stand(i);
+                    foreach (float side in new[] { -1.1f, 1.1f }) g.Rect("Concrete", (Layout.TaxiX + at.x) * 0.5f, at.z + side, at.x - Layout.TaxiX, 0.7f, 0.032f, 0, new Color(0.86f, 0.77f, 0.64f));
+                }
+            }
             else g.Rect("Concrete", Layout.TaxiX + apronW * 0.5f, 0, apronW, 112, 0.025f);
             bool paved = s.StandCount > 2;
             if (paved)

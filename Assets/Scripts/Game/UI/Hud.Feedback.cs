@@ -199,7 +199,7 @@ namespace Crosswind.Game
             }
             _bannerKicker.text = "NEW RATING";
             _bannerTitle.text = stars + "-STAR AIRPORT!";
-            _bannerSub.text = "New airlines and buildings unlocked  ·  +1 team crate";
+            _bannerSub.text = stars == Content.SellStars ? "You can sell now for Wings and open a richer airport: see EMPIRE" : "New airlines and buildings unlocked  ·  +1 team crate";
             _banner.gameObject.SetActive(true);
             _banner.SetAsLastSibling();
             Taps.Feel(Taps.Kind.Good); Sfx.Play("star");

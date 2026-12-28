@@ -16,8 +16,8 @@ namespace Crosswind.Game
     /// </summary>
     public sealed partial class Hud
     {
-        const int BoardRows = 6, CompactRows = 2;
-        const float BoardW = 580, RowH = 46;
+        const int BoardRows = 5, CompactRows = 2;
+        const float BoardW = 580, RowH = 58;
         /// <summary>The board folded to the two flights that matter most (kept on this device): more of the airfield in view.</summary>
         static bool BoardCompact { get { return PlayerPrefs.GetInt("cw_board_compact", 0) == 1; } set { PlayerPrefs.SetInt("cw_board_compact", value ? 1 : 0); PlayerPrefs.Save(); } }
         Image _boardChev; int _boardShown = -1;
@@ -60,6 +60,7 @@ namespace Crosswind.Game
             string crew = Content.Facilities[Content.ServiceFacility(svc)].Name.ToLower();
             if (job == Job.Queued)
             {
+                if (Time.unscaledTime - _tookAt < 0.45f) return;
                 if (s.CancelOrder(flightId, svc)) { Sfx.Play("close", 0.5f); Toast("Order taken back: " + ServiceWord(svc).ToLower() + " for " + s.FlightNo(f)); }
             }
             else if (job == Job.Queue && !s.WantedNow(f, svc))
@@ -71,6 +72,7 @@ namespace Crosswind.Game
             else if (s.Dispatch(flightId, svc))
             {
                 TutorialDispatched();
+                _tookAt = Time.unscaledTime;
                 if (s.Ordered(f, svc)) { Sfx.Play("click", 0.7f); Toast("Dispatcher: the next free " + crew + " crew goes to " + s.FlightNo(f) + "  ·  " + s.OrdersHeld + " of " + s.DispatcherSlots + " orders"); }
                 else Sfx.Play("dispatch", 0.7f);
             }

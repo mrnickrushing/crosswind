@@ -19,7 +19,7 @@ namespace Crosswind.Game
             else if (_confirm != null) { Destroy(_confirm.gameObject); _confirm = null; }
             // Cards that ask for an answer of their own (time away to collect, the charter's debrief, the tutorial's
             // cards) stay: back neither closes what is behind them nor leaves the game with them up.
-            else if (_away != null || _charter != null || (_tutCard != null && _tutCard.gameObject.activeInHierarchy)) return;
+            else if (_away != null || _cloud != null || _charter != null || (_tutCard != null && _tutCard.gameObject.activeInHierarchy)) return;
             else if (_beforeAfter != null) CloseBeforeAfter();
             else if (_crateCard != null) { Destroy(_crateCard.gameObject); _crateCard = null; _dirty = true; }
             else if (_incCard != null) CloseIncident();

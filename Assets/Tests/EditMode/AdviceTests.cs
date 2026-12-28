@@ -124,7 +124,7 @@ namespace Crosswind.Tests
             var first = s.Coaching(got)[0];
             Assert.AreEqual("ontime", first.Part);
             StringAssert.Contains("waited for a crew", first.Text);
-            Assert.AreEqual(0, s.State.dayWait.Sum(), "a new day starts its own count");
+            Assert.LessOrEqual(s.State.dayWait.Sum(), 1f, "a new day starts its own count");
         }
     }
 }

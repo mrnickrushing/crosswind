@@ -44,7 +44,7 @@ namespace Crosswind.Core
             State.taskDay = Math.Min(State.taskDay, day - 1); State.signInDay = Math.Min(State.signInDay, day - 1); State.adDay = Math.Min(State.adDay, day - 1);
             State.shiftGemDay = Math.Min(State.shiftGemDay, day - 1); State.dispatchDay = Math.Min(State.dispatchDay, day - 1);
             State.boardWeek = Math.Min(State.boardWeek, week - 1);
-            if (State.eventWeek > week) { State.eventWeek = week; State.eventId = EventOfWeek(week).Id; State.eventProgress = 0; }
+            if (State.eventWeek > week) { PayEvent(); State.eventWeek = week; State.eventId = EventOfWeek(week).Id; State.eventProgress = 0; State.eventClaimed = 0; }
             if (State.coopWeek > CoopCalendarWeek) State.coopWeek = CoopCalendarWeek;
             return n;
         }

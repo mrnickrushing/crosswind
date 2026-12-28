@@ -350,7 +350,7 @@ namespace Crosswind.Game
             if (!Past(Tut.Goal)) Show(_goal.gameObject, false);
             if (!Past(Tut.Build)) Show(_clockRt.gameObject, false);
             if (!Past(Tut.KeepGoing)) Show(_board.gameObject, false);
-            Show(_rail.gameObject, Past(Tut.Build));
+            Show(_rail.gameObject, Past(Tut.Build) || CameraRig.Inside);
             for (int i = 0; i < _tabs.Count; i++)
                 Show(_tabs[i].gameObject, i == 0 || i == AirlinesTab && Past(Tut.Done, "second_route") || i == StaffTab && Past(Tut.Done, "first_crate") || i == ResearchTab && Past(Tut.Done, "baggage") || i == EmpireTab && Past(Tut.Done, "two_stars")
                     || i == FriendsTab && Past(Tut.Done, "runway_3") || i == OpsTab && Past(Tut.Done, "first_contract"));
@@ -362,7 +362,7 @@ namespace Crosswind.Game
                 ((RectTransform)_tabs[i].transform).anchoredPosition = new Vector2(0, -10 - row++ * 104);
             }
             _rail.offsetMin = new Vector2(12, all ? 12 : Mathf.Max(12, _safe.rect.height - 12 - (16 + row * 104 + (_insideBtn.activeSelf ? 114 : 0))));
-            Show(_insideBtn, Past(Tut.Done, "fuel_manager"));
+            Show(_insideBtn, Past(Tut.Done, "fuel_manager") || CameraRig.Inside);
         }
         RectTransform _statusRt, _clockRt, _rail; GameObject _insideBtn;
 

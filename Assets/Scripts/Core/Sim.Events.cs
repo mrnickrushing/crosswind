@@ -98,13 +98,18 @@ namespace Crosswind.Core
             }
         }
 
-        void RollEvent()
+        void PayEvent()
         {
-            if (State.eventWeek == Week) { if (string.IsNullOrEmpty(State.eventId)) State.eventId = EventOfWeek(Week).Id; return; }
             // What was reached and not collected is paid, not lost.
             var was = EventById(State.eventId); int owed = 0;
             if (was != null) for (int i = State.eventClaimed; i < was.Targets.Length && State.eventProgress >= was.Targets[i]; i++) owed += was.Gems[i];
             if (owed > 0) { State.gems += owed; Toast?.Invoke(was.Name + " is over: the rewards you reached paid " + owed + " gems"); }
+        }
+
+        void RollEvent()
+        {
+            if (State.eventWeek == Week) { if (string.IsNullOrEmpty(State.eventId)) State.eventId = EventOfWeek(Week).Id; return; }
+            PayEvent();
             State.eventWeek = Week; State.eventProgress = 0; State.eventClaimed = 0;
             State.eventId = EventOfWeek(Week).Id;
         }

@@ -207,6 +207,20 @@ namespace Crosswind.Tests
         }
 
         [Test]
+        public void OnePaymentUnderTwoIdsIsCarriedToAnotherSaveOnce()
+        {
+            var s = Airport();
+            const string product = "crosswind.gems.small";
+            var before = GameState.New();
+            string attempt = s.BeginPurchase(product, new StoreReceipt[0]);
+            Assert.IsTrue(s.Grant(product, "GPA.1234", attempt: attempt));
+            s.ReconcilePurchases(new[] { new StoreReceipt(product, "rc-77", _clock + 1) });
+            int had = before.gems;
+            Sim.CarryPurchases(s.State, before);
+            Assert.AreEqual(had + 80, before.gems);
+        }
+
+        [Test]
         public void ADeclinedTryDoesNotKeepTheNextPaymentFromArriving()
         {
             var s = Airport();

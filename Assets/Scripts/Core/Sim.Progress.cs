@@ -224,8 +224,8 @@ namespace Crosswind.Core
             var terminal = State.terminal.ToList();
             if (perk == PerkRoute && !Signed(perkArg)) perk = "";
             // What was earned here and not collected is paid: it went with the airport, and the sale's own goal never paid at all.
-            if (CurrentGoal != null && CurrentGoal.Id == "sell") State.gems += CurrentGoal.Gems;
             if (GoalDone) ClaimGoal();
+            else if (CurrentGoal != null && CurrentGoal.Id == "sell") { State.gems += CurrentGoal.Gems; State.goalIndex++; }
             ClaimReport();
             if (Shift != null && Shift.stage == ShiftWon) CollectShift();
             foreach (var a in Ambitions) if (AmbitionDone(a) && !AmbitionClaimed(a)) ClaimAmbition(a.Id);

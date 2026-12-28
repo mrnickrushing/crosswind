@@ -290,7 +290,11 @@ namespace Crosswind.Core
                     if (mine == null || sure && !mineSure || sure == mineSure && Math.Abs(r.At - x.at) < Math.Abs(mine.Value.At - x.at)) { mine = r; mineSure = sure; }
                 }
                 if (mine == null) continue;
-                State.transactions.Add(mine.Value.Transaction); x.transaction = mine.Value.Transaction;
+                // The record and the settled attempt take the list's id too: carried to another save under two ids it would be two payments.
+                string was = x.transaction, now_ = mine.Value.Transaction;
+                State.transactions.Add(now_); x.transaction = now_;
+                foreach (var n in State.purchaseLog) if (n.transaction == was) n.transaction = now_;
+                foreach (var d in State.settled) if (d.transaction == was) d.transaction = now_;
             }
             var pend0 = State.pending.ToArray();
             System.Array.Sort(pend0, (a, b) => a.since.CompareTo(b.since));     // the oldest attempt takes the oldest receipt

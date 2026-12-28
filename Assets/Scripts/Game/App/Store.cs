@@ -358,7 +358,8 @@ namespace Crosswind.Game
                     return;
                 }
                 // The list's own id for this payment when the list already has it: every later look at the list shows that one.
-                var try_ = GameRoot.Home.State.pending.FindLast(x => x.product == productId);
+                // Only when that can be no other: with an earlier try at the same pack still open, a new line may be its approval.
+                var open = GameRoot.Home.State.pending.FindAll(x => x.product == productId); var try_ = open.Count == 1 ? open[0] : null;
                 var fresh = (ToReceipts(result.CustomerInfo) ?? new List<StoreReceipt>()).Where(x => x.Product == productId && !GameRoot.Home.State.transactions.Contains(x.Transaction)
                     && try_ != null && try_.knew && !try_.known.Contains(x.Transaction)).OrderByDescending(x => x.At).ToList();
                 if (fresh.Count > 0) id = fresh[0].Transaction;

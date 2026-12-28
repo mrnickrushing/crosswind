@@ -45,6 +45,22 @@ namespace Crosswind.Tests
         }
 
         [Test]
+        public void TheSalesOwnGoalPaysOnceAtEverySale()
+        {
+            foreach (var second in new[] { false, true })
+            {
+                var s = Fresh();
+                s.State.ratingXp = Content.StarXp[Content.SellStars]; s.State.lifetimeEarned = 5e8;
+                if (second) s.State.mapsRun.Add("meadow");
+                foreach (var a in Sim.Achievements) s.State.achievements.Add(a.Id);
+                foreach (var a in Sim.Ambitions) if (s.AmbitionDone(a)) s.ClaimAmbition(a.Id);
+                s.State.goalIndex = Goals.At("sell"); int had = s.State.gems;
+                Assert.IsTrue(s.SellAndMove("coral"), s.SellBlocked("coral"));
+                Assert.AreEqual(had + 100, s.State.gems, second ? "a later airport" : "the first");
+            }
+        }
+
+        [Test]
         public void AnOlderSaveKeepsItsPlaceInTheGuide()
         {
             Assert.AreEqual("fuel_manager", Goals.All[Goals.FromOldPlace(6)].Id);

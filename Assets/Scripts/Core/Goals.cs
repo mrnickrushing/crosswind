@@ -18,7 +18,7 @@ namespace Crosswind.Core
     public static class Goals
     {
         public static readonly List<GoalDef> All = new List<GoalDef>();
-        /// <summary>Steps added in 1.0.1: a save from before counts its place without them.</summary>
+        /// <summary>Steps added in 1.5: a save from before counts its place without them.</summary>
         static readonly HashSet<string> Added = new HashSet<string> { "third_route", "flights_12", "terminal_3", "stands_4", "routes_5" };
         public static int At(string id) { return All.FindIndex(g => g.Id == id); }
         public static int FromOldPlace(int index)

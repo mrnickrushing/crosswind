@@ -97,7 +97,7 @@ namespace Crosswind.Core
         public List<string> managers = new List<string>();      // facility ids whose department runs itself
         public List<GoalProgress> goals = new List<GoalProgress>();
         public int goalIndex;
-        public bool goalsSet;               // goalIndex counts the steps added in 1.0.1
+        public bool goalsSet;               // goalIndex counts the steps added in 1.5
         public double incomeRate;           // smoothed income per game second, for the HUD and offline earnings
         public uint seed = 12345;
 

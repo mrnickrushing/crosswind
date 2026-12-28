@@ -60,8 +60,10 @@ jobs run there from the train repo's branch `codemagic/crosswind`, reading this 
 - `crosswind-testflight` downloads the Xcode project exported by `Tools/ios-export.sh` (release asset `ios-latest`),
   numbers the build after the latest one, signs and uploads it for internal testers only. Ask before running it.
 
-Screenshots: Play mode, then `Tools/store-shot.sh <iphone|ipad> out.png` (2868x1320 and 2752x2064), saved as JPG in
-`docs/appstore/screens/`.
+Screenshots: Play mode, `GameRoot.Speed = 0` at a good moment, then `Tools/store-shot.sh <iphone|ipad|play> DIR/<device>_N.png`.
+`Tools/art/play_shots.py apple DIR` puts the captions on and writes `docs/appstore/screens/` (2868x1320 and 2752x2064); the
+`play` ones, uncaptioned, are kept in `docs/play/raw/` for `play_shots.py`. Let the clock run to the hour you want: setting it
+empties the stands.
 
 App Privacy (published 2026-11-12 on the website): linked to the player and used for app functionality: Name (the
 manager's name friends see), Gameplay Content (airport name, stars, flights shown to friends), User ID (RevenueCat app

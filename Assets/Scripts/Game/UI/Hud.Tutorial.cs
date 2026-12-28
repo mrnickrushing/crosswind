@@ -162,7 +162,7 @@ namespace Crosswind.Game
                         // The camera was free while it flew in: if the player wandered off, bring the aircraft back into
                         // view before the screen is held to this one tap (the hole would be off screen, nothing tappable).
                         var parked = AirportView.Instance != null ? AirportView.Instance.Planes.FirstOrDefault(x => x.Flight.id == waiting.Flight) : null;
-                        if (parked != null && CameraRig.Instance != null && Camera.main != null)
+                        if (parked != null && CameraRig.Instance != null && Camera.main != null && (CameraRig.Touched <= 0 || Time.unscaledTime - CameraRig.Touched > 4f))
                         {
                             var v = Camera.main.WorldToViewportPoint(parked.Head);
                             if (v.z <= 0 || v.x < 0.2f || v.x > 0.85f || v.y < 0.15f || v.y > 0.8f)

@@ -29,7 +29,7 @@ namespace Crosswind.Game
         {
             if (GameRoot.Guesting) { BuildGuestHead(); return; }
             _guestPill = GuestPill("Challenge", 16, "CHALLENGE SHIFT", GuestTint, () => ShowGuestOffer(_sim.GuestThisWeek), out _guestPillSub);
-            _dayPill = GuestPill("Dispatch", 116, "TODAY'S DISPATCH", Ui.Gold, () => ShowGuestOffer(_sim.DispatchToday), out _dayPillSub);
+            _dayPill = GuestPill("Dispatch", 16, "TODAY'S DISPATCH", Ui.Gold, () => ShowGuestOffer(_sim.DispatchToday), out _dayPillSub);
         }
 
         RectTransform _dayPill; Text _dayPillSub;
@@ -95,9 +95,12 @@ namespace Crosswind.Game
             {
                 if (_guestPill == null) return;
                 bool show = TutStep == Tut.Done && _tab < 0 && !PhotoMode && !CameraRig.Inside && _placing == null && !_sim.ShiftOn && _guestCard == null && _opp != null && !_opp.gameObject.activeSelf && !OtherModal();
+                // One at a time: today's dispatch until it is flown, then the week's challenge.
+                show &= Past(Tut.Done, "first_contract");
+                bool dayUp = show && !_sim.DispatchDone; show &= !dayUp;
                 if (_guestPill.gameObject.activeSelf != show) _guestPill.gameObject.SetActive(show);
-                if (_dayPill.gameObject.activeSelf != show) _dayPill.gameObject.SetActive(show);
-                if (!show) return;
+                if (_dayPill.gameObject.activeSelf != dayUp) _dayPill.gameObject.SetActive(dayUp);
+                if (!show && !dayUp) return;
                 int today = _sim.DispatchBest;
                 _dayPillSub.text = _sim.DispatchDone ? "DONE  ·  BEST " + today.ToString("N0") : "+" + Sim.DispatchGems + " GEMS  ·  90 SECONDS";
                 string id = _sim.GuestThisWeek; int best = _sim.GuestBest(id);
@@ -175,7 +178,7 @@ namespace Crosswind.Game
         {
             var d = Sim.GuestById(r.Id);
             int before = GameRoot.Home.GuestBest(r.Id);
-            bool best = false, day = Sim.IsDispatch(r.Id), paid = day && !GameRoot.Home.DispatchDone && r.Id == GameRoot.Home.DispatchToday;
+            bool best = false, day = Sim.IsDispatch(r.Id), paid = day && r.Score > 0 && GameRoot.Home.DispatchPays(r.Id);
             if (!_guestNoted && paid) Toast("Today's dispatch: +" + Sim.DispatchGems + " gems");
             if (!_guestNoted) { _guestNoted = true; best = GameRoot.Home.NoteGuest(r.Id, r.Score); GameRoot.Instance.Save(true); Telemetry.Feature("guest_shift", "done_" + r.Id + "_" + r.OnTime + "of" + r.Of); }
             bool all = r.OnTime >= r.Of;

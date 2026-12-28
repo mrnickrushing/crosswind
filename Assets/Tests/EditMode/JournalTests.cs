@@ -202,7 +202,7 @@ namespace Crosswind.Tests
             Assert.AreEqual("Meadowfield", l.name);
             Assert.AreEqual(stars, l.stars);
             Assert.AreEqual(4321, l.flights);
-            Assert.AreEqual(5e8, l.earned, 1);
+            Assert.AreEqual(5e8, l.earned, 1000, "with the last goal's pay");
             Assert.AreEqual(3, l.daysAtA);
             Assert.AreEqual(items, l.items);
             Assert.AreEqual("crown", l.bestAirline, "the most reputation of the contracts flown to the end");

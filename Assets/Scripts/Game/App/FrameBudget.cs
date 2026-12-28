@@ -32,6 +32,54 @@ namespace Crosswind.Game
         public static void Apply()
         {
             Application.targetFrameRate = BatterySaver ? 30 : 60;
+#if UNITY_ANDROID && !UNITY_EDITOR
+            // A 90 Hz screen can't show 60 frames evenly: Android rounds it down to 45. Ask for the screen's 60 Hz.
+            try
+            {
+                var player = new AndroidJavaClass("com.unity3d.player.UnityPlayer");
+                var act = player.GetStatic<AndroidJavaObject>("currentActivity");
+                act.Call("runOnUiThread", new AndroidJavaRunnable(() =>
+                {
+                    try
+                    {
+                        using (var window = act.Call<AndroidJavaObject>("getWindow"))
+                        using (var at = window.Call<AndroidJavaObject>("getAttributes")) { at.Set("preferredRefreshRate", 60f); window.Call("setAttributes", at); }
+                    }
+                    catch (System.Exception e) { Debug.LogWarning("refresh rate: " + e.Message); }
+                }));
+            }
+            catch (System.Exception e) { Debug.LogWarning("refresh rate: " + e.Message); }
+#endif
+        }
+
+        /// <summary>The rate the phone will really give: a screen shows whole steps of its own rate (60 asked of 90 Hz is 45), and
+        /// iOS holds every app at 30 in Low Power Mode. Neither is slowness, and neither is mended by a blurrier picture.</summary>
+        public static float TargetRate
+        {
+            get
+            {
+                float want = Mathf.Max(1, Application.targetFrameRate);
+#if UNITY_IOS && !UNITY_EDITOR
+                if (UnityEngine.iOS.Device.lowPowerModeEnabled) return Mathf.Min(30, want);
+#endif
+                float hz = (float)Screen.currentResolution.refreshRateRatio.value;
+                return hz < want ? want : hz / Mathf.Ceil(hz / want - 0.01f);
+            }
+        }
+
+        bool _msaaOff, _aoOff;
+
+        static UniversalRenderPipelineAsset Urp { get { return GraphicsSettings.currentRenderPipeline as UniversalRenderPipelineAsset; } }
+
+        /// <summary>Turns the screen-space ambient occlusion on or off: it draws everything once more.</summary>
+        static void Ambient(bool on)
+        {
+            var f = typeof(UniversalRenderPipelineAsset).GetField("m_RendererDataList", System.Reflection.BindingFlags.NonPublic | System.Reflection.BindingFlags.Instance);
+            if (Urp == null || !(f?.GetValue(Urp) is ScriptableRendererData[] list)) return;
+            foreach (var data in list)
+                if (data != null)
+                    foreach (var feat in data.rendererFeatures)
+                        if (feat != null && feat.GetType().Name.Contains("AmbientOcclusion")) feat.SetActive(on);
         }
 
         void Awake()
@@ -42,6 +90,7 @@ namespace Crosswind.Game
             int wide = Mathf.Max(Screen.width, Screen.height);
             _ceiling = Mathf.Clamp(2000f / Mathf.Max(1, wide), Floor, 1f);
             SetScale(_ceiling);
+            if (Application.platform == RuntimePlatform.Android) { _aoOff = true; Ambient(false); }      // most of those phones pay too much for it
         }
 
         void Update()
@@ -50,13 +99,16 @@ namespace Crosswind.Game
             if (_held >= 0) return;          // a photo is being taken: leave the full resolution alone
             _sum += Time.unscaledDeltaTime; _frames++;
             if (_sum < 0.5f) return;
-            float avg = _sum / _frames, budget = 1f / Mathf.Max(1, Application.targetFrameRate);
+            float avg = _sum / _frames, budget = 1f / TargetRate;
             _sum = 0; _frames = 0;
             if (avg > budget * 1.12f) { _slowFor += 0.5f; _quickFor = 0; }
             else if (avg < budget * 1.03f) { _quickFor += 0.5f; _slowFor = 0; }
             else { _slowFor = 0; _quickFor = 0; }
             // Two slow seconds lower it; twenty steady ones raise it (so it doesn't hunt up and down).
-            if (_slowFor >= 2f && Scale > Floor + 0.001f) { SetScale(Scale - Step); _slowFor = 0; }
+            // First the second anti-aliasing and the soft corner shadows, which hardly show; then the resolution.
+            if (_slowFor >= 2f && !_msaaOff) { _msaaOff = true; if (Urp != null) Urp.msaaSampleCount = 1; _slowFor = 0; }
+            else if (_slowFor >= 2f && !_aoOff) { _aoOff = true; Ambient(false); _slowFor = 0; }
+            else if (_slowFor >= 2f && Scale > Floor + 0.001f) { SetScale(Scale - Step); _slowFor = 0; }
             else if (_quickFor >= 20f && Scale < _ceiling - 0.001f) { SetScale(Scale + Step); _quickFor = 0; }
         }
 

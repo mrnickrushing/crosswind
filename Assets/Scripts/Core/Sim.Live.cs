@@ -171,6 +171,9 @@ namespace Crosswind.Core
         void RollTasks()
         {
             if (State.taskDay == Today && State.tasks.Count > 0) return;
+            // Finished before midnight and not collected: paid now.
+            int owed = 0; foreach (var t in State.tasks) if (!t.claimed && t.progress >= t.target) owed += t.gems;
+            if (owed > 0) { State.gems += owed; Toast?.Invoke("Yesterday's finished tasks paid " + owed + " gems"); }
             State.taskDay = Today;
             State.tasks.Clear();
             double minute = Math.Max(60, Math.Max(State.incomeRate, IdleRate()) * 60);

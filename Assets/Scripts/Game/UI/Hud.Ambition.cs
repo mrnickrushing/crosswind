@@ -177,7 +177,7 @@ namespace Crosswind.Game
         {
             if (GameRoot.Speed > 3) return;
             SaveStarShot(stars);
-            if (File.Exists(StarShot(_sim.State.map, stars - 1))) { _beforeStars = stars; _beforeIn = 4.5f; }
+            if (stars >= 3 && File.Exists(StarShot(_sim.State.map, stars - 1))) { _beforeStars = stars; _beforeIn = 4.5f; }
         }
 
         RectTransform _beforeAfter;
@@ -199,7 +199,7 @@ namespace Crosswind.Game
 
         void ShowBeforeAfter(int stars)
         {
-            if (_away != null || _offer != null || PhotoMode || _tab >= 0) return;
+            if (OtherModal() || _incCard != null || _crateCard != null || PhotoMode || _tab >= 0) return;
             Texture2D before = Load(StarShot(_sim.State.map, stars - 1)), after = Load(StarShot(_sim.State.map, stars));
             if (before == null || after == null) { if (before != null) Destroy(before); if (after != null) Destroy(after); return; }
             CloseBeforeAfter();

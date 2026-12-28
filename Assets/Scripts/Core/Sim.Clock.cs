@@ -34,6 +34,18 @@ namespace Crosswind.Core
             if (State.reachGraceUntil > 0) n += Cap(ref State.reachGraceUntil, now + ReachGraceHours * 3600);
             foreach (var g in State.gifts) n += Cap(ref g.doneAt, now);
             foreach (var c in State.calls) { var d = CrewById(c.id); n += Cap(ref c.readyAt, now + (d != null ? CallRest[(int)d.Rarity] * 60 : 0)); }
+            // A clock that ran ahead leaves days and weeks counted that are still to come: sign-in, tasks, adverts and the paid lane stood
+            // still until then. Once it has stayed back for twenty hours the count comes back too (not at once: that would pay a day twice).
+            int day = CalendarDay, week = (int)Math.Floor((day + 3) / 7.0);
+            if (Today <= day + 1 && State.eventWeek <= week && State.boardWeek <= week && State.coopWeek <= CoopCalendarWeek) { State.clockBackAt = 0; return n; }
+            if (State.clockBackAt <= 0 || State.clockBackAt > now) { State.clockBackAt = now; return n; }
+            if (now - State.clockBackAt < 20 * 3600) return n;
+            State.clockBackAt = 0;
+            State.taskDay = Math.Min(State.taskDay, day - 1); State.signInDay = Math.Min(State.signInDay, day - 1); State.adDay = Math.Min(State.adDay, day - 1);
+            State.shiftGemDay = Math.Min(State.shiftGemDay, day - 1); State.dispatchDay = Math.Min(State.dispatchDay, day - 1);
+            State.boardWeek = Math.Min(State.boardWeek, week - 1);
+            if (State.eventWeek > week) { State.eventWeek = week; State.eventId = EventOfWeek(week).Id; State.eventProgress = 0; }
+            if (State.coopWeek > CoopCalendarWeek) State.coopWeek = CoopCalendarWeek;
             return n;
         }
 

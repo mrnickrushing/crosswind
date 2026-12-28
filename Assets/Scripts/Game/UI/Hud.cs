@@ -128,7 +128,7 @@ namespace Crosswind.Game
             _safe.gameObject.AddComponent<SafeArea>();
 
             // Left: the navigation rail.
-            var rail = Ui.ArtImg("Rail", _safe, "panel", Color.white).rectTransform;
+            var rail = _rail = Ui.ArtImg("Rail", _safe, "panel", Color.white).rectTransform;
             rail.anchorMin = new Vector2(0, 0); rail.anchorMax = new Vector2(0, 1); rail.pivot = new Vector2(0, 0.5f);
             rail.offsetMin = new Vector2(12, 12); rail.offsetMax = new Vector2(140, -12);
             rail.GetComponent<Image>().raycastTarget = true;
@@ -151,7 +151,7 @@ namespace Crosswind.Game
             var dot2 = Ui.Img("Dot", _tabs[2].transform, Ui.Red); dot2.sprite = Ui.Circle;
             _staffDot = dot2.rectTransform; _staffDot.Place(new Vector2(1, 1), new Vector2(1, 1), new Vector2(-4, -4), new Vector2(26, 26));
             // INSIDE / OUTSIDE at the foot of the rail: look into the terminal, or back over the airfield.
-            var inside = Ui.Button("Inside", rail, "TERMINAL", Ui.Blue, null, 22);
+            var inside = Ui.Button("Inside", rail, "TERMINAL", Ui.Blue, null, 22); _insideBtn = inside.gameObject;
             ((RectTransform)inside.transform).Place(new Vector2(0.5f, 0), new Vector2(0.5f, 0), new Vector2(0, 10), new Vector2(112, 104));
             _insideText = inside.GetComponentInChildren<Text>();
             var il = _insideText.rectTransform; il.anchorMin = new Vector2(0, 0); il.anchorMax = new Vector2(1, 0.36f); il.offsetMin = new Vector2(2, 8); il.offsetMax = new Vector2(-2, 0);
@@ -160,7 +160,7 @@ namespace Crosswind.Game
             inside.onClick.AddListener(() => GoInside(!CameraRig.Inside));
 
             // Top left: the airport's vital signs in one compact block (cash, income, gems, rating).
-            var top = Ui.ArtImg("Status", _safe, "panel", Color.white).rectTransform;
+            var top = _statusRt = Ui.ArtImg("Status", _safe, "panel", Color.white).rectTransform;
             top.Place(new Vector2(0, 1), new Vector2(0, 1), new Vector2(152, -12), new Vector2(660, 132));
             // At its left the player's own picture: a tap opens ACCOUNT (Hud.Account).
             BuildMe(top);
@@ -217,15 +217,15 @@ namespace Crosswind.Game
             _goalFill.rectTransform.anchorMin = Vector2.zero; _goalFill.rectTransform.anchorMax = new Vector2(0, 1); _goalFill.rectTransform.offsetMin = _goalFill.rectTransform.offsetMax = Vector2.zero;
             _goalCount = Ui.Label("Count", _goal, "", 28, Ui.Dim, TextAnchor.MiddleCenter);
             _goalCount.rectTransform.Place(new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-14, 0), new Vector2(176, 84));
-            _goalClaim = Ui.Button("Claim", _goal, "CLAIM", Ui.Green, () => { var g = _sim.CurrentGoal; if (_sim.ClaimGoal()) { Reward(g.Money * _sim.Map.IncomeScale, g.Gems); Sfx.Play("claim"); _dirty = true; } }, 36);
+            _goalClaim = Ui.Button("Claim", _goal, "CLAIM", Ui.Green, ClaimNow, 36);
             ((RectTransform)_goalClaim.transform).Place(new Vector2(1, 0.5f), new Vector2(1, 0.5f), new Vector2(-14, 0), new Vector2(176, 84));
 
             // Top centre: the clock and the weather; under it what is running (a boost, a rush).
-            var clock = Ui.ArtImg("Clock", _safe, "panel", Color.white).rectTransform;
+            var clock = _clockRt = Ui.ArtImg("Clock", _safe, "panel", Color.white).rectTransform;
             clock.Place(new Vector2(0, 1), new Vector2(0, 1), new Vector2(824, -12), new Vector2(520, 100));      // beside the status block, whatever the width
             _weather = Ui.Label("Weather", clock, "", 30, Color.white);
             _weather.rectTransform.anchorMin = new Vector2(0, 0.46f); _weather.rectTransform.anchorMax = new Vector2(1, 1); _weather.rectTransform.offsetMin = new Vector2(10, 0); _weather.rectTransform.offsetMax = new Vector2(-10, -6);
-            _weather.resizeTextForBestFit = true; _weather.resizeTextMinSize = 18; _weather.resizeTextMaxSize = 30;
+            _weather.horizontalOverflow = HorizontalWrapMode.Overflow;
             // Under the clock: how the airport is doing, always in view (tap for the books).
             var vitals = Ui.Button("Vitals", clock, null, new Color(0, 0, 0, 0), () => { if (!GameRoot.Guesting) OpenOps(4); }, 20);
             ((RectTransform)vitals.transform).Fill();
@@ -291,6 +291,12 @@ namespace Crosswind.Game
 
         // ------------------------------------------------------------------ the goal card, folded or open
 
+        float _needsIn, _paysIn, _satIn, _satShown = 1;
+        float _tookAt = -9;
+        /// <summary>A second tap right after one that changed what lies under the finger: it was meant for the first.</summary>
+        bool TooSoon() { if (Time.unscaledTime - _tookAt < 0.45f) return true; _tookAt = Time.unscaledTime; return false; }
+        void ClaimNow() { TooSoon(); var g = _sim.CurrentGoal; if (_sim.ClaimGoal()) { Reward(g.Money * _sim.Map.IncomeScale, g.Gems); Sfx.Play("claim"); _dirty = true; } }
+
         Text _goalCap; Image _goalChev; RectTransform _goalBar;
         int _goalShown = -1;
         /// <summary>The player folded the guide card to one line (kept on this device).</summary>
@@ -345,16 +351,19 @@ namespace Crosswind.Game
             _starFill.rectTransform.anchorMax = new Vector2(Mathf.Clamp01(_sim.StarProgress), 1);
 
             var g = _sim.CurrentGoal;
-            _goal.gameObject.SetActive(g != null);
+            _goal.gameObject.SetActive(g != null && !(_sim.Shift != null && _sim.Shift.stage == Sim.ShiftRunning));      // a shift's panel takes its place, clear of the stands
             FoldGoal(GoalFolded && _sim.State.tutorialDone);
             if (g != null)
             {
                 bool done = _sim.GoalDone;
+                // The first steps pay by themselves a moment after they are done: the guide used to stand still until CLAIM was found.
+                if (done && _sim.State.goalIndex < Goals.At("two_stars") && _sim.State.mapsRun.Count == 0 && !GameRoot.Guesting && !OtherModal()) { _paysIn += Time.unscaledDeltaTime; if (_paysIn > 0.8f) { _paysIn = 0; ClaimNow(); return; } }
+                else _paysIn = 0;
                 _goalText.text = g.Text;
                 _goalFill.rectTransform.anchorMax = new Vector2(Mathf.Clamp01((float)(_sim.GoalProgress / g.Target)), 1);
                 _goalClaim.gameObject.SetActive(done);
                 _goalCount.gameObject.SetActive(!done);
-                _goalCount.text = g.Target > 1 ? Format.Money(_sim.GoalProgress) + " / " + Format.Money(g.Target) : "+" + Format.Money(g.Money);
+                _goalCount.text = g.Target > 1 ? Format.Money(_sim.GoalProgress) + " / " + Format.Money(g.Target) : "+" + Format.Money(g.Money * _sim.Map.IncomeScale);
             }
 
             _gems.text = _sim.State.gems.ToString();
@@ -362,13 +371,15 @@ namespace Crosswind.Game
             var w = _sim.Weather;
             int hh = (int)_sim.Hour, mm = (int)((_sim.Hour - hh) * 60) / 10 * 10;
             string clock = Sim.Weekdays[_sim.Weekday].Substring(0, 3) + "  " + hh.ToString("00") + ":" + mm.ToString("00") + (w == Weather.Clear ? "   CLEAR" : "   ");
-            float otp = _sim.OnTimeToday, sat = _sim.Satisfaction;
+            if ((_satIn -= Time.unscaledDeltaTime) <= 0) { _satIn = 0.5f; _satShown = _sim.Satisfaction; }      // reads every item in the hall: not every frame
+            float otp = _sim.OnTimeToday, sat = _satShown;
             _vitals.text = "ON TIME <color=" + (otp >= 0.9f ? "#7CE08A" : otp >= 0.75f ? "#FFC83D" : "#FF8070") + ">" + Mathf.RoundToInt(otp * 100) + "%</color>   PASSENGERS <color=" + (sat >= 0.8f ? "#7CE08A" : sat >= 0.6f ? "#FFC83D" : "#FF8070") + ">" + Format.Satisfied(sat) + "</color>"
                 + (_sim.ContractsOpen ? "   REPUTATION <color=#FFFFFF>" + _sim.RepTotal + "</color>" : "");
             FitOneLine(_vitals, 24, 15);
-            _weather.text = clock + (w == Weather.Clear ? "" : (w == Weather.Rain ? "RAIN" : w == Weather.Fog ? "FOG" : w == Weather.Storm ? "STORM" : "SNOW") + "  <size=24>runway " + Mathf.RoundToInt(_sim.WeatherFactor * 100) + "%</size>")
+            _weather.text = clock + (w == Weather.Clear ? "" : (w == Weather.Rain ? "RAIN" : w == Weather.Fog ? "FOG" : w == Weather.Storm ? "STORM" : "SNOW") + (_sim.ForecastKnown && _sim.ForecastWeather != w ? "" : "  <size=24>runway " + Mathf.RoundToInt(_sim.WeatherFactor * 100) + "%</size>"))      // one line: the forecast or the runway's pace
                 // The tower's forecast: what the weather turns to next, and when.
                 + (_sim.ForecastKnown && _sim.ForecastWeather != w ? "  <size=22><color=#" + (_sim.ForecastWeather == Weather.Clear ? "7CE08A" : "FFC83D") + ">then " + _sim.ForecastWeather.ToString().ToUpper() + " in " + Format.Time(_sim.ForecastIn) + "</color></size>" : "");
+            FitOneLine(_weather, 30, 17);
             _chips.text = (_sim.Rush ? "RUSH x2  " + Format.Time(_sim.State.rushUntil - _sim.State.time) + "   " : "") + (_sim.Boosted ? "BOOST x2  " + Format.Time(_sim.BoostLeft) : "");
             var o = _sim.State.opportunity;
             _opp.gameObject.SetActive(o != null && _tab < 0);
@@ -394,7 +405,7 @@ namespace Crosswind.Game
             // A drawer is rebuilt row by row: never on the clock while a finger is down or the list is still moving
             // (EMPIRE's seventy rows took the frame a flick happened in), and the long EMPIRE list less often.
             _refreshIn -= Time.unscaledDeltaTime;
-            if (_dirty || (_refreshIn <= 0 && !SheetInHand())) { _refreshIn = _tab == EmpireTab ? 2f : 0.5f; if (_tab >= 0) RefreshSheet(); _dirty = false; }
+            if (!SheetInHand() && (_dirty || _refreshIn <= 0)) { _refreshIn = _tab == EmpireTab ? 2f : 0.5f; if (_tab >= 0) RefreshSheet(); _dirty = false; }
             UpdatePoint();
             UpdateFeedback();
             UpdateRate();
@@ -405,6 +416,7 @@ namespace Crosswind.Game
             UpdateGuest();
             UpdateCalls();
             UpdateBack();
+            UpdateCalm();
         }
 
         static void Outline(Text t) { var o = t.gameObject.AddComponent<Outline>(); o.effectColor = new Color(0, 0, 0, 0.75f); o.effectDistance = new Vector2(2, -2); }

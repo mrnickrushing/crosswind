@@ -138,6 +138,13 @@ namespace Crosswind.Game
             if (PhotoMode) return;          // in photo mode a tap only looks
             if (CameraRig.Instance != null && CameraRig.Inside) { TerminalTap(screen); return; }
             if (AirportView.Instance == null || CameraRig.Instance == null) return;
+            // The first flight of all: a tap anywhere near will do.
+            if (TutStep == Tut.FirstFlight)
+            {
+                var first = _serviceButtons.Find(b => b.Rt.gameObject.activeSelf);
+                if (first != null) DoJob(first.Flight, Job.Send, first.Service);
+                return;
+            }
             PlaneView best = null; float bestD = 120f * 120f * (Screen.height / 1080f) * (Screen.height / 1080f);
             foreach (var p in AirportView.Instance.Planes)
             {

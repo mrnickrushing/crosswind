@@ -102,7 +102,7 @@ namespace Crosswind.Game
                     if (parked != null && CameraRig.Instance != null && Camera.main != null)
                     {
                         var v = Camera.main.WorldToViewportPoint(parked.Head);
-                        if (v.z <= 0 || v.x < 0.2f || v.x > 0.85f || v.y < 0.15f || v.y > 0.8f)
+                        if (v.z <= 0 || v.x < 0.45f || v.x > 0.65f || v.y < 0.2f || v.y > 0.6f)
                         {
                             CameraRig.Instance.Focus = new Vector3(parked.Head.x, 0, parked.Head.z);
                             CameraRig.Instance.Distance = Mathf.Min(CameraRig.Instance.Distance, 230f);

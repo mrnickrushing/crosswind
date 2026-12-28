@@ -28,7 +28,7 @@ namespace Crosswind.Core
         {
             var plane = Content.Aircraft[r.Class];
             var line = Content.Airlines[r.Airline];
-            float sat = Satisfaction;
+            float sat = _satHeld ?? Satisfaction;
             double landing = plane.LandingFee * line.FeeScale * (onTime ? 1 + Content.OnTimeBonus : Content.LateShare) * (1 + Fx(Effect.LandingFee)) * (1 + 0.05 * Level("hangar")) * SpecLanding;
             double pax = plane.Seats * 2 * Content.PassengerFee * sat * (1 + Fx(Effect.PassengerFee)) * (1 + 0.06 * LoungeLevel * SpecLounge) * SpecPax;
             double fuel = r.Needs.Contains(Service.Fuel) ? plane.FuelMargin * (1 + 0.05 * (Level("fuel") - 1)) * (1 + Fx(Effect.FuelMargin)) : 0;
@@ -48,6 +48,9 @@ namespace Crosswind.Core
         {
             return TermsPay(terms) * SlotPay(r, slot) * SignatureBonus(r) * (r.Airline == "own" ? OwnPay * MaintenancePay(r.Class) : RelationPay(r.Airline) * FeePay * PartnerPay(r.Airline) * RepPay(r.Airline));
         }
+
+        /// <summary>Even with every crew to hand this visit can't be done in the time the airline allows (the hall is too slow for it).</summary>
+        public bool RunsLate(RouteDef r) { return GroundSeconds(r) - Content.Aircraft[r.Class].TaxiSeconds / TaxiSpeed > OnTimeTarget(r); }
 
         /// <summary>The least a flight on this route spends at its stand with every crew to hand: off, serviced, on, pushed back, taxiing.</summary>
         public double GroundSeconds(RouteDef r)
@@ -110,7 +113,7 @@ namespace Crosswind.Core
         // ------------------------------------------------------------------ managers
 
         /// <summary>What a manager for this department costs (services only for now).</summary>
-        public double ManagerCost(string facility) { return Math.Floor(Content.Facilities[facility].BaseCost * 12); }
+        public double ManagerCost(string facility) { return Math.Floor(Content.Facilities[facility].BaseCost * 12 * Map.CostScale); }
 
         public string HireBlocked(string facility)
         {
@@ -139,6 +142,13 @@ namespace Crosswind.Core
         /// themselves, and the runway, the stands and the crews cap how many flights an hour get through.
         /// </summary>
         public double IdleRate()
+        {
+            _satHeld = Satisfaction;       // it reads every item in the hall: once, not once a route
+            try { return IdleRateNow(); } finally { _satHeld = null; }
+        }
+        float? _satHeld;
+
+        double IdleRateNow()
         {
             double perSecond = 0;
             double runwayLoad = 0, standLoad = 0, heavyLoad = 0;

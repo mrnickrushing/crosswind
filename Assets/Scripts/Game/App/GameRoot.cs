@@ -55,8 +55,8 @@ namespace Crosswind.Game
             if (cloud != null)
             {
                 var meta = CloudSave.Meta();
-                var step = CloudRules.Decide(state != null, meta, CloudSave.Me, CloudSave.Seen);
-                if (step == CloudStep.Adopt) { cloud.Repair(); state = cloud; CloudSave.Seen = cloud.savedAt; _cameFromCloud = true; }
+                var step = CloudSave.AtLaunch(state != null, meta);
+                if (step == CloudStep.Adopt) { cloud.Repair(); state = cloud; CloudSave.Seen = cloud.savedAt; CloudSave.Know(meta); _cameFromCloud = true; }
                 else if (step == CloudStep.Offer) { PendingCloud = cloud; PendingMeta = meta; }
             }
             CloudSave.NewerElsewhere += OfferCloud;
@@ -135,7 +135,7 @@ namespace Crosswind.Game
             // A challenge link opens its briefing (what it is, the score to beat, READY), never the shift itself.
             if (PendingGuest != null && Hud.Instance != null && Hud.Instance.OfferGuestFromLink(PendingGuest, PendingGuestTarget)) PendingGuest = null;
             GameCenter.Sync(Home);
-            if (Home.State.tutorialDone) Ads.Start();      // no advert SDK during the first-run tutorial
+            if (Home.State.tutorialDone && (Home.State.flightsHandled >= 20 || Home.State.mapsRun.Count > 0)) Ads.Start();      // no advert SDK (nor its consent page) in the first minutes
             Ads.Tick();
             Sfx.TickMusic(Sim.Night, Time.unscaledDeltaTime);
             Sfx.TickAmbience(CameraRig.Inside, Interior.Instance != null ? Interior.Instance.Crowd : 0, Time.unscaledDeltaTime);
@@ -214,7 +214,7 @@ namespace Crosswind.Game
             InvalidateCloudOffer();
             if (offered != PendingCloud) return;
             var cloud = PendingCloud;
-            double stamp = PendingMeta != null ? PendingMeta.SavedAt : cloud.savedAt;
+            double stamp = PendingMeta != null ? PendingMeta.SavedAt : cloud.savedAt; var answered = PendingMeta;
             Sim chosen = null;
             if (useCloud)
             {
@@ -232,7 +232,7 @@ namespace Crosswind.Game
             PendingCloud = null;
             PendingMeta = null;
             if (Hud.Instance != null) Hud.Instance.CloseCloudOffer();
-            CloudSave.Settle(stamp);
+            CloudSave.Settle(stamp); CloudSave.Know(answered);
             if (chosen != null) { _home = null; Show(chosen); }
             else Save(true);
         }
@@ -242,7 +242,7 @@ namespace Crosswind.Game
             if (paused) { Save(true); Reminders.Schedule(); }
             else { Reminders.Clear(); Reminders.NotedOpen(); PlayHangar.Resume(); }
             if (!paused)
-                if (Sim != null && Home.State.savedAt > 0) { Home.SettleAway(Home.State.savedAt, SaveSystem.Now); Save(); if (Hud.Instance != null && !Guesting) Hud.Instance.OfferAway(); }
+                if (Sim != null && Home.State.savedAt > 0) { Home.SettleClock(); Home.SettleAway(Home.State.savedAt, SaveSystem.Now); Save(); if (Hud.Instance != null && !Guesting) Hud.Instance.OfferAway(); }
         }
 
         void OnDestroy()
@@ -258,6 +258,7 @@ namespace Crosswind.Game
         {
             // A save from another device that was waiting for the player's answer goes too: kept, it would stop every
             // push to iCloud and could still bring the erased airport back from the offer card.
+            var old = Home != null ? Home.State : null;
             PendingCloud = null; PendingMeta = null; _home = null;
             SaveSystem.Delete();
             CloudSave.Erase();
@@ -266,7 +267,14 @@ namespace Crosswind.Game
                 try { var d = System.IO.Path.Combine(Application.persistentDataPath, folder); if (System.IO.Directory.Exists(d)) System.IO.Directory.Delete(d, true); }
                 catch (System.Exception e) { Debug.LogWarning("[Crosswind] " + folder + " not removed: " + e.Message); }
             Hud.ForgetThumbs();
-            Rebuild(GameState.New());
+            // What the store still owes, and which payments are already settled, outlive the airport.
+            var fresh = GameState.New();
+            if (old != null)
+            {
+                fresh.pending = old.pending; fresh.transactions = old.transactions; fresh.lastAttemptAt = old.lastAttemptAt;
+                fresh.knownAtAttempt = old.knownAtAttempt; fresh.knewAtAttempt = old.knewAtAttempt;
+            }
+            Rebuild(fresh);
         }
 
         static void OnLink(string url) { if (AppleAccount.OnReturn(url)) return; string id = Sim.GuestFromLink(url); if (id != null) { PendingGuest = id; PendingGuestTarget = Sim.GuestTargetFromLink(url); } }
@@ -309,6 +317,7 @@ namespace Crosswind.Game
             if (Hud.Instance != null) Destroy(Hud.Instance.gameObject);
             AirportView.Create(transform);
             Hud.Create();
+            if (CameraRig.Instance != null) CameraRig.Instance.StartAt(CameraRig.HomeFocus, CameraRig.HomeDistance);
         }
     }
 }

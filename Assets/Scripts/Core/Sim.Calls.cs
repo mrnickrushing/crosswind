@@ -169,6 +169,9 @@ namespace Crosswind.Core
         /// <summary>Today's dispatch: a challenge shift made from the date, the same for everyone that day.</summary>
         public string DispatchToday { get { return DayPrefix + Today; } }
         public static bool IsDispatch(string id) { return id != null && id.StartsWith(DayPrefix, StringComparison.Ordinal) && id.Length > DayPrefix.Length && id.Skip(DayPrefix.Length).All(char.IsDigit); }
+        static int DispatchDayOf(string id) { int d; return IsDispatch(id) && int.TryParse(id.Substring(DayPrefix.Length), out d) ? d : -1; }
+        /// <summary>Finishing this dispatch now pays its gems (one begun before midnight still does).</summary>
+        public bool DispatchPays(string id) { int d = DispatchDayOf(id); return (d == Today || d == Today - 1) && State.dispatchDay < d; }
         public bool DispatchDone { get { return State.dispatchDay == Today; } }
         public int DispatchBest { get { return State.dispatchDay == Today ? State.dispatchBest : 0; } }
 
@@ -207,9 +210,10 @@ namespace Crosswind.Core
         /// <summary>Books a finished dispatch in the player's own save: gems the first time that day, and the day's best.</summary>
         bool NoteDispatch(string id, int score)
         {
-            if (id != DispatchToday) return false;      // yesterday's, finished after midnight: nothing to book
-            bool first = State.dispatchDay != Today && score > 0;      // something has to get away
-            if (first) { State.dispatchDay = Today; State.dispatchBest = 0; State.gems += DispatchGems; State.dispatches++; }
+            int day = DispatchDayOf(id);
+            if (day < Today - 1 || day > Today || State.dispatchDay > day) return false;      // one begun before midnight still counts, for its own day
+            bool first = State.dispatchDay != day && score > 0;      // something has to get away
+            if (first) { State.dispatchDay = day; State.dispatchBest = 0; State.gems += DispatchGems; State.dispatches++; }
             bool best = score > State.dispatchBest;
             if (best) State.dispatchBest = score;
             Changed?.Invoke();

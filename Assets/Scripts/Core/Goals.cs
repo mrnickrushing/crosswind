@@ -18,6 +18,14 @@ namespace Crosswind.Core
     public static class Goals
     {
         public static readonly List<GoalDef> All = new List<GoalDef>();
+        /// <summary>Steps added in 1.0.1: a save from before counts its place without them.</summary>
+        static readonly HashSet<string> Added = new HashSet<string> { "third_route", "flights_12", "terminal_3", "stands_4", "routes_5" };
+        public static int At(string id) { return All.FindIndex(g => g.Id == id); }
+        public static int FromOldPlace(int index)
+        {
+            var old = All.FindAll(g => !Added.Contains(g.Id));
+            return index >= old.Count ? All.Count : At(old[Math.Max(0, index)].Id);
+        }
 
         static Goals()
         {
@@ -31,13 +39,18 @@ namespace Crosswind.Core
             G("second_route", "Sign a second route (AIRLINES)", 2, s => s.State.contracts.Count, 300);
             G("first_crate", "Open your team crate: someone is waiting inside (STAFF)", 1, s => s.State.cratesOpened, 200);
             G("fuel_2", "Upgrade the fuel depot to level 2", 2, s => s.Level("fuel"), 300);
+            G("third_route", "Sign a third route: more flights, more fares (AIRLINES)", 3, s => s.State.contracts.Count, 300);
+            G("flights_12", "Handle 12 flights", 12, s => s.State.flightsHandled, 400);
             G("fuel_manager", "Hire a fuel manager: the depot runs itself", 1, s => s.State.managers.Contains("fuel") ? 1 : 0, 500, 5);
             G("two_stars", "Reach a 2-star airport", 2, s => s.Stars, 800, 5);
             G("baggage", "Build baggage handling", 1, s => s.Level("baggage"), 600);
             G("first_contract", "Airlines post contracts beside their routes: sign one (OPS)", 1, s => s.State.contractsSigned, 1200, 5);
+            G("terminal_3", "Check-in, security and gates to level 3: a Heron brings fifty people at once", 3, s => Math.Min(s.Level("checkin"), Math.Min(s.Level("security"), s.Level("gates"))), 1200);
             G("runway_3", "Lengthen the runway to level 3 for the Heron 50", 3, s => s.Level("runway"), 1500);
             G("regional", "Sign a Heron 50 route", 1, s => s.State.contracts.Exists(c => Content.Routes[c.route].Class == AircraftClass.B) ? 1 : 0, 2500, 10);
-            G("fifty_flights", "Handle 50 flights", 50, s => s.State.flightsHandled, 4000);
+            G("stands_4", "Upgrade the aircraft stands to level 4", 4, s => s.Level("stands"), 2500);
+            G("routes_5", "Fly 5 routes", 5, s => s.State.contracts.Count, 3000);
+            G("fifty_flights", "Handle 30 flights", 30, s => s.State.flightsHandled, 4000);
             G("contract_done", "Fly a contract to its last flight and see its marks (OPS, RECORD)", 1, s => s.State.contractsDone, 5000, 5);
             G("shops", "Furnish the terminal: place a coffee bar (TERMINAL, then SHOP)", 1, s => s.State.terminal.Count(t => Sim.AmenityById(t.id).Earns), 3000);
             G("comfort", "Passengers need seats and toilets: place both in the terminal", 2, s => Math.Min(1, s.Placed("seats") + s.Placed("recliners")) + Math.Min(1, s.Placed("toilets")), 2500, 5);
@@ -54,7 +67,7 @@ namespace Crosswind.Core
             G("ils", "Install landing aids for bad weather", 1, s => s.Level("ils"), 60000);
             G("routes_8", "Fly 8 routes", 8, s => s.State.contracts.Count, 200000, 10);
             G("managers_3", "Have 3 managers", 3, s => s.State.managers.Count, 150000, 10);
-            G("flights_500", "Handle 500 flights", 500, s => s.State.flightsHandled, 400000);
+            G("flights_500", "Handle 200 flights", 200, s => s.State.flightsHandled, 400000);
             G("parking", "Open the car park and transit", 1, s => s.Level("parking"), 100000);
             G("stands_8", "Upgrade the aircraft stands to level 8", 8, s => s.Level("stands"), 600000, 10);
             G("five_stars", "Reach a 5-star airport", 5, s => s.Stars, 1500000, 25);
@@ -67,7 +80,7 @@ namespace Crosswind.Core
             G("research_10", "Finish 10 research projects", 10, s => s.State.researched.Count, 8000000, 20);
             G("six_stars", "Reach a 6-star airport", 6, s => s.Stars, 2.5e7, 30);
             G("cargo", "Open the cargo terminal", 1, s => s.Level("cargo"), 3e7);
-            G("flights_5000", "Handle 5,000 flights", 5000, s => s.State.flightsHandled, 8e7, 20);
+            G("flights_5000", "Handle 1,500 flights", 1500, s => s.State.flightsHandled, 8e7, 20);
             G("seven_stars", "Reach a 7-star airport", 7, s => s.Stars, 2e8, 40);
             G("rep_trusted", "Become Trusted by an airline: 200 reputation with it", 200, s => s.RepBest, 3e8, 40);
             G("jumbo", "Sign a Leviathan 520 route", 1, s => s.State.contracts.Exists(c => Content.Routes[c.route].Class == AircraftClass.E) ? 1 : 0, 1e9, 50);

@@ -3,7 +3,7 @@
     "name": "Crosswind",
     "slug": "crosswind",
     "owner": "rushingtechnologies",
-    "version": "1.0",
+    "version": "1.0.1",
     "orientation": "landscape",
     "platforms": [
       "ios"

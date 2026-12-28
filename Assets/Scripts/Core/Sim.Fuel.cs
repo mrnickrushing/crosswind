@@ -43,7 +43,7 @@ namespace Crosswind.Core
         public double FuelDraw(RouteDef r) { return r.Needs.Contains(Service.Fuel) ? 2 * Content.Aircraft[r.Class].FuelMargin : 0; }
 
         /// <summary>What filling the tanks to this share of full costs today.</summary>
-        public double FuelCost(float to = 1f) { return Math.Ceiling(Math.Max(0, FuelCapacity * Math.Min(1f, to) - FuelStock) * FuelPrice); }
+        public double FuelCost(float to = 1f) { return Math.Ceiling(Math.Max(0, FuelCapacity * Math.Min(1f, to) - FuelStock) * FuelPrice * Map.IncomeScale); }      // fares grow with the map: fuel that did not was free from the third airport on
 
         public string BuyFuelBlocked(float to = 1f)
         {
@@ -57,13 +57,13 @@ namespace Crosswind.Core
         public bool BuyFuel(float to = 1f)
         {
             if (BuyFuelBlocked(to) != null) return false;
-            double want = FuelCapacity * Math.Min(1f, to) - FuelStock, price = FuelPrice;
-            double units = Math.Min(want, State.money / price);
+            double want = FuelCapacity * Math.Min(1f, to) - FuelStock, price = FuelPrice, scale = Map.IncomeScale;
+            double units = Math.Min(want, State.money / (price * scale));
             if (units < 1) return false;
-            State.money -= units * price;
-            State.today.fuelBought += units * price;
+            State.money -= units * price * scale;
+            State.today.fuelBought += units * price * scale;
             State.fuelStock = FuelStock + units;
-            State.fuelSaved += units * (1 - price);
+            State.fuelSaved += units * (1 - price) * scale;
             if (price <= 0.9f && units >= FuelCapacity * 0.25) State.cheapFills++;
             State.fuelWarned = false;
             Changed?.Invoke();

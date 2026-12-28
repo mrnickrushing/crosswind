@@ -18,7 +18,7 @@ namespace Crosswind.Game
 
         readonly List<Signal> _signals = new List<Signal>();
         readonly List<SpriteRenderer> _guards = new List<SpriteRenderer>();
-        string _key;
+        string _key; float _keyIn;
         Transform _cam;
 
         static Sprite _square, _disc, _glow;
@@ -161,8 +161,12 @@ namespace Crosswind.Game
         {
             var s = GameRoot.Sim;
             if (s == null) return;
+            if ((_keyIn -= Time.unscaledDeltaTime) <= 0)
+            {
+            _keyIn = 0.25f;
             string key = s.StandCount + "|" + s.Level("runway") + "|" + s.Level("taxiways") + "|" + s.State.map;
             if (key != _key) { _key = key; Rebuild(s); }
+            }
             if (_cam == null && Camera.main != null) _cam = Camera.main.transform;
             float beat = 0.5f + 0.5f * Mathf.Sin(Time.unscaledTime * 5.2f);
             for (int i = 0; i < _signals.Count; i++)

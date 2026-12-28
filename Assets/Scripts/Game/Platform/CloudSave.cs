@@ -1,4 +1,5 @@
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Runtime.InteropServices;
@@ -60,6 +61,25 @@ namespace Crosswind.Game
             set { PlayerPrefs.SetString(SeenPref, value.ToString("R", System.Globalization.CultureInfo.InvariantCulture)); PlayerPrefs.Save(); }
         }
 
+        // ---- iPhone: the copies this device wrote, took or was kept over (their whole meta line)
+        const string KnownPref = "cw_cloud_known";
+        static List<string> Known { get { return new List<string>(PlayerPrefs.GetString(KnownPref, "").Split(new[] { '\n' }, StringSplitOptions.RemoveEmptyEntries)); } }
+
+        public static void Know(CloudMeta m)
+        {
+            if (Play || m == null) return;
+            var all = Known; all.Remove(m.ToString()); all.Add(m.ToString());
+            while (all.Count > 40) all.RemoveAt(0);
+            PlayerPrefs.SetString(KnownPref, string.Join("\n", all)); PlayerPrefs.Save();
+        }
+
+        /// <summary>What to do with the iCloud copy. The first time after an update nothing is noted yet: the copy last synced here is.</summary>
+        public static CloudStep AtLaunch(bool haveLocal, CloudMeta meta)
+        {
+            if (meta != null && !PlayerPrefs.HasKey(KnownPref) && Seen > 0 && Math.Abs(meta.SavedAt - Seen) <= 1) Know(meta);
+            return CloudRules.Decide(haveLocal, meta, Me, Seen, false, Known);
+        }
+
         /// <summary>Real time of this device's last upload (0 = never), for Settings.</summary>
         public static double LastPushed
         {
@@ -118,7 +138,7 @@ namespace Crosswind.Game
                 CWCloudSet(MetaKey, new CloudMeta { SavedAt = s.savedAt, Stars = stars, Device = Me }.ToString());
                 // Play Games confirms a write later (Confirmed), or turns it back: only then does it count.
                 if (Play) { Commit(stars + (stars == 1 ? " star" : " stars"), false, s.savedAt); return; }
-                Seen = s.savedAt;
+                Seen = s.savedAt; Know(Meta());
                 PlayerPrefs.SetString(PushedPref, s.savedAt.ToString("R", System.Globalization.CultureInfo.InvariantCulture));
                 PlayerPrefs.Save();
             }
@@ -149,6 +169,7 @@ namespace Crosswind.Game
             if (Available) { CWCloudRemove(SaveKey); CWCloudRemove(MetaKey); }
             PlayerPrefs.DeleteKey(SeenPref);
             PlayerPrefs.DeleteKey(PushedPref);
+            PlayerPrefs.DeleteKey(KnownPref);
         }
 
         /// <summary>The player chose between the two airports offered (or one was adopted): the cloud copy saved at
@@ -183,7 +204,7 @@ namespace Crosswind.Game
 
         static CloudStep Step(CloudMeta meta)
         {
-            if (!Play) return CloudRules.Decide(true, meta, Me, Seen);
+            if (!Play) return AtLaunch(true, meta);
             if (meta == null) { if (Unseen) Unseen = false; return CloudStep.Upload; }   // nothing there to protect
             string pilot = PlayerPrefs.GetString(PilotPref, "");
             bool otherAccount = pilot.Length > 0 && pilot != PlayHangar.PlayerId;

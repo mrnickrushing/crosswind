@@ -79,6 +79,10 @@ namespace Crosswind.Game
             if (!show) return;
             if (_backDue) { _backDue = false; About("back"); }
 
+            // Beside the offer or the decision, not over its button.
+            float aside = _opp.gameObject.activeSelf || _incBtn.gameObject.activeSelf ? -350 : -24;
+            _callBar.anchoredPosition = new Vector2(aside, _callBar.anchoredPosition.y); _quip.anchoredPosition = new Vector2(aside, _quip.anchoredPosition.y);
+
             var s = _sim;
             var on = new List<string>();
             for (int i = 0; i < s.State.duty.Count && i < s.DutyPlaces; i++) if (Sim.CrewById(s.State.duty[i]) != null) on.Add(s.State.duty[i]);

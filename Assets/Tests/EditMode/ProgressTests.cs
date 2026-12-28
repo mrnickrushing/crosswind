@@ -140,12 +140,14 @@ namespace Crosswind.Tests
             Assert.GreaterOrEqual(wings, Content.Maps.Find(m => m.Id == "coral").WingsToOpen);
             Assert.IsNotNull(s.SellBlocked("metro"), "not enough Wings for the capital");
             double meadowValue = s.FlightValue(Content.Routes["puffin_isles"]);
+            int owed = Sim.Achievements.Where(a => s.AchievementDone(a) && !s.AchievementClaimed(a)).Sum(a => a.Gems) + Sim.Ambitions.Where(a => s.AmbitionDone(a) && !s.AmbitionClaimed(a)).Sum(a => a.Gems);
+            Assert.Greater(owed, 0);
             Assert.IsTrue(s.SellAndMove("coral"));
             Assert.AreEqual("coral", s.State.map);
             Assert.AreEqual(wings, s.State.wings);
             Assert.AreEqual(1, s.Stars);
             Assert.AreEqual(1, s.State.contracts.Count);
-            Assert.AreEqual(12, s.State.gems);
+            Assert.AreEqual(12 + owed, s.State.gems, "what was reached and not collected is paid at the sale");
             Assert.IsTrue(s.Researched("com_fees"));
             CollectionAssert.Contains(s.State.mapsRun, "meadow");
             Assert.IsNotNull(s.CurrentGoal, "the guide runs again at the new airport");

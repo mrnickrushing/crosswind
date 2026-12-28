@@ -83,6 +83,7 @@ namespace Crosswind.Core
     {
         public int version = 1;
         public double time;                 // game seconds played at this airport
+        public double clockBackAt;          // since when the clock has been behind the days and weeks already counted (Sim.Clock)
         public double savedAt;              // real time (unix seconds) of the last save, for offline earnings
         public double money;
         public int gems;
@@ -96,6 +97,7 @@ namespace Crosswind.Core
         public List<string> managers = new List<string>();      // facility ids whose department runs itself
         public List<GoalProgress> goals = new List<GoalProgress>();
         public int goalIndex;
+        public bool goalsSet;               // goalIndex counts the steps added in 1.0.1
         public double incomeRate;           // smoothed income per game second, for the HUD and offline earnings
         public uint seed = 12345;
 
@@ -306,10 +308,10 @@ namespace Crosswind.Core
 
         public static GameState New()
         {
-            var s = new GameState { money = Content.StartMoney, time = 60, oncePaidSet = true, momentsKept = true };      // a new airport opens at eight in the morning
+            var s = new GameState { money = Content.StartMoney, time = 60, oncePaidSet = true, momentsKept = true, goalsSet = true };      // a new airport opens at eight in the morning
             foreach (var id in Content.FacilityOrder)
                 if (Content.Facilities[id].StartLevel > 0) s.levels.Add(new LevelEntry { id = id, level = Content.Facilities[id].StartLevel });
-            s.contracts.Add(new ContractState { route = "puffin_isles", nextArrival = 62 });
+            s.contracts.Add(new ContractState { route = "puffin_isles", nextArrival = 60.5 });
             return s;
         }
 
@@ -355,6 +357,7 @@ namespace Crosswind.Core
             pending.RemoveAll(x => x == null);
             for (int i = 0; i < pending.Count; i++) if (string.IsNullOrEmpty(pending[i].attempt)) pending[i].attempt = "old" + i + "-" + (long)pending[i].since;
             foreach (var x in pending) { if (x.known == null) x.known = new List<string>(); if (x.loose == null) x.loose = ""; }
+            if (!goalsSet) { goalIndex = Goals.FromOldPlace(goalIndex); goalsSet = true; }
             if (oncePaid == null) oncePaid = new List<string>();
             if (!oncePaidSet)
             {

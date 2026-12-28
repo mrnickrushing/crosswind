@@ -533,7 +533,7 @@ Tools/unity-test.sh                          # EditMode tests in the Editor, or 
   day), `DispatchGems` the first finish each day (`NoteDispatch`), its own pill above CHALLENGE SHIFT; look challenges up with
   `Sim.GuestById`, not `Sim.Guests[...]`.
 
-## 1.0.1: first minutes, low camera, money and clocks
+## 1.5: first minutes, low camera, money and clocks
 
 - **First minutes**: no welcome or finish card. `Hud.Tutorial.FirstView` starts on the first aircraft and goes home when it leaves; `Sim.FirstEver` lets it
   taxi and empty in a third of the time (FUEL within ten seconds) and the first three flights come at most 25 s apart. A tap anywhere near counts. No step

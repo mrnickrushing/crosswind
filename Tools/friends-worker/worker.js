@@ -69,6 +69,9 @@ export default {
 async function route(req, env) {
   const path = new URL(req.url).pathname;
   if (path === "/v1/health") return new Response("ok");
+  // Every route from one address (GATE in wrangler.toml), shared by a data centre's copies of this worker; LIMITS above are
+  // each copy's own. The address is only counted inside Cloudflare's limiter for that minute.
+  if (env.GATE && !(await env.GATE.limit({ key: req.headers.get("CF-Connecting-IP") || "" })).success) return fail(429, "Too many tries, wait a minute");
   if (path.startsWith("/shift/")) return shiftPage(path.slice(7), new URL(req.url).searchParams.get("s"));
   if (path === "/apple/return") return appleReturn(req, env);
 
@@ -271,7 +274,8 @@ async function listFriends(env, me) {
   const [rows] = await env.DB.batch([
     env.DB.prepare("SELECT p.code, p.name, p.map, p.stars, p.flights, p.icon, p.last_seen FROM friends f JOIN players p ON p.id = f.friend " +
       "WHERE f.player = ? ORDER BY p.stars DESC, p.flights DESC, p.name").bind(me.id),
-    env.DB.prepare("UPDATE players SET last_seen = ? WHERE id = ?").bind(now(), me.id),
+    // At most every five minutes: a write is what the account's daily allowance runs out of first.
+    env.DB.prepare("UPDATE players SET last_seen = ?1 WHERE id = ?2 AND last_seen < ?1 - 300").bind(now(), me.id),
   ]);
   return json({ friends: rows.results.map(publicRow) });
 }
@@ -540,8 +544,9 @@ async function auth(req, env) {
   const m = /^Bearer ([0-9a-f]{64})$/.exec(req.headers.get("Authorization") || "");
   if (!m) return null;
   const hash = await sha256(m[1]);
-  const me = await env.DB.prepare("SELECT p.id, p.code FROM sessions s JOIN players p ON p.id = s.player WHERE s.token = ?").bind(hash).first();
-  if (me) await env.DB.prepare("UPDATE sessions SET last_used = ? WHERE token = ?").bind(now(), hash).run();
+  const me = await env.DB.prepare("SELECT p.id, p.code, s.last_used FROM sessions s JOIN players p ON p.id = s.player WHERE s.token = ?").bind(hash).first();
+  // Once a day is often enough for when a session was last used.
+  if (me && me.last_used < now() - 86400) await env.DB.prepare("UPDATE sessions SET last_used = ? WHERE token = ?").bind(now(), hash).run();
   return me;
 }
 

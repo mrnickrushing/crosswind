@@ -11,3 +11,9 @@ database_id = "f2d6519e-4653-4ad3-9278-fadb9171d55d"
 # Sign in with Google (Android): the OAuth web client id an ID token must be issued for (not a secret).
 [vars]
 GOOGLE_CLIENT_ID = "331293896956-5vlthd905dtoegn0qvfdtjpgc8v5nrkr.apps.googleusercontent.com,331293896956-k6ort2jdbuierpneqpg2k3njb8l2dggk.apps.googleusercontent.com"
+
+# Requests from one address, all routes together: 60 a minute.
+[[ratelimits]]
+name = "GATE"
+namespace_id = "2706"
+simple = { limit = 60, period = 60 }

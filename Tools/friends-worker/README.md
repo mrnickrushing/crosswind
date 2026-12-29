@@ -53,7 +53,7 @@ npx wrangler d1 execute crosswind-friends --remote --file schema.sql   # once, o
 npx wrangler d1 execute crosswind-friends --remote --file migrations/0001_coop.sql   # the co-op table, on the existing database
 npx wrangler d1 execute crosswind-friends --remote --file migrations/0002_sessions.sql   # sessions per device; keeps everyone signed in
 npx wrangler d1 execute crosswind-friends --remote --file migrations/0003_coop_streak.sql   # the co-op week's on-time run (one column; run once)
-npx wrangler deploy
+npx wrangler deploy                                   # also sets the limit per address (GATE in wrangler.toml)
 npx wrangler d1 execute crosswind-friends --remote --command "SELECT COUNT(*) AS players, (SELECT COUNT(*) FROM friends) / 2 AS friendships FROM players"
 ```
 

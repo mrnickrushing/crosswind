@@ -7,10 +7,25 @@ const MAX_BODY = 64 * 1024, MAX_EVENTS = 50, MAX_KEYS = 40, MAX_STR = 160;
 const NAME = /^[A-Za-z][A-Za-z0-9._-]{0,63}$/;
 const HEX64 = /^[0-9a-f]{64}$/;
 
+// All the games' servers share one Cloudflare account and its free daily allowance of database writes, so each game
+// files at most a day's share (many times what its players send). Rows are numbered in the order they arrive: when the
+// row DAY_SHARE back also came today, the share is used up. The game keeps what is refused and sends it later.
+const DAY_SHARE = 3000;
+async function full(env) {
+  const row = await env.DB.prepare("SELECT received AS at FROM events WHERE id <= (SELECT MAX(id) FROM events) - ? ORDER BY id DESC LIMIT 1").bind(DAY_SHARE - 1).first();
+  return !!row && row.at >= new Date().toISOString().slice(0, 10);
+}
+
+// Posts from one address: 30 a minute (GATE in wrangler.toml). The address is only counted inside Cloudflare's limiter
+// for that minute; it is not stored.
+const busy = async (req, env) => req.method === "POST" && env.GATE
+  && !(await env.GATE.limit({ key: req.headers.get("cf-connecting-ip") || "" })).success;
+
 export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (url.pathname === "/v1/health") return new Response("ok");
+    if (await busy(req, env)) return new Response("slow down", { status: 429 });
     if (url.pathname !== "/v1/events") return new Response("not found", { status: 404 });
     if (req.method !== "POST") return new Response("POST only", { status: 405 });
 
@@ -27,6 +42,7 @@ export default {
       if (typeof r === "string") return new Response(r, { status: 422 });   // all or nothing, like the game expects
       rows.push(r);
     }
+    if (await full(env)) return new Response("full for today", { status: 429 });
     const stmt = env.DB.prepare(
       "INSERT INTO events (received, sent, user, session, type, test, value, step, step_index, level, location, day, minutes, version, platform, model, payload) " +
       "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");

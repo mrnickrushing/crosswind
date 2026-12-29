@@ -8,13 +8,12 @@ const NAME = /^[A-Za-z][A-Za-z0-9._-]{0,63}$/;
 const HEX64 = /^[0-9a-f]{64}$/;
 
 // All the games' servers share one Cloudflare account and its free daily allowance of database writes, so each game
-// files at most a day's share (many times what its players send). Rows are numbered in the order they arrive: when the
-// row DAY_SHARE back also came today, the share is used up. The game keeps what is refused and sends it later.
+// files at most a day's share (many times what its players send). Rows are numbered in the order they arrive: there is
+// room while the last DAY_SHARE numbers reach back before today. Each insert checks it, so posts that overlap can't slip
+// past. What doesn't fit is dropped with a 200: the game resends a refused batch at once, for as long as it is refused.
 const DAY_SHARE = 3000;
-async function full(env) {
-  const row = await env.DB.prepare("SELECT received AS at FROM events WHERE id <= (SELECT MAX(id) FROM events) - ? ORDER BY id DESC LIMIT 1").bind(DAY_SHARE - 1).first();
-  return !!row && row.at >= new Date().toISOString().slice(0, 10);
-}
+const ROOM = `WHERE COALESCE((SELECT MAX(id) FROM events), 0) < ${DAY_SHARE} ` +
+  `OR (SELECT received FROM events WHERE id > (SELECT MAX(id) FROM events) - ${DAY_SHARE} ORDER BY id LIMIT 1) < ?`;
 
 // Posts from one address: 30 a minute (GATE in wrangler.toml). The address is only counted inside Cloudflare's limiter
 // for that minute; it is not stored.
@@ -25,7 +24,7 @@ export default {
   async fetch(req, env) {
     const url = new URL(req.url);
     if (url.pathname === "/v1/health") return new Response("ok");
-    if (await busy(req, env)) return new Response("slow down", { status: 429 });
+    if (await busy(req, env)) return url.pathname === "/v1/events" ? new Response("0") : new Response("slow down", { status: 429 });
     if (url.pathname !== "/v1/events") return new Response("not found", { status: 404 });
     if (req.method !== "POST") return new Response("POST only", { status: 405 });
 
@@ -42,14 +41,13 @@ export default {
       if (typeof r === "string") return new Response(r, { status: 422 });   // all or nothing, like the game expects
       rows.push(r);
     }
-    if (await full(env)) return new Response("full for today", { status: 429 });
     const stmt = env.DB.prepare(
       "INSERT INTO events (received, sent, user, session, type, test, value, step, step_index, level, location, day, minutes, version, platform, model, payload) " +
-      "VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)");
+      "SELECT ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ? " + ROOM);
     await env.DB.batch(rows.map(r => stmt.bind(now, r.sent, r.user, r.session, r.type, r.test, r.value,
       r.p["Game.goal"] ?? null, int(r.p["Game.goalIndex"]), int(r.p["Game.stars"]), r.p["Game.map"] ?? null,
       int(r.p["Game.airports"]), int(r.p["Game.minutesPlayed"]), r.p["App.version"] ?? null,
-      r.p["Device.platform"] ?? null, r.p["Device.model"] ?? null, JSON.stringify(r.p))));
+      r.p["Device.platform"] ?? null, r.p["Device.model"] ?? null, JSON.stringify(r.p), now.slice(0, 10))));
     return new Response(String(rows.length));
   },
 

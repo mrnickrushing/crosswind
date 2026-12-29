@@ -18,19 +18,24 @@ const send = (env = { DB }, n = 1) => worker.fetch(new Request("https://w/v1/eve
   body: JSON.stringify(Array(n).fill(event)) }), env);
 const count = () => db.prepare("SELECT COUNT(*) AS n FROM events").get().n;
 
-test("events are filed up to the day's share and refused after it, until tomorrow", async () => {
-  for (let i = 0; i < 60; i++) assert.equal((await send({ DB }, 50)).status, 200);
-  assert.equal(count(), 3000);
-  assert.equal((await send()).status, 429);
+test("events are filed up to the day's share; the rest is dropped with a 200, until tomorrow", async () => {
+  for (let i = 0; i < 59; i++) await send({ DB }, 50);
+  await send({ DB }, 49);
+  assert.equal(count(), 2999);
+  const all = await Promise.all(Array.from({ length: 5 }, () => send({ DB }, 50)));
+  assert.deepEqual(all.map(r => r.status), Array(5).fill(200));   // a refusal would be resent at once, over and over
   assert.equal(count(), 3000);
   db.exec("UPDATE events SET received = '2020-01-01T00:00:00.000Z'");
-  assert.equal((await send()).status, 200);
+  await send();
+  assert.equal(count(), 3001);
 });
 
-test("an address over its limit is turned away before anything is stored", async () => {
+test("an address over its limit gets nothing stored", async () => {
   const keys = [], before = count();
   const env = { DB, GATE: { limit: async ({ key }) => { keys.push(key); return { success: false }; } } };
-  assert.equal((await send(env)).status, 429);
+  const res = await send(env);
+  assert.equal(res.status, 200);
+  assert.equal(await res.text(), "0");
   assert.deepEqual(keys, ["203.0.113.7"]);
   assert.equal(count(), before);
   assert.equal((await worker.fetch(new Request("https://w/v1/health"), env)).status, 200);
